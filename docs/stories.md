@@ -30,7 +30,7 @@
 
 ## Epic 1 — Stage 1: Customer Web App UI & Mocked E2E (`@mock`)
 
-### `US-03`: StarsGlu Cafe Public Landing Page (`/`) & Universal QR Menu (`/menu`)
+### [x] `US-03`: StarsGlu Cafe Public Landing Page (`/`) & Universal QR Menu (`/menu`)
 * **Stage:** 1 | **Priority:** P0 | **Links:** `PRD.md FR-01, FR-02`, `DESIGN.md §4.3`
 * **User Story:** As a walk-in guest, I want a brand landing page at `/` and a QR-direct `/menu` with sticky Search, Category tabs, and Filter controls so I can find and customize drinks effortlessly without creating an account.
 * **Acceptance Criteria:**

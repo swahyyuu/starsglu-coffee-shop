@@ -121,7 +121,23 @@
     font-family: var(--font-sans);
     font-size: var(--text-body);
     line-height: 1.5;
+    caret-color: var(--color-storm-green);
     -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background-color: var(--color-vivid-cyan-200);
+    color: var(--color-storm-green);
+  }
+
+  a {
+    text-underline-offset: 3px;
+  }
+
+  /* Subtle palette-aligned scrollbars */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) var(--bg-canvas);
   }
 
   /* WCAG 2.1 AA Keyboard Focus Ring */

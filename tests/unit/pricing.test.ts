@@ -1,0 +1,266 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  calculateCashChangeDenominations,
+  calculateCouponDiscountIdr,
+  calculateDibuletinAdjustmentIdr,
+  calculateOrderTotals,
+  formatIdr,
+  formatWibDateDisplay,
+  formatWibDateKey,
+  formatWibDateTime,
+  RUPIAH_DENOMINATIONS,
+} from '../../shared/contracts/pricing.ts';
+import {
+  COUPON_CODE_REGEX,
+  INVOICE_NUMBER_REGEX,
+  OTP_CODE_REGEX,
+  PHONE_ID_REGEX,
+  SGC_CODE_REGEX,
+  SLIP_CODE_REGEX,
+  TABLE_CODE_REGEX,
+  USERNAME_REGEX,
+  validatePasswordStrength,
+} from '../../shared/contracts/validation.ts';
+import {
+  createOrderRequestSchema,
+  createStaffRequestSchema,
+  dashboardResponseSchema,
+  salesSummaryResponseSchema,
+  verifyPaymentRequestSchema,
+} from '../../shared/contracts/schemas.ts';
+
+test('calculateCouponDiscountIdr handles PERCENT, max cap, min subtotal, FIXED, and null coupon', () => {
+  assert.equal(calculateCouponDiscountIdr(100_000, null), 0);
+
+  const stars20 = {
+    discount_type: 'PERCENT' as const,
+    discount_value: 20,
+    min_subtotal_idr: 50_000,
+    max_discount_idr: null,
+  };
+  assert.equal(calculateCouponDiscountIdr(100_000, stars20), 20_000);
+  // Below minimum spend returns 0
+  assert.equal(calculateCouponDiscountIdr(49_999, stars20), 0);
+
+  // Max discount cap respected
+  const capped = {
+    discount_type: 'PERCENT' as const,
+    discount_value: 50,
+    min_subtotal_idr: 0,
+    max_discount_idr: 25_000,
+  };
+  assert.equal(calculateCouponDiscountIdr(100_000, capped), 25_000);
+
+  // FIXED discount clamped to subtotal
+  const fixed = {
+    discount_type: 'FIXED' as const,
+    discount_value: 30_000,
+    min_subtotal_idr: 10_000,
+    max_discount_idr: null,
+  };
+  assert.equal(calculateCouponDiscountIdr(50_000, fixed), 30_000);
+  assert.equal(calculateCouponDiscountIdr(20_000, fixed), 20_000);
+
+  assert.throws(() => calculateCouponDiscountIdr(50_000.5, stars20), RangeError);
+  assert.throws(() => calculateCouponDiscountIdr(-100, stars20), RangeError);
+});
+
+test('post-discount 11% tax and Dibuletin round-UP math match PRD FR-04 and FR-10', () => {
+  const disc = calculateCouponDiscountIdr(100_000, {
+    discount_type: 'PERCENT',
+    discount_value: 20,
+    min_subtotal_idr: 50_000,
+    max_discount_idr: null,
+  });
+  assert.equal(disc, 20_000);
+
+  // QR forces rounding_adjustment_idr = 0 even when applyCashRounding is true
+  const qrTotals = calculateOrderTotals(100_000, disc, 'QR', true);
+  assert.deepEqual(qrTotals, {
+    subtotal_idr: 100_000,
+    discount_idr: 20_000,
+    taxable_idr: 80_000,
+    tax_idr: 8_800,
+    pre_rounding_total_idr: 88_800,
+    rounding_adjustment_idr: 0,
+    final_total_idr: 88_800,
+  });
+
+  // PRD FR-10: 68534 -> 69000 (+466) when Cash + Dibuletin Yes
+  const cashRounded = calculateOrderTotals(61_742, 0, 'CASH', true);
+  assert.equal(cashRounded.tax_idr, 6_792);
+  assert.equal(cashRounded.pre_rounding_total_idr, 68_534);
+  assert.equal(cashRounded.rounding_adjustment_idr, 466);
+  assert.equal(cashRounded.final_total_idr, 69_000);
+
+  // Dibuletin No keeps exact 68534
+  const cashUnrounded = calculateOrderTotals(61_742, 0, 'CASH', false);
+  assert.equal(cashUnrounded.rounding_adjustment_idr, 0);
+  assert.equal(cashUnrounded.final_total_idr, 68_534);
+
+  // Review Focus #4: exact Rp 500 multiple stays +0 when Dibuletin Yes
+  const exactMultiple = calculateOrderTotals(50_000, 0, 'CASH', true);
+  assert.equal(exactMultiple.pre_rounding_total_idr, 55_500);
+  assert.equal(exactMultiple.rounding_adjustment_idr, 0);
+  assert.equal(exactMultiple.final_total_idr, 55_500);
+
+  assert.equal(calculateDibuletinAdjustmentIdr(68_534, 'QR', true), 0);
+  assert.equal(calculateDibuletinAdjustmentIdr(68_534, 'CASH', true), 466);
+  assert.equal(calculateDibuletinAdjustmentIdr(69_000, 'CASH', true), 0);
+  assert.throws(() => calculateOrderTotals(10_000.25, 0, 'CASH', false), RangeError);
+});
+
+test('pricing module exports formatIdr and Rupiah denomination recommender', () => {
+  assert.equal(formatIdr(69_000), 'Rp 69.000');
+  assert.equal(RUPIAH_DENOMINATIONS.length, 10);
+  assert.deepEqual(calculateCashChangeDenominations(100_000, 68_534), {
+    change_idr: 31_466,
+    denominations: [
+      { denomination: 20_000, count: 1 },
+      { denomination: 10_000, count: 1 },
+      { denomination: 1_000, count: 1 },
+      { denomination: 200, count: 2 },
+    ],
+    unbreakable_remainder_idr: 66,
+  });
+});
+
+test('WIB midnight boundary produces WIB calendar date (Review Focus #1)', () => {
+  // 2026-12-06T17:30:00Z === 2026-12-07T00:30:00+07:00
+  assert.equal(formatWibDateKey(new Date('2026-12-06T17:30:00Z')), '20261207');
+  // 2026-12-06T16:59:59Z === 2026-12-06T23:59:59+07:00
+  assert.equal(formatWibDateKey(new Date('2026-12-06T16:59:59Z')), '20261206');
+
+  const formatted = formatWibDateTime('2026-12-06T17:30:00Z');
+  assert.match(formatted, /07 Dec 2026/);
+  assert.match(formatted, /00:30 WIB/);
+
+  const display = formatWibDateDisplay(new Date('2026-12-06T17:30:00Z'));
+  assert.match(display, /07 Dec 2026/);
+});
+
+test('password complexity and identifier regexes match PRD FR-06 and FR-07', () => {
+  assert.equal(validatePasswordStrength('password123').valid, false);
+  assert.equal(validatePasswordStrength('StarsGlu2026').valid, false);
+  assert.equal(validatePasswordStrength('starsglu#2026').valid, false);
+  assert.equal(validatePasswordStrength('Stars#2').valid, false);
+  assert.equal(validatePasswordStrength('StarsGlu#2026').valid, true);
+
+  assert.equal(SGC_CODE_REGEX.test('SGC-8K4M9P2X'), true);
+  assert.equal(SGC_CODE_REGEX.test('SGC-0O1I9P2X'), false);
+  assert.equal(SLIP_CODE_REGEX.test('SLIP-8K4M'), true);
+  assert.equal(SLIP_CODE_REGEX.test('SLIP-0O1I'), false);
+  assert.equal(INVOICE_NUMBER_REGEX.test('INV-20261207-9X4K2P'), true);
+  assert.equal(TABLE_CODE_REGEX.test('T04'), true);
+  assert.equal(TABLE_CODE_REGEX.test('COUNTER'), true);
+  assert.equal(COUPON_CODE_REGEX.test('STARS20'), true);
+  assert.equal(PHONE_ID_REGEX.test('+6281234567890'), true);
+  assert.equal(PHONE_ID_REGEX.test('081234567890'), true);
+  assert.equal(USERNAME_REGEX.test('rina_pos'), true);
+  assert.equal(OTP_CODE_REGEX.test('482916'), true);
+});
+
+test('Zod schemas enforce integer IDR, availability guard, password match, and Rounding Nominal', () => {
+  const validOrder = createOrderRequestSchema.safeParse({
+    table_code: 'T04',
+    customer_name: 'Budi',
+    payment_method: 'CASH',
+    coupon_code: 'STARS20',
+    items: [
+      {
+        product_id: '550e8400-e29b-41d4-a716-446655440000',
+        option_ids: ['550e8400-e29b-41d4-a716-446655440001'],
+        quantity: 2,
+        optional_request: 'Extra hot foam',
+      },
+    ],
+  });
+  assert.equal(validOrder.success, true);
+
+  const emptyOrder = createOrderRequestSchema.safeParse({
+    table_code: 'T04',
+    customer_name: 'Budi',
+    payment_method: 'QR',
+    items: [],
+  });
+  assert.equal(emptyOrder.success, false);
+
+  const missingAvail = verifyPaymentRequestSchema.safeParse({
+    availability_confirmed: false,
+    confirmed_payment_method: 'QR',
+    apply_cash_rounding: false,
+    cash_received_idr: null,
+  });
+  assert.equal(missingAvail.success, false);
+
+  const qrWithRounding = verifyPaymentRequestSchema.safeParse({
+    availability_confirmed: true,
+    confirmed_payment_method: 'QR',
+    apply_cash_rounding: true,
+    cash_received_idr: null,
+  });
+  assert.equal(qrWithRounding.success, false);
+
+  const cashWithoutReceived = verifyPaymentRequestSchema.safeParse({
+    availability_confirmed: true,
+    confirmed_payment_method: 'CASH',
+    apply_cash_rounding: true,
+    cash_received_idr: null,
+  });
+  assert.equal(cashWithoutReceived.success, false);
+
+  const validCashVerify = verifyPaymentRequestSchema.safeParse({
+    availability_confirmed: true,
+    confirmed_payment_method: 'CASH',
+    apply_cash_rounding: true,
+    cash_received_idr: 100_000,
+  });
+  assert.equal(validCashVerify.success, true);
+
+  const mismatchedStaff = createStaffRequestSchema.safeParse({
+    email: 'rina@starsglu.id',
+    phone_number: '+6281234567890',
+    username: 'rina_pos',
+    full_name: 'Rina',
+    role: 'CASHIER',
+    password: 'StarsGlu#2026',
+    retype_password: 'StarsGlu#2027',
+  });
+  assert.equal(mismatchedStaff.success, false);
+
+  const validSales = salesSummaryResponseSchema.safeParse({
+    period: 'TODAY',
+    date_from_wib: '2026-12-07',
+    date_to_wib: '2026-12-07',
+    invoice_count: 2,
+    gross_subtotal_idr: 91_742,
+    total_discount_idr: 0,
+    net_product_sales_idr: 91_742,
+    total_tax_11_idr: 10_092,
+    total_rounding_nominal_idr: 466,
+    total_revenue_idr: 102_300,
+    payment_split: { qr_total_idr: 33_300, cash_total_idr: 69_000 },
+    revenue_by_category: [
+      { category_name: 'Coffee', amount_idr: 68_000 },
+      { category_name: 'Pastries', amount_idr: 23_742 },
+      { category_name: 'Tax 11%', amount_idr: 10_092 },
+      { category_name: 'Rounding Nominal', amount_idr: 466 },
+    ],
+    invoices: [],
+  });
+  assert.equal(validSales.success, true);
+
+  const validDashboard = dashboardResponseSchema.safeParse({
+    range: '30d',
+    total_revenue_idr: 112_500,
+    total_rounding_nominal_idr: 1_500,
+    total_products: 24,
+    all_time_completed_orders: 1248,
+    revenue_series: [{ date_wib: '2026-12-07', total_revenue_idr: 112_500, rounding_nominal_idr: 1_500 }],
+    revenue_by_category: [{ category_name: 'Rounding Nominal', amount_idr: 1_500 }],
+    top_products: [],
+    recent_orders: [],
+  });
+  assert.equal(validDashboard.success, true);
+});

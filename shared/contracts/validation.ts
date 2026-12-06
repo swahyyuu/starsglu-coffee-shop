@@ -1,0 +1,46 @@
+export const SGC_CODE_REGEX = /^SGC-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/;
+export const SLIP_CODE_REGEX = /^SLIP-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}$/;
+export const INVOICE_NUMBER_REGEX = /^INV-\d{8}-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/;
+export const TABLE_CODE_REGEX = /^[A-Z0-9-]{2,10}$/;
+export const COUPON_CODE_REGEX = /^[A-Z0-9_-]{3,32}$/;
+export const PHONE_ID_REGEX = /^(\+62|62|0)[0-9]{8,13}$/;
+export const USERNAME_REGEX = /^[a-zA-Z0-9_]{3,50}$/;
+export const OTP_CODE_REGEX = /^[0-9]{6}$/;
+export const PASSWORD_SYMBOL_REGEX = /[!@#$%^&*()_+\-=[\]{}|;:,.<>?]/;
+
+export interface PasswordStrengthChecks {
+  minLength: boolean;
+  hasUpper: boolean;
+  hasLower: boolean;
+  hasDigit: boolean;
+  hasSymbol: boolean;
+}
+
+export interface PasswordStrengthResult {
+  valid: boolean;
+  checks: PasswordStrengthChecks;
+}
+
+/**
+ * Enforces PRD FR-07 staff password policy:
+ * >= 8 characters, at least 1 uppercase, 1 lowercase, 1 digit, and 1 symbol.
+ */
+export function validatePasswordStrength(password: string): PasswordStrengthResult {
+  const checks: PasswordStrengthChecks = {
+    minLength: password.length >= 8,
+    hasUpper: /[A-Z]/.test(password),
+    hasLower: /[a-z]/.test(password),
+    hasDigit: /[0-9]/.test(password),
+    hasSymbol: PASSWORD_SYMBOL_REGEX.test(password),
+  };
+
+  return {
+    valid:
+      checks.minLength &&
+      checks.hasUpper &&
+      checks.hasLower &&
+      checks.hasDigit &&
+      checks.hasSymbol,
+    checks,
+  };
+}
