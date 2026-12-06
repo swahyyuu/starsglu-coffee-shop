@@ -1,6 +1,6 @@
 ---
-description: Enforces Fastify API contracts, integer IDR math, UUID v4 IDs, RBAC, Email OTP, MinIO uploads, and PostgreSQL transactional invariants.
-globs: ["backend/**/*.ts", "backend/migrations/**/*.sql"]
+trigger: glob
+globs: "backend/**/*.ts, backend/migrations/**/*.sql"
 ---
 
 # Backend API, Security & Data Integrity Rules (StarsGlu Cafe)

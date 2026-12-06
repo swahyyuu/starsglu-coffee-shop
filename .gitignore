@@ -1,0 +1,11 @@
+﻿node_modules/
+dist/
+build/
+.env
+.env.*
+!.env.example
+.worktrees/
+playwright-report/
+test-results/
+coverage/
+*.log

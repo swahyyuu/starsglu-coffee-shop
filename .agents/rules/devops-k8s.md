@@ -1,6 +1,6 @@
 ---
-description: Enforces stateless container hardening, Compose local/CI parity, Kubernetes/Helm HA, and SRE observability standards.
-globs: ["devops/**/*", "**/Dockerfile", ".github/**/*"]
+trigger: model_decision
+description: "Apply when creating or editing Dockerfiles, CI/CD workflows, Compose files, Terraform/OpenTofu, Helm charts, Kubernetes manifests, or observability configs."
 ---
 
 # DevOps, Kubernetes & SRE Rules (StarsGlu Cafe)

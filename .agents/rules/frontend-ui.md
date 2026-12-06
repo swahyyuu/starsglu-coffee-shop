@@ -1,6 +1,6 @@
 ---
-description: Enforces StarsGlu Cafe design tokens, WCAG 2.1 AA contrast, layout guardrails, and Playwright testing on frontend code.
-globs: ["frontend/**/*.ts", "frontend/**/*.tsx", "frontend/**/*.css"]
+trigger: glob
+globs: "frontend/**/*.ts, frontend/**/*.tsx, frontend/**/*.css"
 ---
 
 # Frontend UI & Accessibility Rules (StarsGlu Cafe)
