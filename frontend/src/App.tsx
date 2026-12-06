@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, ReceiptText } from 'lucide-react';
+import { CheckCircle2 } from 'lucide-react';
 import { formatIdr, formatWibDateTime } from '@starsglu/contracts';
 import {
   AdminShell,
@@ -10,32 +10,53 @@ import {
 } from './shared/shells';
 import { AuthProvider, useAuth } from './surfaces/auth/authContext';
 import { StaffGuard } from './surfaces/auth/StaffGuard';
+import { LandingPage } from './surfaces/customer/LandingPage';
+import { MenuPage } from './surfaces/customer/MenuPage';
+import { useGuestCart } from './surfaces/customer/cartStore';
 
-function CustomerLandingShellView() {
+function CheckoutPlaceholderView() {
+  const { items, subtotalIdr } = useGuestCart();
+
   return (
-    <CustomerShell variant="landing">
-      <section className="rounded-lg bg-dark-surface text-text-inverse p-6 sm:p-10">
-        <h1 className="font-display text-[var(--text-display-mobile)] sm:text-[var(--text-display)] font-bold leading-[1.15] tracking-[-0.025em] max-w-2xl">
-          Crafted Coffee, Ordered from Your Table
-        </h1>
-        <p className="mt-3 text-sm sm:text-base text-storm-green-200 max-w-xl">
-          Browse the StarsGlu Cafe menu, customize your cup, and pay at the counter with QRIS or Cash. Zero account required.
-        </p>
-        <div className="mt-6 flex flex-wrap gap-3">
-          <Link
-            to="/menu"
-            className="inline-flex items-center justify-center gap-2 min-h-[48px] px-6 rounded-md bg-vivid-cyan text-text-on-cyan border border-storm-green font-semibold text-sm sm:text-base hover:bg-vivid-cyan-400 transition-colors duration-150"
-          >
-            <span>Order Menu</span>
-            <ArrowRight className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
+    <CustomerShell variant="narrow">
+      <section className="rounded-md bg-surface border border-border-subtle p-6 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="font-display text-xl sm:text-2xl font-bold text-text-primary">Checkout</h1>
+          <Link to="/menu" className="text-sm font-semibold text-accent-text hover:underline">
+            Back to Menu
           </Link>
-          <Link
-            to="/check-order"
-            className="inline-flex items-center justify-center gap-2 min-h-[48px] px-6 rounded-md bg-storm-green-800 text-text-inverse border border-storm-green-600 font-semibold text-sm sm:text-base hover:bg-storm-green-600 transition-colors duration-150"
-          >
-            <ReceiptText className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-            <span>Check Order Status</span>
-          </Link>
+        </div>
+        {items.length === 0 ? (
+          <p className="text-sm text-text-secondary">Your cart is empty.</p>
+        ) : (
+          <ul className="divide-y divide-border-subtle">
+            {items.map((item) => (
+              <li key={item.cartItemId} className="py-2.5 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-text-primary">
+                    {item.productName} × {item.quantity}
+                  </p>
+                  {item.selectedOptions.length > 0 ? (
+                    <p className="text-xs text-text-secondary">
+                      {item.selectedOptions.map((o) => o.optionName).join(', ')}
+                    </p>
+                  ) : null}
+                  {item.optionalRequest ? (
+                    <p className="text-xs text-text-muted">Note: {item.optionalRequest}</p>
+                  ) : null}
+                </div>
+                <span className="font-sans text-sm font-bold text-text-primary tabular-nums">
+                  {formatIdr(item.unitTotalIdr * item.quantity)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="pt-2 border-t border-border-subtle flex items-center justify-between">
+          <span className="text-sm font-semibold text-text-secondary">Subtotal</span>
+          <span className="font-sans text-base font-bold text-text-primary tabular-nums">
+            {formatIdr(subtotalIdr)}
+          </span>
         </div>
       </section>
     </CustomerShell>
@@ -172,17 +193,9 @@ export function App() {
     <BrowserRouter>
       <AuthProvider>
         <Routes>
-          <Route path="/" element={<CustomerLandingShellView />} />
-          <Route
-            path="/menu"
-            element={<CustomerSurfaceShellView title="StarsGlu Cafe Menu" sampleAmountIdr={32_000} />}
-          />
-          <Route
-            path="/checkout"
-            element={
-              <CustomerSurfaceShellView title="Checkout" variant="narrow" sampleAmountIdr={88_800} />
-            }
-          />
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/menu" element={<MenuPage />} />
+          <Route path="/checkout" element={<CheckoutPlaceholderView />} />
           <Route
             path="/check-order"
             element={

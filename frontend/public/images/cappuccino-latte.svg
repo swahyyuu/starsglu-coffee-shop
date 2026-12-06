@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none">
+  <defs>
+    <radialGradient id="bg-cap" cx="50%" cy="42%" r="60%">
+      <stop offset="0%" stop-color="#F8FAFB" />
+      <stop offset="100%" stop-color="#E7ECEE" />
+    </radialGradient>
+    <linearGradient id="cup-cap" x1="120" y1="120" x2="280" y2="320" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="65%" stop-color="#F2F5F7" />
+      <stop offset="100%" stop-color="#DCE4E7" />
+    </linearGradient>
+    <linearGradient id="sleeve-cap" x1="140" y1="165" x2="260" y2="275" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#173D47" />
+      <stop offset="100%" stop-color="#0F282F" />
+    </linearGradient>
+    <radialGradient id="foam-cap" cx="50%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#FFFBF5" />
+      <stop offset="70%" stop-color="#F2DFC8" />
+      <stop offset="100%" stop-color="#C88D55" />
+    </radialGradient>
+    <filter id="shadow-cap" x="90" y="290" width="220" height="60" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="10" />
+    </filter>
+  </defs>
+  <rect width="400" height="400" fill="url(#bg-cap)" />
+  <ellipse cx="200" cy="316" rx="72" ry="16" fill="#0F282F" fill-opacity="0.16" filter="url(#shadow-cap)" />
+  <!-- Ceramic Saucer -->
+  <ellipse cx="200" cy="306" rx="88" ry="18" fill="#E3E9EC" />
+  <ellipse cx="200" cy="302" rx="86" ry="16" fill="#FFFFFF" />
+  <ellipse cx="200" cy="302" rx="54" ry="9" fill="#EEF2F4" />
+  <!-- Cup Handle -->
+  <path d="M276 178 C312 178, 314 240, 268 248" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round" />
+  <path d="M276 178 C312 178, 314 240, 268 248" stroke="#D5DFE3" stroke-width="4" stroke-linecap="round" stroke-opacity="0.6" />
+  <!-- Cup Body -->
+  <path d="M114 148 L286 148 C282 238, 258 298, 200 298 C142 298, 118 238, 114 148 Z" fill="url(#cup-cap)" />
+  <path d="M126 196 L274 196 C268 246, 250 278, 200 278 C150 278, 132 246, 126 196 Z" fill="url(#sleeve-cap)" fill-opacity="0.06" />
+  <!-- Brand Accent Ring -->
+  <path d="M120 176 Q200 192 280 176" stroke="#0F282F" stroke-width="2.5" stroke-opacity="0.18" fill="none" />
+  <!-- Coffee Rim & Crema Foam -->
+  <ellipse cx="200" cy="148" rx="86" ry="26" fill="#E5ECEF" />
+  <ellipse cx="200" cy="148" rx="79" ry="22" fill="#8C532A" />
+  <ellipse cx="200" cy="147" rx="75" ry="20" fill="url(#foam-cap)" />
+  <!-- Rosetta Latte Art -->
+  <path d="M200 134 C190 138, 185 144, 200 148 C215 144, 210 138, 200 134 Z" fill="#FFFDF9" />
+  <path d="M200 142 C182 142, 174 150, 200 156 C226 150, 218 142, 200 142 Z" fill="#FFFDF9" fill-opacity="0.92" />
+  <path d="M200 150 C188 152, 184 158, 200 162 C216 158, 212 152, 200 150 Z" fill="#FFFDF9" fill-opacity="0.88" />
+  <path d="M200 131 L200 164" stroke="#A66A3E" stroke-width="1.8" stroke-linecap="round" stroke-opacity="0.55" />
+  <!-- Subtle Steam Wisps -->
+  <path d="M174 114 C168 102, 180 94, 174 82" stroke="#8D999D" stroke-width="2.5" stroke-linecap="round" stroke-opacity="0.35" />
+  <path d="M202 108 C196 96, 208 86, 202 74" stroke="#007A7C" stroke-width="2.5" stroke-linecap="round" stroke-opacity="0.3" />
+  <path d="M228 114 C222 102, 234 94, 228 82" stroke="#8D999D" stroke-width="2.5" stroke-linecap="round" stroke-opacity="0.35" />
+</svg>

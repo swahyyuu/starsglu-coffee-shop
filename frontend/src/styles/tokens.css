@@ -114,6 +114,10 @@
 }
 
 @layer base {
+  html {
+    scroll-padding-bottom: 88px;
+  }
+
   html,
   body {
     background-color: var(--bg-canvas);

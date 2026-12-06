@@ -45,12 +45,6 @@ function randomFromAlphabet(length: number): string {
   return result;
 }
 
-function makeProductSvgDataUri(label: string, bgHex: string, accentHex: string): string {
-  const safeLabel = label.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400"><rect width="400" height="400" fill="${bgHex}"/><circle cx="200" cy="175" r="88" fill="${accentHex}" fill-opacity="0.16"/><rect x="145" y="130" width="110" height="92" rx="18" fill="#0F282F"/><path d="M255 152h18c12 0 22 10 22 22s-10 22-22 22h-18" fill="none" stroke="#0F282F" stroke-width="12" stroke-linecap="round"/><circle cx="200" cy="176" r="18" fill="#02EFF0"/><text x="200" y="318" text-anchor="middle" font-family="system-ui,sans-serif" font-size="22" font-weight="700" fill="#0F282F">${safeLabel}</text></svg>`;
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
-}
-
 // Deterministic UUIDs for Stage 1 seed entities
 const CAT_COFFEE_ID = '11111111-1111-4111-8111-111111111101';
 const CAT_NON_COFFEE_ID = '11111111-1111-4111-8111-111111111102';
@@ -269,7 +263,7 @@ function createSeedState(): MockDbState {
       description: 'Double shot house Arabica with silky steamed milk microfoam.',
       price_idr: 32_000,
       image_key: 'products/cappuccino-latte.svg',
-      image_url: makeProductSvgDataUri('Cappuccino', '#EEF2F3', '#02EFF0'),
+      image_url: '/images/cappuccino-latte.svg',
       is_available: true,
       archived_at: null,
       option_groups: buildBeverageOptionGroups(PROD_CAPPUCCINO_ID, '000001'),
@@ -282,7 +276,7 @@ function createSeedState(): MockDbState {
       description: 'Signature palm-caramel espresso shaken with cold textured milk.',
       price_idr: 30_000,
       image_key: 'products/signature-latte.svg',
-      image_url: makeProductSvgDataUri('Signature Latte', '#E6FBFB', '#0F282F'),
+      image_url: '/images/signature-latte.svg',
       is_available: true,
       archived_at: null,
       option_groups: buildBeverageOptionGroups(PROD_SIGNATURE_ID, '000002'),
@@ -295,7 +289,7 @@ function createSeedState(): MockDbState {
       description: 'Clean double-ristretto espresso pulled over filtered water.',
       price_idr: 25_000,
       image_key: 'products/americano.svg',
-      image_url: makeProductSvgDataUri('Americano', '#EEF2F3', '#0F282F'),
+      image_url: '/images/americano.svg',
       is_available: true,
       archived_at: null,
       option_groups: buildBeverageOptionGroups(PROD_AMERICANO_ID, '000003'),
@@ -308,7 +302,7 @@ function createSeedState(): MockDbState {
       description: 'Ceremonial Uji matcha whisked fresh with creamy milk.',
       price_idr: 34_000,
       image_key: 'products/matcha-latte.svg',
-      image_url: makeProductSvgDataUri('Matcha Latte', '#E8F8F1', '#0E6B47'),
+      image_url: '/images/matcha-latte.svg',
       is_available: true,
       archived_at: null,
       option_groups: buildBeverageOptionGroups(PROD_MATCHA_ID, '000004'),
@@ -321,7 +315,7 @@ function createSeedState(): MockDbState {
       description: 'Flaky French-butter laminated pastry baked every morning.',
       price_idr: 24_000,
       image_key: 'products/butter-croissant.svg',
-      image_url: makeProductSvgDataUri('Croissant', '#FEF5E7', '#925305'),
+      image_url: '/images/butter-croissant.svg',
       is_available: true,
       archived_at: null,
       option_groups: [

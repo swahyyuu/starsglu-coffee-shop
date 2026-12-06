@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none">
+  <defs>
+    <radialGradient id="bg-sig" cx="50%" cy="42%" r="60%">
+      <stop offset="0%" stop-color="#F7FBFB" />
+      <stop offset="100%" stop-color="#E4ECEE" />
+    </radialGradient>
+    <linearGradient id="glass-sig" x1="145" y1="115" x2="255" y2="320" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.72" />
+      <stop offset="100%" stop-color="#DCE7EA" stop-opacity="0.55" />
+    </linearGradient>
+    <linearGradient id="milk-sig" x1="200" y1="185" x2="200" y2="312" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FBF6EE" />
+      <stop offset="65%" stop-color="#EAD8C0" />
+      <stop offset="100%" stop-color="#A86534" />
+    </linearGradient>
+    <linearGradient id="espresso-sig" x1="200" y1="126" x2="200" y2="218" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#432312" />
+      <stop offset="60%" stop-color="#784220" />
+      <stop offset="100%" stop-color="#C6874E" stop-opacity="0.7" />
+    </linearGradient>
+    <filter id="shadow-sig" x="115" y="295" width="170" height="55" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="10" />
+    </filter>
+  </defs>
+  <rect width="400" height="400" fill="url(#bg-sig)" />
+  <ellipse cx="200" cy="322" rx="60" ry="14" fill="#0F282F" fill-opacity="0.18" filter="url(#shadow-sig)" />
+  <!-- Straw -->
+  <path d="M236 62 L210 156" stroke="#0F282F" stroke-width="8" stroke-linecap="round" />
+  <path d="M236 62 L226 98" stroke="#02EFF0" stroke-width="8" stroke-linecap="round" />
+  <!-- Iced Glass Outer -->
+  <path d="M134 118 L266 118 L248 314 C247 320, 241 324, 235 324 L165 324 C159 324, 153 320, 152 314 Z" fill="url(#glass-sig)" stroke="#FFFFFF" stroke-width="3" />
+  <!-- Palm Caramel & Milk Layer -->
+  <path d="M142 184 L258 184 L244 309 C243 314, 239 317, 234 317 L166 317 C161 317, 157 314, 156 309 Z" fill="url(#milk-sig)" />
+  <!-- Espresso Cloud Pour -->
+  <path d="M138 138 Q200 148 262 138 L256 202 Q226 226 196 206 Q168 188 143 206 Z" fill="url(#espresso-sig)" />
+  <!-- Ice Cubes -->
+  <rect x="156" y="142" width="34" height="32" rx="7" transform="rotate(-10 173 158)" fill="#FFFFFF" fill-opacity="0.45" stroke="#FFFFFF" stroke-opacity="0.7" stroke-width="1.5" />
+  <rect x="198" y="138" width="36" height="34" rx="7" transform="rotate(12 216 155)" fill="#FFFFFF" fill-opacity="0.42" stroke="#FFFFFF" stroke-opacity="0.7" stroke-width="1.5" />
+  <rect x="176" y="168" width="32" height="30" rx="6" transform="rotate(5 192 183)" fill="#FFFFFF" fill-opacity="0.32" stroke="#FFFFFF" stroke-opacity="0.6" stroke-width="1.5" />
+  <!-- Palm Sugar Drizzle Swirl -->
+  <path d="M156 268 Q182 292 204 274 Q228 256 244 282" stroke="#7A3E18" stroke-width="5" stroke-linecap="round" stroke-opacity="0.45" fill="none" />
+  <!-- StarsGlu Cup Crest -->
+  <circle cx="200" cy="238" r="18" fill="#0F282F" />
+  <path d="M200 227 L203 235 L211 238 L203 241 L200 249 L197 241 L189 238 L197 235 Z" fill="#02EFF0" />
+  <!-- Glass Highlight -->
+  <path d="M148 134 L162 298" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-opacity="0.6" />
+</svg>

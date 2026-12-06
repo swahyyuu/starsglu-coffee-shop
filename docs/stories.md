@@ -39,7 +39,7 @@
   3. `Sold Out` items render a danger badge and disabled `+` quick-add button.
   4. **Playwright `@mock`:** Verifies search + category + filter `AND` intersection and `Reset Filters`.
 
-### `US-04`: Product Detail Drawer, `2-Hour` Anti-Reset Cart & Checkout Stock-Check Prompt
+### [x] `US-04`: Product Detail Drawer, `2-Hour` Anti-Reset Cart & Checkout Stock-Check Prompt
 * **Stage:** 1 | **Priority:** P0 | **Links:** `PRD.md FR-01, FR-02, FR-03`, `DESIGN.md §4.3`
 * **User Story:** As a customer, I want to select required/optional modifiers, add an optional request, keep my cart across browser reloads for 2 hours, and receive an explicit prompt if an item sells out before payment.
 * **Acceptance Criteria:**
