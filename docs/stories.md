@@ -1,0 +1,164 @@
+# Implementation Stories & Delivery Backlog (stories.md): StarsGlu Cafe
+
+* **Status:** Locked for V1 Build
+* **Version:** 1.0.0
+* **Brand:** StarsGlu Cafe (`Asia/Jakarta` WIB `UTC+7` | Integer IDR `Rp`)
+* **Linked Specs:** `docs/PASS0-DISCOVERY.md` | `docs/PRD.md` | `docs/DESIGN.md` | `docs/Architecture.md` | `AGENTS.md`
+* **Execution Cadence:** Stage 0B (Scaffold & Tokens) → Stage 1 (Frontend UI + Mocked Playwright `@mock`) → Stage 2 (Backend, PostgreSQL, Redis, MinIO, Mailpit, Live E2E `@live` + `/graphify`) → Stage 3 (Kubernetes/Helm, CI-Capsulated `/playwright-ci`, Trivy) → Stage 4 (Production Cutover, Failover & SRE Observability)
+
+---
+
+## Epic 0 — Stage 0B: Monorepo Bootstrap, Design Tokens & Local Runtime Foundation
+
+### `US-01`: Monorepo & Docker Compose Local Runtime Initialization
+* **Stage:** 0B | **Priority:** P0 | **Links:** `Architecture.md §1.3, §5`
+* **User Story:** As a developer, I want the monorepo (`frontend/`, `backend/`, `devops/`) and `devops/compose.local.yaml` configured so PostgreSQL 16, Redis 7, MinIO, and Mailpit boot cleanly with a single command.
+* **Acceptance Criteria:**
+  1. `frontend/` initialized with React 19 + Vite + TypeScript + Playwright; `backend/` initialized with Node.js 22 + Fastify 5 + TypeScript + Vitest.
+  2. `devops/compose.local.yaml` starts PostgreSQL 16, Redis 7, MinIO (auto-creating public-read product media bucket), and Mailpit (`:1025` SMTP / `:8025` HTTP API).
+  3. Backend exposes `GET /healthz` (`200 OK`) and `GET /readyz` (verifying PG + Redis + MinIO connectivity).
+
+### `US-02`: Global Design Token Seeding & Shared IDR / Denomination Utilities
+* **Stage:** 0B | **Priority:** P0 | **Links:** `DESIGN.md §1–§4`, `PRD.md FR-10`
+* **User Story:** As a frontend engineer, I want `frontend/src/styles/tokens.css` and shared IDR/denomination utilities seeded from `docs/DESIGN.md` so all three surfaces share exact brand tokens and deterministic Rupiah math.
+* **Acceptance Criteria:**
+  1. `tokens.css` defines Storm Green (`#0F282F`), Pure White (`#FFFFFF`), Vivid Cyan (`#02EFF0`), `--color-accent-text: #007A7C`, semantic status tokens, `4px` spacing rhythm, radii, and `tabular-nums` utility classes.
+  2. Shared `formatIdr(amount)` renders `Rp 69.000` with zero floating-point drift.
+  3. Shared `calculateCashChangeDenominations(cashReceived, finalTotal)` passes unit tests for `[100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100]` and `unbreakable_remainder_idr`.
+
+---
+
+## Epic 1 — Stage 1: Customer Web App UI & Mocked E2E (`@mock`)
+
+### `US-03`: StarsGlu Cafe Public Landing Page (`/`) & Universal QR Menu (`/menu`)
+* **Stage:** 1 | **Priority:** P0 | **Links:** `PRD.md FR-01, FR-02`, `DESIGN.md §4.3`
+* **User Story:** As a walk-in guest, I want a brand landing page at `/` and a QR-direct `/menu` with sticky Search, Category tabs, and Filter controls so I can find and customize drinks effortlessly without creating an account.
+* **Acceptance Criteria:**
+  1. `/` displays StarsGlu Cafe hero, featured highlights, `Order Menu` CTA (`/menu`), and `Check Order Status` CTA (`/check-order`).
+  2. `/menu` renders a sticky toolbar (Search input, Category pills, `In Stock Only`, `Hot`/`Iced` chips, Price sort) over a `2-col` mobile (`390×844`) / `4-col` desktop (`1440×900`) grid with fixed-height skeletons (`CLS < 0.05`).
+  3. `Sold Out` items render a danger badge and disabled `+` quick-add button.
+  4. **Playwright `@mock`:** Verifies search + category + filter `AND` intersection and `Reset Filters`.
+
+### `US-04`: Product Detail Drawer, `2-Hour` Anti-Reset Cart & Checkout Stock-Check Prompt
+* **Stage:** 1 | **Priority:** P0 | **Links:** `PRD.md FR-01, FR-02, FR-03`, `DESIGN.md §4.3`
+* **User Story:** As a customer, I want to select required/optional modifiers, add an optional request, keep my cart across browser reloads for 2 hours, and receive an explicit prompt if an item sells out before payment.
+* **Acceptance Criteria:**
+  1. Product Detail Drawer enforces required `SINGLE` option groups, computes integer IDR unit price with add-on deltas, and supports a `140`-char `Optional Request`.
+  2. Cart, selected table, customer name, and coupon persist in `localStorage` with a `2-hour` sliding TTL.
+  3. Clicking `Proceed to Payment` calls `POST /api/v1/cart/validate-stock`; on `409 ITEM_SOLD_OUT`, `OutOfStockPromptModal` names the sold-out item(s) and offers `Remove Sold-Out Item(s) & Continue` without wiping valid items.
+  4. **Playwright `@mock`:** Verifies reload persistence and out-of-stock prompt recovery.
+
+### `US-05`: Checkout (`/checkout`), Manual Coupon Picker, 11% Tax & `/check-order` Tracker
+* **Stage:** 1 | **Priority:** P0 | **Links:** `PRD.md FR-04, FR-05, FR-06`, `DESIGN.md §2.1, §4.3`
+* **User Story:** As a customer, I want to select my table (`T01`–`T20`), enter my name, browse/apply a discount coupon, see post-discount `11%` tax, submit a `WAITING_PAYMENT` slip, and later check my paid order status via `/check-order`.
+* **Acceptance Criteria:**
+  1. `/checkout` validates manual Table selection, free-form Customer Name, optional 1-per-order coupon, and `QR`/`Cash` payment intent, rendering `CheckoutSlipModal` with `SLIP-XXXX` and 30-minute countdown.
+  2. `/check-order` accepts random Receipt ID (`SGC-XXXXXXXX`), displays live status stepper (`Paid → In Progress → Ready → Completed`) + itemized IDR receipt, and handles `404` / `429` cleanly.
+  3. **Playwright `@mock`:** Covers full Customer happy path, coupon math, and `/check-order` lookup states.
+
+---
+
+## Epic 2 — Stage 1: Cashier POS & Admin Back-Office UI (`@mock`)
+
+### `US-06`: Staff Login (`/login`) & Cashier Split-Pane POS Workspace (`/cashier/orders`)
+* **Stage:** 1 | **Priority:** P0 | **Links:** `PRD.md FR-07, FR-08, FR-09, FR-10`, `DESIGN.md §4.3`
+* **User Story:** As a Cashier, I want a `65% / 35%` split-pane POS workspace with live order queue, catalog editor for unpaid orders, Receipt Preview, face-to-face availability checkbox, `Dibuletin` toggle, manual Cash Change + Rupiah Denomination Recommender, and `58mm/80mm` print receipt.
+* **Acceptance Criteria:**
+  1. Left pane switches between `Live Order Queue` (tabs + toggleable audio chime + `+ New Walk-In Order`) and `Edit / Walk-In Catalog` (modeled on `Coffee Shop UI Design Cashier.jpg` using StarsGlu Storm Green/White/Cyan tokens).
+  2. Right docked panel displays live Receipt Preview, mandatory availability confirmation checkbox, `QR ↔ Cash` toggle, `Dibuletin: Yes/No` toggle (rounding UP to `Rp 500`), manual `cash_received_idr` input (never pre-filled), live change due, and Rupiah denomination recommendation chips.
+  3. `@media print` stylesheet renders clean monochrome `58mm/80mm` thermal receipt highlighting `SGC-XXXXXXXX`.
+  4. **Playwright `@mock`:** Verifies Cashier edit, `Rp 68.534 → Rp 69.000` rounding, manual `Rp 100.000` input → `1× Rp 20.000, 1× Rp 10.000, 1× Rp 1.000`, and fulfillment transitions.
+
+### `US-07`: Admin Dashboard, Products/Coupons/Orders/Sales & Email-OTP Staff UI (`/admin/*`)
+* **Stage:** 1 | **Priority:** P1 | **Links:** `PRD.md FR-11–FR-15`, `DESIGN.md §4.3`
+* **User Story:** As an Admin, I want back-office screens for Dashboard (with standalone + categorized `Rounding Nominal`), Products + Audit History, Coupons, All-Orders + Audit Timeline, Sales + PDF Export History, Tables/QR (`/menu`), and Email-OTP Staff onboarding.
+* **Acceptance Criteria:**
+  1. `/admin/dashboard` & `/admin/sales` display standalone `Rounding Nominal` KPI AND `Rounding Nominal` as its own revenue category row joined into `Total Revenue`.
+  2. `/admin/products`, `/admin/orders`, and `/admin/sales` include slide-over Audit History drawers / export history tables.
+  3. `/admin/staff` Create Staff modal enforces live password complexity checklist (8+ chars, upper+lower, number, symbol) + matching `Retype Password` + Step 2 `6-digit` Email OTP modal.
+  4. **Playwright `@mock` + `@a11y`:** Runs `axe-core` WCAG 2.1 AA scan (`0` critical/serious issues) across Customer, Cashier, and Admin routes.
+
+---
+
+## Epic 3 — Stage 2: Backend Core, PostgreSQL Migrations, MinIO, Mailpit & Live Integration
+
+### `US-08`: PostgreSQL Schema Migrations & Seed Script
+* **Stage:** 2 | **Priority:** P0 | **Links:** `Architecture.md §2`
+* **User Story:** As a backend engineer, I want versioned SQL migrations creating all core and immutable audit tables with UUID v4 PKs, integer IDR checks, and indexes, plus a deterministic seed script.
+* **Acceptance Criteria:**
+  1. Migrations create all 13 tables (`staff_users`, `cafe_tables`, `categories`, `products`, `product_option_groups`, `product_options`, `coupons`, `orders`, `order_items`, `invoices`, `order_audit_logs`, `product_audit_logs`, `sales_report_export_logs`).
+  2. Seed script populates `T01`–`T20` + `COUNTER`, default `ADMIN` & `CASHIER` accounts (Argon2id hashed), sample categories/products/options, and sample coupon.
+
+### `US-09`: Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding API
+* **Stage:** 2 | **Priority:** P0 | **Links:** `PRD.md FR-07`, `Architecture.md §3.2, §3.3, §5.1`
+* **User Story:** As an Admin, I want secure Argon2id login, Redis `httpOnly` sessions, strict `ADMIN` vs `CASHIER` RBAC guards, and real SMTP Email-OTP verification for new staff accounts.
+* **Acceptance Criteria:**
+  1. `POST /api/v1/admin/staff` validates email, phone, username, mixed char+number+symbol password + retype match, stores `PENDING_EMAIL_VERIFICATION`, hashes 6-digit OTP in Redis (`10m` TTL, max 5 attempts), and sends email via SMTP (Mailpit in dev/CI).
+  2. `POST /api/v1/admin/staff/:id/verify-otp` activates the account; deactivated accounts immediately lose all Redis sessions (`401`); self-deactivation returns `409 CANNOT_SELF_DEACTIVATE`.
+  3. `CASHIER` calling any `/api/v1/admin/*` route returns `403 Forbidden`.
+
+### `US-10`: Catalog CRUD, MinIO Image Upload (`<= 2MB`) & Product Audit History API
+* **Stage:** 2 | **Priority:** P0 | **Links:** `PRD.md FR-02, FR-12`, `Architecture.md §3.1, §3.3`
+* **User Story:** As an Admin/Cashier, I want product/category/option CRUD with MinIO/S3 image uploads, quick `Sold Out` toggles, and immutable `product_audit_logs`.
+* **Acceptance Criteria:**
+  1. `POST /api/v1/admin/products/:id/image` validates magic bytes (`JPG/PNG/WebP`, `<= 2MB`) and streams to MinIO with UUID key (zero local disk writes).
+  2. Every create, update, soft-archive, and Cashier/Admin availability toggle writes `product_audit_logs` with before/after JSON snapshots.
+
+### `US-11`: Customer Ordering, Stock Check, Atomic Coupon Quotas, `/check-order` & 30-Min Auto-Cancel Worker
+* **Stage:** 2 | **Priority:** P0 | **Links:** `PRD.md FR-03–FR-06`, `Architecture.md §3.1, §4.2`
+* **User Story:** As a customer, I want authoritative checkout stock checks, atomic coupon quotas, UUID v4 order creation, rate-limited `/check-order` lookups, and automatic 30-minute unpaid cancellation.
+* **Acceptance Criteria:**
+  1. `POST /api/v1/cart/validate-stock` and `POST /api/v1/orders` reject sold-out items with `409 ITEM_SOLD_OUT`.
+  2. Concurrent coupon redemption uses row-locked atomic `used_count < max_uses`; excess returns `409 COUPON_QUOTA_EXHAUSTED`.
+  3. Per-IP/session cap enforces max 2 active `WAITING_PAYMENT` orders (`429`); `/check-order` returns `200` only for `PAID+` orders and rate-limits invalid lookups (`15 / 10m` → `429`).
+  4. Redis-locked background worker cancels expired `WAITING_PAYMENT` orders (`AUTO_CANCELLED_UNPAID_30M`), restores coupon quota, logs `SYSTEM` audit row, and broadcasts SSE event.
+
+### `US-12`: Cashier SSE Stream, Live Unpaid Edit, Availability Guard, `Dibuletin` Rounding & Immutable Invoicing API
+* **Stage:** 2 | **Priority:** P0 | **Links:** `PRD.md FR-08, FR-09, FR-10`, `Architecture.md §3.2, §4.1`
+* **User Story:** As a Cashier, I want real-time Redis Pub/Sub SSE order updates, unpaid order editing with auto coupon re-validation, availability-guarded payment verification with optional `Rp 500` rounding, and immutable invoice/receipt generation.
+* **Acceptance Criteria:**
+  1. `GET /api/v1/cashier/orders/stream` fans out live events across multiple backend instances via Redis Pub/Sub `< 2s` p95.
+  2. `PUT /api/v1/cashier/orders/:orderId/items` rejects paid orders (`409 ORDER_IMMUTABLE`), detaches ineligible coupons (restoring quota), and logs `ORDER_EDITED_BY_CASHIER` with before/after diffs.
+  3. `POST /api/v1/cashier/orders/:orderId/verify-payment` uses `SELECT ... FOR UPDATE`, enforces `availability_confirmed: true`, applies `Dibuletin` round-UP (`Rp 500`) for Cash only, generates unique random `SGC-XXXXXXXX` & `INV-YYYYMMDD-XXXXXX`, and writes immutable `invoices` row.
+
+### `US-13`: Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export + Export Audit API
+* **Stage:** 2 | **Priority:** P1 | **Links:** `PRD.md FR-11, FR-13, FR-14, FR-15`, `Architecture.md §3.3`
+* **User Story:** As an Admin, I want WIB-accurate Dashboard and Today/Weekly/Monthly Sales summaries (with standalone + categorized `Rounding Nominal`), filterable order audit timelines, and auditable PDF report exports.
+* **Acceptance Criteria:**
+  1. Dashboard and Sales endpoints compute `Total Revenue = Net Product Sales + Tax 11% + Rounding Nominal` with `Rounding Nominal` returned both standalone and as its own category entry.
+  2. `POST /api/v1/admin/sales/export-pdf` returns `application/pdf` matching on-screen IDR totals and atomically inserts `sales_report_export_logs`.
+
+### `US-14`: Stage 2 Local Live Integration (`@live` Playwright Suite + `/graphify` Architecture Check)
+* **Stage:** 2 | **Priority:** P0 | **Links:** `PRD.md §4`
+* **User Story:** As a QA engineer, I want all 7 core user journeys verified end-to-end against live PostgreSQL, Redis, MinIO, and Mailpit (fetching real OTP codes from Mailpit API) with zero mocks.
+* **Acceptance Criteria:**
+  1. All 7 Playwright `@live` journeys pass deterministically against `devops/compose.local.yaml`.
+  2. Concurrency tests confirm single-winner coupon quota and single-winner payment verification (`409` on duplicate).
+  3. `/graphify` dependency graph check confirms zero circular imports and clean module boundaries.
+
+---
+
+## Epic 4 — Stage 3 & Stage 4: Containerization, CI/CD `/playwright-ci`, Kubernetes/Helm & SRE
+
+### `US-15`: Hardened Dockerfiles, CI Pipeline (`Trivy` + Capsulated `/playwright-ci`)
+* **Stage:** 3 | **Priority:** P0 | **Links:** `Architecture.md §5.1`, `PRD.md NFR-03`
+* **User Story:** As a DevOps engineer, I want multi-stage non-root Dockerfiles and a CI pipeline running unit tests, Trivy CVE scans, and capsulated `/playwright-ci` E2E tests against `devops/compose.ci.yaml`.
+* **Acceptance Criteria:**
+  1. Frontend and Backend images run as non-root UID `1001` with read-only root filesystem.
+  2. Trivy scan gate fails CI on any `CRITICAL` CVE.
+  3. CI boots `devops/compose.ci.yaml`, runs full Playwright `@live` suite, and uploads HTML report & trace artifacts on failure.
+
+### `US-16`: Kubernetes Helm Chart, OpenTofu/Terraform IaC & Argo CD GitOps
+* **Stage:** 3 | **Priority:** P0 | **Links:** `Architecture.md §5.2`, `PRD.md NFR-04`
+* **User Story:** As an SRE, I want Helm charts (`replicas: 2+`, HPA, PDB, Nginx Ingress + Cert-Manager TLS + SSE proxy tuning), OpenTofu IaC, and Argo CD manifests for declarative production deployment.
+* **Acceptance Criteria:**
+  1. `helm lint` and `helm template` pass cleanly; Ingress configures `proxy-buffering: "off"` for `/api/v1/cashier/orders/stream`.
+  2. Backend pods handle `SIGTERM` with `15s` graceful drain and zero dropped in-flight payment transactions.
+
+### `US-17`: Production Cutover, SRE Observability Stack & PostgreSQL Backup/Restore Drill
+* **Stage:** 4 | **Priority:** P1 | **Links:** `Architecture.md §5.2`, `PRD.md NFR-04`
+* **User Story:** As an SRE, I want OpenTelemetry, Prometheus, Grafana dashboards, Loki logs, Alertmanager rules, and verified automated PostgreSQL `pg_dump` backups before opening StarsGlu Cafe to live traffic.
+* **Acceptance Criteria:**
+  1. Prometheus scrapes `/metrics`; Grafana visualizes API p95 latency, active SSE connections, orders created, and 30-min auto-cancellations.
+  2. Kubernetes `CronJob` executes encrypted daily `pg_dump` to S3/MinIO backup bucket, and a staging restore drill verifies 100% invoice/audit integrity.
+  3. Production SMTP secret delivers real 6-digit Email OTP to a live Admin/Cashier inbox.
