@@ -1,0 +1,1489 @@
+import {
+  calculateCashChangeDenominations,
+  calculateCouponDiscountIdr,
+  calculateOrderTotals,
+  formatWibDateKey,
+  validatePasswordStrength,
+  type CategoryDto,
+  type CouponDto,
+  type CreateCouponRequest,
+  type CreateOrderRequest,
+  type CreateStaffRequest,
+  type DashboardRange,
+  type DashboardResponse,
+  type InvoiceDto,
+  type OrderAuditLogDto,
+  type OrderDto,
+  type OrderItemDto,
+  type OrderItemInput,
+  type ProductAuditLogDto,
+  type ProductDto,
+  type RevenueByCategoryItem,
+  type RevenueSeriesPoint,
+  type SalesExportLogDto,
+  type SalesPeriod,
+  type SalesSummaryResponse,
+  type StaffUserDto,
+  type TableDto,
+  type TopProductSales,
+  type UnavailableItem,
+  type UpdateOrderItemsRequest,
+  type UpdateOrderStatusRequest,
+  type VerifyPaymentRequest,
+  type VerifyPaymentResponse,
+} from '@starsglu/contracts';
+
+const UNAMBIGUOUS_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+function randomFromAlphabet(length: number): string {
+  let result = '';
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  for (const byte of bytes) {
+    result += UNAMBIGUOUS_ALPHABET[byte % UNAMBIGUOUS_ALPHABET.length];
+  }
+  return result;
+}
+
+function makeProductSvgDataUri(label: string, bgHex: string, accentHex: string): string {
+  const safeLabel = label.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400"><rect width="400" height="400" fill="${bgHex}"/><circle cx="200" cy="175" r="88" fill="${accentHex}" fill-opacity="0.16"/><rect x="145" y="130" width="110" height="92" rx="18" fill="#0F282F"/><path d="M255 152h18c12 0 22 10 22 22s-10 22-22 22h-18" fill="none" stroke="#0F282F" stroke-width="12" stroke-linecap="round"/><circle cx="200" cy="176" r="18" fill="#02EFF0"/><text x="200" y="318" text-anchor="middle" font-family="system-ui,sans-serif" font-size="22" font-weight="700" fill="#0F282F">${safeLabel}</text></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+// Deterministic UUIDs for Stage 1 seed entities
+const CAT_COFFEE_ID = '11111111-1111-4111-8111-111111111101';
+const CAT_NON_COFFEE_ID = '11111111-1111-4111-8111-111111111102';
+const CAT_PASTRIES_ID = '11111111-1111-4111-8111-111111111103';
+
+export const PROD_CAPPUCCINO_ID = '22222222-2222-4222-8222-222222222201';
+export const PROD_SIGNATURE_ID = '22222222-2222-4222-8222-222222222202';
+export const PROD_AMERICANO_ID = '22222222-2222-4222-8222-222222222203';
+export const PROD_MATCHA_ID = '22222222-2222-4222-8222-222222222204';
+export const PROD_CROISSANT_ID = '22222222-2222-4222-8222-222222222205';
+
+const COUPON_STARS20_ID = '33333333-3333-4333-8333-333333333301';
+const COUPON_FLASH10_ID = '33333333-3333-4333-8333-333333333302';
+
+const STAFF_ADMIN_ID = '44444444-4444-4444-8444-444444444401';
+const STAFF_CASHIER_ID = '44444444-4444-4444-8444-444444444402';
+
+export const MOCK_DEFAULT_OTP = '123456';
+
+function buildBeverageOptionGroups(productId: string, seedSuffix: string) {
+  const tempGroupId = `55555555-5555-4555-8555-${seedSuffix}000001`;
+  const sizeGroupId = `55555555-5555-4555-8555-${seedSuffix}000002`;
+  const sugarGroupId = `55555555-5555-4555-8555-${seedSuffix}000003`;
+  const iceGroupId = `55555555-5555-4555-8555-${seedSuffix}000004`;
+  const addonGroupId = `55555555-5555-4555-8555-${seedSuffix}000005`;
+
+  return [
+    {
+      id: tempGroupId,
+      product_id: productId,
+      name: 'Temperature',
+      selection_type: 'SINGLE' as const,
+      is_required: true,
+      display_order: 1,
+      options: [
+        {
+          id: `66666666-6666-4666-8666-${seedSuffix}000101`,
+          group_id: tempGroupId,
+          name: 'Hot',
+          price_delta_idr: 0,
+          is_available: true,
+          display_order: 1,
+        },
+        {
+          id: `66666666-6666-4666-8666-${seedSuffix}000102`,
+          group_id: tempGroupId,
+          name: 'Iced',
+          price_delta_idr: 0,
+          is_available: true,
+          display_order: 2,
+        },
+      ],
+    },
+    {
+      id: sizeGroupId,
+      product_id: productId,
+      name: 'Cup Size',
+      selection_type: 'SINGLE' as const,
+      is_required: true,
+      display_order: 2,
+      options: [
+        {
+          id: `66666666-6666-4666-8666-${seedSuffix}000201`,
+          group_id: sizeGroupId,
+          name: 'Regular',
+          price_delta_idr: 0,
+          is_available: true,
+          display_order: 1,
+        },
+        {
+          id: `66666666-6666-4666-8666-${seedSuffix}000202`,
+          group_id: sizeGroupId,
+          name: 'Large',
+          price_delta_idr: 6_000,
+          is_available: true,
+          display_order: 2,
+        },
+      ],
+    },
+    {
+      id: sugarGroupId,
+      product_id: productId,
+      name: 'Sugar Level',
+      selection_type: 'SINGLE' as const,
+      is_required: false,
+      display_order: 3,
+      options: [
+        {
+          id: `66666666-6666-4666-8666-${seedSuffix}000301`,
+          group_id: sugarGroupId,
+          name: 'Normal Sugar',
+          price_delta_idr: 0,
+          is_available: true,
+          display_order: 1,
+        },
+        {
+          id: `66666666-6666-4666-8666-${seedSuffix}000302`,
+          group_id: sugarGroupId,
+          name: 'Less Sugar',
+          price_delta_idr: 0,
+          is_available: true,
+          display_order: 2,
+        },
+        {
+          id: `66666666-6666-4666-8666-${seedSuffix}000303`,
+          group_id: sugarGroupId,
+          name: 'No Sugar',
+          price_delta_idr: 0,
+          is_available: true,
+          display_order: 3,
+        },
+      ],
+    },
+    {
+      id: iceGroupId,
+      product_id: productId,
+      name: 'Ice Level',
+      selection_type: 'SINGLE' as const,
+      is_required: false,
+      display_order: 4,
+      options: [
+        {
+          id: `66666666-6666-4666-8666-${seedSuffix}000401`,
+          group_id: iceGroupId,
+          name: 'Normal Ice',
+          price_delta_idr: 0,
+          is_available: true,
+          display_order: 1,
+        },
+        {
+          id: `66666666-6666-4666-8666-${seedSuffix}000402`,
+          group_id: iceGroupId,
+          name: 'Less Ice',
+          price_delta_idr: 0,
+          is_available: true,
+          display_order: 2,
+        },
+      ],
+    },
+    {
+      id: addonGroupId,
+      product_id: productId,
+      name: 'Add-Ons',
+      selection_type: 'MULTIPLE' as const,
+      is_required: false,
+      display_order: 5,
+      options: [
+        {
+          id: `66666666-6666-4666-8666-${seedSuffix}000501`,
+          group_id: addonGroupId,
+          name: 'Espresso Shot',
+          price_delta_idr: 5_000,
+          is_available: true,
+          display_order: 1,
+        },
+        {
+          id: `66666666-6666-4666-8666-${seedSuffix}000502`,
+          group_id: addonGroupId,
+          name: 'Oat Milk',
+          price_delta_idr: 7_000,
+          is_available: true,
+          display_order: 2,
+        },
+      ],
+    },
+  ];
+}
+
+export interface MockOtpRecord {
+  code: string;
+  expiresAtMs: number;
+  attempts: number;
+  lastSentAtMs: number;
+}
+
+export interface MockDbState {
+  categories: CategoryDto[];
+  products: ProductDto[];
+  tables: TableDto[];
+  coupons: CouponDto[];
+  staffUsers: StaffUserDto[];
+  staffPasswords: Record<string, string>;
+  staffOtps: Record<string, MockOtpRecord>;
+  currentStaffId: string | null;
+  orders: OrderDto[];
+  invoices: InvoiceDto[];
+  orderAuditLogs: OrderAuditLogDto[];
+  productAuditLogs: ProductAuditLogDto[];
+  salesExportLogs: SalesExportLogDto[];
+  idempotencyOrderIds: Record<string, string>;
+  activeGuestUnpaidCount: number;
+  failedLookupCount: number;
+}
+
+function createSeedState(): MockDbState {
+  const nowIso = new Date().toISOString();
+  const categories: CategoryDto[] = [
+    { id: CAT_COFFEE_ID, name: 'Coffee', slug: 'coffee', display_order: 1, is_active: true },
+    {
+      id: CAT_NON_COFFEE_ID,
+      name: 'Non-Coffee',
+      slug: 'non-coffee',
+      display_order: 2,
+      is_active: true,
+    },
+    { id: CAT_PASTRIES_ID, name: 'Pastries', slug: 'pastries', display_order: 3, is_active: true },
+  ];
+
+  const croissantGroupId = '55555555-5555-4555-8555-000005000001';
+  const products: ProductDto[] = [
+    {
+      id: PROD_CAPPUCCINO_ID,
+      category_id: CAT_COFFEE_ID,
+      category_name: 'Coffee',
+      name: 'Cappuccino Latte',
+      description: 'Double shot house Arabica with silky steamed milk microfoam.',
+      price_idr: 32_000,
+      image_key: 'products/cappuccino-latte.svg',
+      image_url: makeProductSvgDataUri('Cappuccino', '#EEF2F3', '#02EFF0'),
+      is_available: true,
+      archived_at: null,
+      option_groups: buildBeverageOptionGroups(PROD_CAPPUCCINO_ID, '000001'),
+    },
+    {
+      id: PROD_SIGNATURE_ID,
+      category_id: CAT_COFFEE_ID,
+      category_name: 'Coffee',
+      name: 'StarsGlu Signature Latte',
+      description: 'Signature palm-caramel espresso shaken with cold textured milk.',
+      price_idr: 30_000,
+      image_key: 'products/signature-latte.svg',
+      image_url: makeProductSvgDataUri('Signature Latte', '#E6FBFB', '#0F282F'),
+      is_available: true,
+      archived_at: null,
+      option_groups: buildBeverageOptionGroups(PROD_SIGNATURE_ID, '000002'),
+    },
+    {
+      id: PROD_AMERICANO_ID,
+      category_id: CAT_COFFEE_ID,
+      category_name: 'Coffee',
+      name: 'Americano',
+      description: 'Clean double-ristretto espresso pulled over filtered water.',
+      price_idr: 25_000,
+      image_key: 'products/americano.svg',
+      image_url: makeProductSvgDataUri('Americano', '#EEF2F3', '#0F282F'),
+      is_available: true,
+      archived_at: null,
+      option_groups: buildBeverageOptionGroups(PROD_AMERICANO_ID, '000003'),
+    },
+    {
+      id: PROD_MATCHA_ID,
+      category_id: CAT_NON_COFFEE_ID,
+      category_name: 'Non-Coffee',
+      name: 'Matcha Latte',
+      description: 'Ceremonial Uji matcha whisked fresh with creamy milk.',
+      price_idr: 34_000,
+      image_key: 'products/matcha-latte.svg',
+      image_url: makeProductSvgDataUri('Matcha Latte', '#E8F8F1', '#0E6B47'),
+      is_available: true,
+      archived_at: null,
+      option_groups: buildBeverageOptionGroups(PROD_MATCHA_ID, '000004'),
+    },
+    {
+      id: PROD_CROISSANT_ID,
+      category_id: CAT_PASTRIES_ID,
+      category_name: 'Pastries',
+      name: 'Butter Croissant',
+      description: 'Flaky French-butter laminated pastry baked every morning.',
+      price_idr: 24_000,
+      image_key: 'products/butter-croissant.svg',
+      image_url: makeProductSvgDataUri('Croissant', '#FEF5E7', '#925305'),
+      is_available: true,
+      archived_at: null,
+      option_groups: [
+        {
+          id: croissantGroupId,
+          product_id: PROD_CROISSANT_ID,
+          name: 'Serving',
+          selection_type: 'SINGLE',
+          is_required: false,
+          display_order: 1,
+          options: [
+            {
+              id: '66666666-6666-4666-8666-000005000101',
+              group_id: croissantGroupId,
+              name: 'Warmed',
+              price_delta_idr: 0,
+              is_available: true,
+              display_order: 1,
+            },
+            {
+              id: '66666666-6666-4666-8666-000005000102',
+              group_id: croissantGroupId,
+              name: 'Room Temperature',
+              price_delta_idr: 0,
+              is_available: true,
+              display_order: 2,
+            },
+          ],
+        },
+      ],
+    },
+  ];
+
+  const tables: TableDto[] = [
+    ...Array.from({ length: 20 }, (_, idx) => {
+      const code = `T${String(idx + 1).padStart(2, '0')}`;
+      return {
+        id: `77777777-7777-4777-8777-${String(idx + 1).padStart(12, '0')}`,
+        table_code: code,
+        is_active: true,
+      };
+    }),
+    {
+      id: '77777777-7777-4777-8777-000000000099',
+      table_code: 'COUNTER',
+      is_active: true,
+    },
+  ];
+
+  const coupons: CouponDto[] = [
+    {
+      id: COUPON_STARS20_ID,
+      code: 'STARS20',
+      discount_type: 'PERCENT',
+      discount_value: 20,
+      min_subtotal_idr: 50_000,
+      max_discount_idr: null,
+      max_uses: 100,
+      used_count: 14,
+      starts_at: '2026-01-01T00:00:00Z',
+      expires_at: '2027-12-31T23:59:59Z',
+      is_active: true,
+    },
+    {
+      id: COUPON_FLASH10_ID,
+      code: 'FLASH10',
+      discount_type: 'FIXED',
+      discount_value: 10_000,
+      min_subtotal_idr: 0,
+      max_discount_idr: null,
+      max_uses: 1,
+      used_count: 0,
+      starts_at: '2026-01-01T00:00:00Z',
+      expires_at: '2027-12-31T23:59:59Z',
+      is_active: true,
+    },
+  ];
+
+  const staffUsers: StaffUserDto[] = [
+    {
+      id: STAFF_ADMIN_ID,
+      username: 'admin',
+      email: 'admin@starsglu.id',
+      phone_number: '081234567890',
+      full_name: 'Sari Admin',
+      role: 'ADMIN',
+      status: 'ACTIVE',
+      email_verified_at: '2026-12-01T02:00:00Z',
+      created_at: '2026-12-01T02:00:00Z',
+    },
+    {
+      id: STAFF_CASHIER_ID,
+      username: 'cashier',
+      email: 'cashier@starsglu.id',
+      phone_number: '081298765432',
+      full_name: 'Rina Cashier',
+      role: 'CASHIER',
+      status: 'ACTIVE',
+      email_verified_at: '2026-12-01T02:00:00Z',
+      created_at: '2026-12-01T02:00:00Z',
+    },
+  ];
+
+  const staffPasswords: Record<string, string> = {
+    [STAFF_ADMIN_ID]: 'StarsGlu#2026',
+    [STAFF_CASHIER_ID]: 'StarsGlu#2026',
+  };
+
+  // Pre-seed 1 IN_PROGRESS order with SGC-8K4M9P2X (Journey 4 /check-order fixture)
+  // and 1 COMPLETED Cash order with Dibuletin rounding (Dashboard/Sales Rounding Nominal fixture)
+  const paidOrderId = '88888888-8888-4888-8888-888888888801';
+  const paidItem1: OrderItemDto = {
+    id: '99999999-9999-4999-8999-999999999901',
+    order_id: paidOrderId,
+    product_id: PROD_CAPPUCCINO_ID,
+    category_name_snapshot: 'Coffee',
+    product_name_snapshot: 'Cappuccino Latte',
+    unit_base_price_idr: 32_000,
+    options_snapshot_json: [
+      {
+        group_name: 'Temperature',
+        option_id: '66666666-6666-4666-8666-000001000102',
+        option_name: 'Iced',
+        price_delta_idr: 0,
+      },
+      {
+        group_name: 'Cup Size',
+        option_id: '66666666-6666-4666-8666-000001000202',
+        option_name: 'Large',
+        price_delta_idr: 6_000,
+      },
+    ],
+    unit_total_idr: 38_000,
+    quantity: 1,
+    line_subtotal_idr: 38_000,
+    optional_request: 'Less ice please',
+  };
+  const paidItem2: OrderItemDto = {
+    id: '99999999-9999-4999-8999-999999999902',
+    order_id: paidOrderId,
+    product_id: PROD_CROISSANT_ID,
+    category_name_snapshot: 'Pastries',
+    product_name_snapshot: 'Butter Croissant',
+    unit_base_price_idr: 24_000,
+    options_snapshot_json: [],
+    unit_total_idr: 24_000,
+    quantity: 1,
+    line_subtotal_idr: 24_000,
+    optional_request: null,
+  };
+  const paidTotals = calculateOrderTotals(62_000, 0, 'CASH', true);
+  // 62,000 + 6,820 tax = 68,820 -> +180 Dibuletin -> 69,000
+  const paidInvoice: InvoiceDto = {
+    id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01',
+    order_id: paidOrderId,
+    invoice_number: `INV-${formatWibDateKey(new Date())}-9X4K2P`,
+    receipt_lookup_code: 'SGC-8K4M9P2X',
+    customer_name: 'Dimas',
+    table_code: 'T04',
+    payment_method: 'CASH',
+    subtotal_idr: paidTotals.subtotal_idr,
+    discount_idr: paidTotals.discount_idr,
+    net_product_sales_idr: paidTotals.taxable_idr,
+    tax_11_idr: paidTotals.tax_idr,
+    rounding_nominal_idr: paidTotals.rounding_adjustment_idr,
+    final_total_idr: paidTotals.final_total_idr,
+    cash_received_idr: 100_000,
+    cash_change_idr: 100_000 - paidTotals.final_total_idr,
+    payment_reference: null,
+    cashier_user_id: STAFF_CASHIER_ID,
+    cashier_username: 'cashier',
+    items_snapshot_json: [paidItem1, paidItem2],
+    issued_at: nowIso,
+  };
+
+  const paidOrder: OrderDto = {
+    id: paidOrderId,
+    slip_code: 'SLIP-8K4M',
+    receipt_lookup_code: 'SGC-8K4M9P2X',
+    source: 'CUSTOMER_QR',
+    table_code: 'T04',
+    customer_name: 'Dimas',
+    order_status: 'IN_PROGRESS',
+    payment_status: 'PAID',
+    payment_method: 'CASH',
+    coupon_id: null,
+    coupon_code_snapshot: null,
+    ...paidTotals,
+    cancel_reason: null,
+    expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
+    paid_at: nowIso,
+    created_at: nowIso,
+    updated_at: nowIso,
+    items: [paidItem1, paidItem2],
+    invoice: paidInvoice,
+  };
+
+  // Seed 1 COMPLETED QR order so Dashboard/Sales has both Cash (with rounding) and QR
+  const completedOrderId = '88888888-8888-4888-8888-888888888802';
+  const completedItem: OrderItemDto = {
+    id: '99999999-9999-4999-8999-999999999903',
+    order_id: completedOrderId,
+    product_id: PROD_MATCHA_ID,
+    category_name_snapshot: 'Non-Coffee',
+    product_name_snapshot: 'Matcha Latte',
+    unit_base_price_idr: 34_000,
+    options_snapshot_json: [
+      {
+        group_name: 'Temperature',
+        option_id: '66666666-6666-4666-8666-000004000102',
+        option_name: 'Iced',
+        price_delta_idr: 0,
+      },
+    ],
+    unit_total_idr: 34_000,
+    quantity: 1,
+    line_subtotal_idr: 34_000,
+    optional_request: null,
+  };
+  const completedTotals = calculateOrderTotals(34_000, 0, 'QR', false);
+  const completedInvoice: InvoiceDto = {
+    id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa02',
+    order_id: completedOrderId,
+    invoice_number: `INV-${formatWibDateKey(new Date())}-4M7P3Q`,
+    receipt_lookup_code: 'SGC-4M7P3Q9W',
+    customer_name: 'Nadia',
+    table_code: 'T02',
+    payment_method: 'QR',
+    subtotal_idr: completedTotals.subtotal_idr,
+    discount_idr: completedTotals.discount_idr,
+    net_product_sales_idr: completedTotals.taxable_idr,
+    tax_11_idr: completedTotals.tax_idr,
+    rounding_nominal_idr: completedTotals.rounding_adjustment_idr,
+    final_total_idr: completedTotals.final_total_idr,
+    cash_received_idr: null,
+    cash_change_idr: null,
+    payment_reference: 'QRIS-REF-001',
+    cashier_user_id: STAFF_CASHIER_ID,
+    cashier_username: 'cashier',
+    items_snapshot_json: [completedItem],
+    issued_at: nowIso,
+  };
+  const completedOrder: OrderDto = {
+    id: completedOrderId,
+    slip_code: 'SLIP-4M7P',
+    receipt_lookup_code: 'SGC-4M7P3Q9W',
+    source: 'CUSTOMER_QR',
+    table_code: 'T02',
+    customer_name: 'Nadia',
+    order_status: 'COMPLETED',
+    payment_status: 'PAID',
+    payment_method: 'QR',
+    coupon_id: null,
+    coupon_code_snapshot: null,
+    ...completedTotals,
+    cancel_reason: null,
+    expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
+    paid_at: nowIso,
+    created_at: nowIso,
+    updated_at: nowIso,
+    items: [completedItem],
+    invoice: completedInvoice,
+  };
+
+  // Seed 1 WAITING_PAYMENT order for Cashier queue inspection
+  const waitingOrderId = '88888888-8888-4888-8888-888888888803';
+  const waitingItem: OrderItemDto = {
+    id: '99999999-9999-4999-8999-999999999904',
+    order_id: waitingOrderId,
+    product_id: PROD_SIGNATURE_ID,
+    category_name_snapshot: 'Coffee',
+    product_name_snapshot: 'StarsGlu Signature Latte',
+    unit_base_price_idr: 30_000,
+    options_snapshot_json: [
+      {
+        group_name: 'Temperature',
+        option_id: '66666666-6666-4666-8666-000002000102',
+        option_name: 'Iced',
+        price_delta_idr: 0,
+      },
+      {
+        group_name: 'Cup Size',
+        option_id: '66666666-6666-4666-8666-000002000201',
+        option_name: 'Regular',
+        price_delta_idr: 0,
+      },
+    ],
+    unit_total_idr: 30_000,
+    quantity: 2,
+    line_subtotal_idr: 60_000,
+    optional_request: null,
+  };
+  const waitingTotals = calculateOrderTotals(60_000, 0, 'CASH', false);
+  const waitingOrder: OrderDto = {
+    id: waitingOrderId,
+    slip_code: 'SLIP-7R2N',
+    receipt_lookup_code: null,
+    source: 'CUSTOMER_QR',
+    table_code: 'T08',
+    customer_name: 'Arief',
+    order_status: 'WAITING_PAYMENT',
+    payment_status: 'UNPAID',
+    payment_method: 'CASH',
+    coupon_id: null,
+    coupon_code_snapshot: null,
+    ...waitingTotals,
+    cancel_reason: null,
+    expires_at: new Date(Date.now() + 28 * 60_000).toISOString(),
+    paid_at: null,
+    created_at: nowIso,
+    updated_at: nowIso,
+    items: [waitingItem],
+    invoice: null,
+  };
+
+  const orderAuditLogs: OrderAuditLogDto[] = [
+    {
+      id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01',
+      order_id: paidOrderId,
+      actor_type: 'GUEST',
+      actor_user_id: null,
+      actor_username: null,
+      actor_role: null,
+      action: 'ORDER_CREATED',
+      before_snapshot_json: null,
+      after_snapshot_json: { slip_code: 'SLIP-8K4M', total_idr: paidTotals.pre_rounding_total_idr },
+      metadata_json: { table_code: 'T04' },
+      created_at: nowIso,
+    },
+    {
+      id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb02',
+      order_id: paidOrderId,
+      actor_type: 'STAFF',
+      actor_user_id: STAFF_CASHIER_ID,
+      actor_username: 'cashier',
+      actor_role: 'CASHIER',
+      action: 'PAYMENT_VERIFIED',
+      before_snapshot_json: { order_status: 'WAITING_PAYMENT' },
+      after_snapshot_json: {
+        order_status: 'PAID',
+        receipt_lookup_code: 'SGC-8K4M9P2X',
+        rounding_adjustment_idr: paidTotals.rounding_adjustment_idr,
+      },
+      metadata_json: { payment_method: 'CASH', dibuletin: true },
+      created_at: nowIso,
+    },
+  ];
+
+  const productAuditLogs: ProductAuditLogDto[] = [
+    {
+      id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc01',
+      product_id: PROD_CAPPUCCINO_ID,
+      actor_user_id: STAFF_ADMIN_ID,
+      actor_username: 'admin',
+      actor_role: 'ADMIN',
+      action: 'PRODUCT_CREATED',
+      before_snapshot_json: null,
+      after_snapshot_json: { name: 'Cappuccino Latte', price_idr: 32_000, is_available: true },
+      created_at: '2026-12-01T02:10:00Z',
+    },
+  ];
+
+  return {
+    categories,
+    products,
+    tables,
+    coupons,
+    staffUsers,
+    staffPasswords,
+    staffOtps: {},
+    currentStaffId: null,
+    orders: [waitingOrder, paidOrder, completedOrder],
+    invoices: [paidInvoice, completedInvoice],
+    orderAuditLogs,
+    productAuditLogs,
+    salesExportLogs: [],
+    idempotencyOrderIds: {},
+    activeGuestUnpaidCount: 0,
+    failedLookupCount: 0,
+  };
+}
+
+let db: MockDbState = createSeedState();
+
+export function getMockDb(): MockDbState {
+  return db;
+}
+
+export function resetMockDb(): void {
+  db = createSeedState();
+}
+
+export function getAuthenticatedStaff(): StaffUserDto | null {
+  if (!db.currentStaffId) return null;
+  const user = db.staffUsers.find((u) => u.id === db.currentStaffId);
+  if (!user || user.status !== 'ACTIVE') return null;
+  return user;
+}
+
+export function validateCartStock(
+  items: Array<{ product_id: string; option_ids?: string[] }>,
+): UnavailableItem[] {
+  const unavailable: UnavailableItem[] = [];
+  for (const item of items) {
+    const product = db.products.find((p) => p.id === item.product_id && p.archived_at === null);
+    if (!product || !product.is_available) {
+      unavailable.push({
+        product_id: item.product_id,
+        product_name: product?.name ?? 'Unknown product',
+        reason: 'Out of Stock',
+      });
+      continue;
+    }
+
+    if (item.option_ids?.length) {
+      const allOptions = product.option_groups.flatMap((g) => g.options);
+      for (const optId of item.option_ids) {
+        const option = allOptions.find((o) => o.id === optId);
+        if (!option || !option.is_available) {
+          unavailable.push({
+            product_id: product.id,
+            product_name: product.name,
+            reason: option ? `${option.name} is unavailable` : 'Selected option unavailable',
+          });
+          break;
+        }
+      }
+    }
+  }
+  return unavailable;
+}
+
+function resolveOrderItems(
+  orderId: string,
+  itemInputs: OrderItemInput[],
+): { items: OrderItemDto[]; subtotalIdr: number } | { errorCode: string; message: string } {
+  const resolved: OrderItemDto[] = [];
+  let subtotalIdr = 0;
+
+  for (const input of itemInputs) {
+    const product = db.products.find((p) => p.id === input.product_id && p.archived_at === null);
+    if (!product) {
+      return { errorCode: 'PRODUCT_NOT_FOUND', message: 'Selected product no longer exists' };
+    }
+
+    const optionsSnapshot: OrderItemDto['options_snapshot_json'] = [];
+    let optionDeltaSum = 0;
+
+    for (const group of product.option_groups) {
+      for (const opt of group.options) {
+        if (input.option_ids.includes(opt.id)) {
+          optionsSnapshot.push({
+            group_name: group.name,
+            option_id: opt.id,
+            option_name: opt.name,
+            price_delta_idr: opt.price_delta_idr,
+          });
+          optionDeltaSum += opt.price_delta_idr;
+        }
+      }
+    }
+
+    const unitTotalIdr = product.price_idr + optionDeltaSum;
+    const lineSubtotalIdr = unitTotalIdr * input.quantity;
+    subtotalIdr += lineSubtotalIdr;
+
+    resolved.push({
+      id: crypto.randomUUID(),
+      order_id: orderId,
+      product_id: product.id,
+      category_name_snapshot: product.category_name ?? 'Menu',
+      product_name_snapshot: product.name,
+      unit_base_price_idr: product.price_idr,
+      options_snapshot_json: optionsSnapshot,
+      unit_total_idr: unitTotalIdr,
+      quantity: input.quantity,
+      line_subtotal_idr: lineSubtotalIdr,
+      optional_request: input.optional_request?.trim() || null,
+    });
+  }
+
+  return { items: resolved, subtotalIdr };
+}
+
+export function createMockOrder(
+  payload: CreateOrderRequest,
+  source: 'CUSTOMER_QR' | 'CASHIER_WALK_IN',
+  idempotencyKey?: string | null,
+):
+  | { ok: true; order: OrderDto }
+  | { ok: false; status: number; code: string; message: string; details?: Record<string, unknown> } {
+  if (idempotencyKey && db.idempotencyOrderIds[idempotencyKey]) {
+    const existing = db.orders.find((o) => o.id === db.idempotencyOrderIds[idempotencyKey]);
+    if (existing) return { ok: true, order: existing };
+  }
+
+  if (source === 'CUSTOMER_QR' && db.activeGuestUnpaidCount >= 2) {
+    return {
+      ok: false,
+      status: 429,
+      code: 'MAX_UNPAID_ORDERS_REACHED',
+      message: 'Maximum of 2 active unpaid orders reached. Please settle an existing order first.',
+    };
+  }
+
+  const unavailable = validateCartStock(payload.items);
+  if (unavailable.length > 0) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'ITEM_SOLD_OUT',
+      message: 'One or more items in your cart are currently out of stock.',
+      details: { unavailable_items: unavailable },
+    };
+  }
+
+  const orderId = crypto.randomUUID();
+  const built = resolveOrderItems(orderId, payload.items);
+  if ('errorCode' in built) {
+    return { ok: false, status: 400, code: built.errorCode, message: built.message };
+  }
+
+  let coupon: CouponDto | null = null;
+  if (payload.coupon_code) {
+    const normalizedCode = payload.coupon_code.trim().toUpperCase();
+    coupon = db.coupons.find((c) => c.code === normalizedCode && c.is_active) ?? null;
+    if (!coupon) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'INVALID_COUPON',
+        message: 'Coupon code is invalid or inactive.',
+      };
+    }
+    if (built.subtotalIdr < coupon.min_subtotal_idr) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'COUPON_MIN_SUBTOTAL_NOT_MET',
+        message: `Minimum subtotal for ${coupon.code} is ${coupon.min_subtotal_idr} IDR.`,
+      };
+    }
+    if (coupon.max_uses !== null && coupon.used_count >= coupon.max_uses) {
+      return {
+        ok: false,
+        status: 409,
+        code: 'COUPON_QUOTA_EXHAUSTED',
+        message: `Coupon ${coupon.code} has reached its usage limit.`,
+      };
+    }
+    coupon.used_count += 1;
+  }
+
+  const discountIdr = calculateCouponDiscountIdr(built.subtotalIdr, coupon);
+  const totals = calculateOrderTotals(built.subtotalIdr, discountIdr, payload.payment_method, false);
+  const nowIso = new Date().toISOString();
+  const slipCode = `SLIP-${randomFromAlphabet(4)}`;
+
+  const order: OrderDto = {
+    id: orderId,
+    slip_code: slipCode,
+    receipt_lookup_code: null,
+    source,
+    table_code: payload.table_code.trim().toUpperCase(),
+    customer_name: payload.customer_name.trim(),
+    order_status: 'WAITING_PAYMENT',
+    payment_status: 'UNPAID',
+    payment_method: payload.payment_method,
+    coupon_id: coupon?.id ?? null,
+    coupon_code_snapshot: coupon?.code ?? null,
+    ...totals,
+    cancel_reason: null,
+    expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
+    paid_at: null,
+    created_at: nowIso,
+    updated_at: nowIso,
+    items: built.items,
+    invoice: null,
+  };
+
+  db.orders.unshift(order);
+  if (source === 'CUSTOMER_QR') {
+    db.activeGuestUnpaidCount += 1;
+  }
+  if (idempotencyKey) {
+    db.idempotencyOrderIds[idempotencyKey] = order.id;
+  }
+
+  const actor = getAuthenticatedStaff();
+  db.orderAuditLogs.push({
+    id: crypto.randomUUID(),
+    order_id: order.id,
+    actor_type: source === 'CASHIER_WALK_IN' ? 'STAFF' : 'GUEST',
+    actor_user_id: source === 'CASHIER_WALK_IN' ? (actor?.id ?? null) : null,
+    actor_username: source === 'CASHIER_WALK_IN' ? (actor?.username ?? null) : null,
+    actor_role: source === 'CASHIER_WALK_IN' ? (actor?.role ?? null) : null,
+    action: 'ORDER_CREATED',
+    before_snapshot_json: null,
+    after_snapshot_json: {
+      slip_code: order.slip_code,
+      items_count: order.items.length,
+      final_total_idr: order.final_total_idr,
+    },
+    metadata_json: { source, table_code: order.table_code },
+    created_at: nowIso,
+  });
+
+  return { ok: true, order };
+}
+
+export function updateMockUnpaidOrderItems(
+  orderId: string,
+  payload: UpdateOrderItemsRequest,
+  actor: StaffUserDto,
+):
+  | { ok: true; order: OrderDto }
+  | { ok: false; status: number; code: string; message: string } {
+  const order = db.orders.find((o) => o.id === orderId);
+  if (!order) {
+    return { ok: false, status: 404, code: 'ORDER_NOT_FOUND', message: 'Order not found' };
+  }
+  if (order.payment_status !== 'UNPAID' || order.order_status !== 'WAITING_PAYMENT') {
+    return {
+      ok: false,
+      status: 409,
+      code: 'ORDER_IMMUTABLE',
+      message: 'Paid or closed orders cannot be edited.',
+    };
+  }
+  if (payload.items.length === 0) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'EMPTY_ORDER_ITEMS',
+      message: 'Order must contain at least one item.',
+    };
+  }
+
+  const built = resolveOrderItems(order.id, payload.items);
+  if ('errorCode' in built) {
+    return { ok: false, status: 400, code: built.errorCode, message: built.message };
+  }
+
+  const beforeSnapshot = {
+    table_code: order.table_code,
+    customer_name: order.customer_name,
+    coupon_code: order.coupon_code_snapshot,
+    subtotal_idr: order.subtotal_idr,
+    items: order.items.map((i) => ({ name: i.product_name_snapshot, qty: i.quantity })),
+  };
+
+  let couponDetachedReason: string | null = null;
+  let activeCoupon: CouponDto | null = order.coupon_id
+    ? (db.coupons.find((c) => c.id === order.coupon_id) ?? null)
+    : null;
+
+  if (payload.coupon_code !== undefined) {
+    if (activeCoupon && activeCoupon.code !== payload.coupon_code) {
+      activeCoupon.used_count = Math.max(0, activeCoupon.used_count - 1);
+      activeCoupon = null;
+    }
+    if (payload.coupon_code) {
+      const candidate =
+        db.coupons.find((c) => c.code === payload.coupon_code?.toUpperCase() && c.is_active) ??
+        null;
+      if (candidate && candidate.id !== activeCoupon?.id) {
+        if (candidate.max_uses !== null && candidate.used_count >= candidate.max_uses) {
+          return {
+            ok: false,
+            status: 409,
+            code: 'COUPON_QUOTA_EXHAUSTED',
+            message: 'Coupon quota exhausted.',
+          };
+        }
+        candidate.used_count += 1;
+        activeCoupon = candidate;
+      }
+    }
+  }
+
+  if (activeCoupon && built.subtotalIdr < activeCoupon.min_subtotal_idr) {
+    activeCoupon.used_count = Math.max(0, activeCoupon.used_count - 1);
+    couponDetachedReason = `Coupon ${activeCoupon.code} detached: edited subtotal fell below minimum spend.`;
+    activeCoupon = null;
+  }
+
+  const discountIdr = calculateCouponDiscountIdr(built.subtotalIdr, activeCoupon);
+  const totals = calculateOrderTotals(built.subtotalIdr, discountIdr, order.payment_method, false);
+  const nowIso = new Date().toISOString();
+
+  order.table_code = payload.table_code?.trim().toUpperCase() ?? order.table_code;
+  order.customer_name = payload.customer_name?.trim() ?? order.customer_name;
+  order.coupon_id = activeCoupon?.id ?? null;
+  order.coupon_code_snapshot = activeCoupon?.code ?? null;
+  order.items = built.items;
+  order.subtotal_idr = totals.subtotal_idr;
+  order.discount_idr = totals.discount_idr;
+  order.taxable_idr = totals.taxable_idr;
+  order.tax_idr = totals.tax_idr;
+  order.pre_rounding_total_idr = totals.pre_rounding_total_idr;
+  order.rounding_adjustment_idr = totals.rounding_adjustment_idr;
+  order.final_total_idr = totals.final_total_idr;
+  order.updated_at = nowIso;
+  order.coupon_detached_reason = couponDetachedReason;
+
+  db.orderAuditLogs.push({
+    id: crypto.randomUUID(),
+    order_id: order.id,
+    actor_type: 'STAFF',
+    actor_user_id: actor.id,
+    actor_username: actor.username,
+    actor_role: actor.role,
+    action: 'ORDER_EDITED_BY_CASHIER',
+    before_snapshot_json: beforeSnapshot,
+    after_snapshot_json: {
+      table_code: order.table_code,
+      customer_name: order.customer_name,
+      coupon_code: order.coupon_code_snapshot,
+      subtotal_idr: order.subtotal_idr,
+      items: order.items.map((i) => ({ name: i.product_name_snapshot, qty: i.quantity })),
+    },
+    metadata_json: couponDetachedReason ? { coupon_detached_reason: couponDetachedReason } : null,
+    created_at: nowIso,
+  });
+
+  return { ok: true, order };
+}
+
+export function verifyMockOrderPayment(
+  orderId: string,
+  payload: VerifyPaymentRequest,
+  actor: StaffUserDto,
+):
+  | { ok: true; data: VerifyPaymentResponse }
+  | { ok: false; status: number; code: string; message: string } {
+  const order = db.orders.find((o) => o.id === orderId);
+  if (!order) {
+    return { ok: false, status: 404, code: 'ORDER_NOT_FOUND', message: 'Order not found' };
+  }
+  if (order.payment_status === 'PAID') {
+    return {
+      ok: false,
+      status: 409,
+      code: 'ALREADY_PAID',
+      message: 'This order has already been paid.',
+    };
+  }
+  if (order.order_status !== 'WAITING_PAYMENT') {
+    return {
+      ok: false,
+      status: 409,
+      code: 'ORDER_IMMUTABLE',
+      message: 'Only WAITING_PAYMENT orders can be settled.',
+    };
+  }
+  if (!payload.availability_confirmed) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'AVAILABILITY_CONFIRMATION_REQUIRED',
+      message: 'Face-to-face item availability confirmation is required.',
+    };
+  }
+
+  const applyRounding =
+    payload.confirmed_payment_method === 'CASH' ? payload.apply_cash_rounding : false;
+  const totals = calculateOrderTotals(
+    order.subtotal_idr,
+    order.discount_idr,
+    payload.confirmed_payment_method,
+    applyRounding,
+  );
+
+  let cashReceived: number | null = null;
+  let cashChange: number | null = null;
+  if (payload.confirmed_payment_method === 'CASH') {
+    if (
+      payload.cash_received_idr === null ||
+      payload.cash_received_idr < totals.final_total_idr
+    ) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'INSUFFICIENT_CASH',
+        message: 'Cash received must be greater than or equal to the final total.',
+      };
+    }
+    cashReceived = payload.cash_received_idr;
+    cashChange = calculateCashChangeDenominations(cashReceived, totals.final_total_idr).change_idr;
+  }
+
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const receiptLookupCode = `SGC-${randomFromAlphabet(8)}`;
+  const invoiceNumber = `INV-${formatWibDateKey(now)}-${randomFromAlphabet(6)}`;
+
+  const invoice: InvoiceDto = {
+    id: crypto.randomUUID(),
+    order_id: order.id,
+    invoice_number: invoiceNumber,
+    receipt_lookup_code: receiptLookupCode,
+    customer_name: order.customer_name,
+    table_code: order.table_code,
+    payment_method: payload.confirmed_payment_method,
+    subtotal_idr: totals.subtotal_idr,
+    discount_idr: totals.discount_idr,
+    net_product_sales_idr: totals.taxable_idr,
+    tax_11_idr: totals.tax_idr,
+    rounding_nominal_idr: totals.rounding_adjustment_idr,
+    final_total_idr: totals.final_total_idr,
+    cash_received_idr: cashReceived,
+    cash_change_idr: cashChange,
+    payment_reference: payload.payment_reference ?? null,
+    cashier_user_id: actor.id,
+    cashier_username: actor.username,
+    items_snapshot_json: order.items,
+    issued_at: nowIso,
+  };
+
+  if (order.source === 'CUSTOMER_QR' && db.activeGuestUnpaidCount > 0) {
+    db.activeGuestUnpaidCount -= 1;
+  }
+
+  order.payment_method = payload.confirmed_payment_method;
+  order.payment_status = 'PAID';
+  order.order_status = 'PAID';
+  order.receipt_lookup_code = receiptLookupCode;
+  order.rounding_adjustment_idr = totals.rounding_adjustment_idr;
+  order.final_total_idr = totals.final_total_idr;
+  order.paid_at = nowIso;
+  order.updated_at = nowIso;
+  order.invoice = invoice;
+
+  db.invoices.unshift(invoice);
+  db.orderAuditLogs.push({
+    id: crypto.randomUUID(),
+    order_id: order.id,
+    actor_type: 'STAFF',
+    actor_user_id: actor.id,
+    actor_username: actor.username,
+    actor_role: actor.role,
+    action: 'PAYMENT_VERIFIED',
+    before_snapshot_json: { order_status: 'WAITING_PAYMENT', payment_status: 'UNPAID' },
+    after_snapshot_json: {
+      order_status: 'PAID',
+      receipt_lookup_code: receiptLookupCode,
+      invoice_number: invoiceNumber,
+      rounding_adjustment_idr: totals.rounding_adjustment_idr,
+      final_total_idr: totals.final_total_idr,
+    },
+    metadata_json: {
+      payment_method: payload.confirmed_payment_method,
+      dibuletin: applyRounding,
+    },
+    created_at: nowIso,
+  });
+
+  return { ok: true, data: { order, invoice } };
+}
+
+export function transitionMockOrderStatus(
+  orderId: string,
+  payload: UpdateOrderStatusRequest,
+  actor: StaffUserDto,
+):
+  | { ok: true; order: OrderDto }
+  | { ok: false; status: number; code: string; message: string } {
+  const order = db.orders.find((o) => o.id === orderId);
+  if (!order) {
+    return { ok: false, status: 404, code: 'ORDER_NOT_FOUND', message: 'Order not found' };
+  }
+
+  const prevStatus = order.order_status;
+  if (payload.order_status === 'CANCELLED') {
+    if (order.payment_status !== 'UNPAID') {
+      return {
+        ok: false,
+        status: 409,
+        code: 'ORDER_IMMUTABLE',
+        message: 'Paid orders cannot be cancelled.',
+      };
+    }
+    if (order.coupon_id) {
+      const coupon = db.coupons.find((c) => c.id === order.coupon_id);
+      if (coupon) coupon.used_count = Math.max(0, coupon.used_count - 1);
+    }
+    if (order.source === 'CUSTOMER_QR' && db.activeGuestUnpaidCount > 0) {
+      db.activeGuestUnpaidCount -= 1;
+    }
+    order.order_status = 'CANCELLED';
+    order.cancel_reason = payload.cancel_reason ?? 'Cancelled by Cashier';
+  } else {
+    if (order.payment_status === 'UNPAID') {
+      return {
+        ok: false,
+        status: 409,
+        code: 'PAYMENT_REQUIRED',
+        message: 'Order must be paid before advancing kitchen fulfillment status.',
+      };
+    }
+    order.order_status = payload.order_status;
+  }
+
+  const nowIso = new Date().toISOString();
+  order.updated_at = nowIso;
+
+  db.orderAuditLogs.push({
+    id: crypto.randomUUID(),
+    order_id: order.id,
+    actor_type: 'STAFF',
+    actor_user_id: actor.id,
+    actor_username: actor.username,
+    actor_role: actor.role,
+    action: payload.order_status === 'CANCELLED' ? 'ORDER_CANCELLED' : 'ORDER_STATUS_CHANGED',
+    before_snapshot_json: { order_status: prevStatus },
+    after_snapshot_json: {
+      order_status: order.order_status,
+      cancel_reason: order.cancel_reason,
+    },
+    metadata_json: null,
+    created_at: nowIso,
+  });
+
+  return { ok: true, order };
+}
+
+export function toggleMockProductAvailability(
+  productId: string,
+  isAvailable: boolean,
+  actor?: StaffUserDto | null,
+): ProductDto | null {
+  const product = db.products.find((p) => p.id === productId && p.archived_at === null);
+  if (!product) return null;
+
+  const prev = product.is_available;
+  product.is_available = isAvailable;
+
+  const effectiveActor = actor ?? db.staffUsers[1];
+  if (effectiveActor) {
+    db.productAuditLogs.push({
+      id: crypto.randomUUID(),
+      product_id: product.id,
+      actor_user_id: effectiveActor.id,
+      actor_username: effectiveActor.username,
+      actor_role: effectiveActor.role,
+      action: 'PRODUCT_AVAILABILITY_TOGGLED',
+      before_snapshot_json: { is_available: prev },
+      after_snapshot_json: { is_available: isAvailable },
+      created_at: new Date().toISOString(),
+    });
+  }
+  return product;
+}
+
+export function computeDashboardSummary(range: DashboardRange): DashboardResponse {
+  const categoryMap = new Map<string, number>();
+  const topProductsMap = new Map<string, TopProductSales>();
+  let totalRevenueIdr = 0;
+  let totalRoundingIdr = 0;
+
+  for (const inv of db.invoices) {
+    totalRevenueIdr += inv.final_total_idr;
+    totalRoundingIdr += inv.rounding_nominal_idr;
+
+    for (const item of inv.items_snapshot_json) {
+      const catName = item.category_name_snapshot || 'Other';
+      categoryMap.set(catName, (categoryMap.get(catName) ?? 0) + item.line_subtotal_idr);
+
+      const existing = topProductsMap.get(item.product_id);
+      if (existing) {
+        existing.units_sold += item.quantity;
+        existing.revenue_idr += item.line_subtotal_idr;
+      } else {
+        topProductsMap.set(item.product_id, {
+          product_id: item.product_id,
+          product_name: item.product_name_snapshot,
+          units_sold: item.quantity,
+          revenue_idr: item.line_subtotal_idr,
+        });
+      }
+    }
+  }
+
+  const revenueByCategory: RevenueByCategoryItem[] = Array.from(categoryMap.entries()).map(
+    ([category_name, amount_idr]) => ({ category_name, amount_idr }),
+  );
+  // Dedicated Rounding Nominal category row per PRD FR-11
+  revenueByCategory.push({
+    category_name: 'Rounding Nominal',
+    amount_idr: totalRoundingIdr,
+  });
+
+  const todayKey = formatWibDateKey(new Date());
+  const formattedToday = `${todayKey.slice(0, 4)}-${todayKey.slice(4, 6)}-${todayKey.slice(6, 8)}`;
+  const revenueSeries: RevenueSeriesPoint[] = [
+    {
+      date_wib: formattedToday,
+      total_revenue_idr: totalRevenueIdr,
+      rounding_nominal_idr: totalRoundingIdr,
+    },
+  ];
+
+  const topProducts = Array.from(topProductsMap.values())
+    .sort((a, b) => b.revenue_idr - a.revenue_idr)
+    .slice(0, 5);
+
+  return {
+    range,
+    total_revenue_idr: totalRevenueIdr,
+    total_rounding_nominal_idr: totalRoundingIdr,
+    total_products: db.products.filter((p) => p.archived_at === null).length,
+    all_time_completed_orders: db.orders.filter(
+      (o) => o.order_status === 'COMPLETED' || o.payment_status === 'PAID',
+    ).length,
+    revenue_series: revenueSeries,
+    revenue_by_category: revenueByCategory,
+    top_products: topProducts,
+    recent_orders: db.orders.slice(0, 10),
+  };
+}
+
+export function computeSalesSummary(
+  period: SalesPeriod,
+  paymentMethodFilter?: string | null,
+): SalesSummaryResponse {
+  const filteredInvoices = db.invoices.filter((inv) => {
+    if (paymentMethodFilter && paymentMethodFilter !== 'ALL') {
+      return inv.payment_method === paymentMethodFilter;
+    }
+    return true;
+  });
+
+  let grossSubtotalIdr = 0;
+  let totalDiscountIdr = 0;
+  let netProductSalesIdr = 0;
+  let totalTax11Idr = 0;
+  let totalRoundingIdr = 0;
+  let totalRevenueIdr = 0;
+  let qrTotalIdr = 0;
+  let cashTotalIdr = 0;
+  const categoryMap = new Map<string, number>();
+
+  for (const inv of filteredInvoices) {
+    grossSubtotalIdr += inv.subtotal_idr;
+    totalDiscountIdr += inv.discount_idr;
+    netProductSalesIdr += inv.net_product_sales_idr;
+    totalTax11Idr += inv.tax_11_idr;
+    totalRoundingIdr += inv.rounding_nominal_idr;
+    totalRevenueIdr += inv.final_total_idr;
+    if (inv.payment_method === 'QR') {
+      qrTotalIdr += inv.final_total_idr;
+    } else {
+      cashTotalIdr += inv.final_total_idr;
+    }
+
+    for (const item of inv.items_snapshot_json) {
+      const catName = item.category_name_snapshot || 'Other';
+      categoryMap.set(catName, (categoryMap.get(catName) ?? 0) + item.line_subtotal_idr);
+    }
+  }
+
+  const revenueByCategory: RevenueByCategoryItem[] = [
+    ...Array.from(categoryMap.entries()).map(([category_name, amount_idr]) => ({
+      category_name,
+      amount_idr,
+    })),
+    { category_name: 'Rounding Nominal', amount_idr: totalRoundingIdr },
+  ];
+
+  const todayKey = formatWibDateKey(new Date());
+  const wibDate = `${todayKey.slice(0, 4)}-${todayKey.slice(4, 6)}-${todayKey.slice(6, 8)}`;
+
+  return {
+    period,
+    date_from_wib: wibDate,
+    date_to_wib: wibDate,
+    invoice_count: filteredInvoices.length,
+    gross_subtotal_idr: grossSubtotalIdr,
+    total_discount_idr: totalDiscountIdr,
+    net_product_sales_idr: netProductSalesIdr,
+    total_tax_11_idr: totalTax11Idr,
+    total_rounding_nominal_idr: totalRoundingIdr,
+    total_revenue_idr: totalRevenueIdr,
+    payment_split: {
+      qr_total_idr: qrTotalIdr,
+      cash_total_idr: cashTotalIdr,
+    },
+    revenue_by_category: revenueByCategory,
+    invoices: filteredInvoices,
+  };
+}
+
+export function createMockCoupon(payload: CreateCouponRequest): CouponDto {
+  const coupon: CouponDto = {
+    id: crypto.randomUUID(),
+    code: payload.code.trim().toUpperCase(),
+    discount_type: payload.discount_type,
+    discount_value: payload.discount_value,
+    min_subtotal_idr: payload.min_subtotal_idr ?? 0,
+    max_discount_idr: payload.max_discount_idr ?? null,
+    max_uses: payload.max_uses ?? null,
+    used_count: 0,
+    starts_at: payload.starts_at,
+    expires_at: payload.expires_at,
+    is_active: payload.is_active ?? true,
+  };
+  db.coupons.unshift(coupon);
+  return coupon;
+}
+
+export function createMockStaffUser(
+  payload: CreateStaffRequest,
+):
+  | { ok: true; staff: StaffUserDto }
+  | { ok: false; status: number; code: string; message: string } {
+  const strength = validatePasswordStrength(payload.password);
+  if (!strength.valid) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'WEAK_PASSWORD',
+      message: 'Password must be >= 8 chars with uppercase, lowercase, digit, and symbol.',
+    };
+  }
+  if (payload.password !== payload.retype_password) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'PASSWORD_MISMATCH',
+      message: 'Password and Retype Password must match.',
+    };
+  }
+  const usernameLower = payload.username.trim().toLowerCase();
+  const emailLower = payload.email.trim().toLowerCase();
+  if (db.staffUsers.some((u) => u.username.toLowerCase() === usernameLower)) {
+    return { ok: false, status: 409, code: 'USERNAME_TAKEN', message: 'Username already exists.' };
+  }
+  if (db.staffUsers.some((u) => u.email.toLowerCase() === emailLower)) {
+    return { ok: false, status: 409, code: 'EMAIL_TAKEN', message: 'Email already exists.' };
+  }
+
+  const nowIso = new Date().toISOString();
+  const staff: StaffUserDto = {
+    id: crypto.randomUUID(),
+    username: payload.username.trim(),
+    email: emailLower,
+    phone_number: payload.phone_number.trim(),
+    full_name: payload.full_name?.trim() || payload.username.trim(),
+    role: payload.role,
+    status: 'PENDING_EMAIL_VERIFICATION',
+    email_verified_at: null,
+    created_at: nowIso,
+  };
+
+  db.staffUsers.unshift(staff);
+  db.staffPasswords[staff.id] = payload.password;
+  db.staffOtps[staff.id] = {
+    code: MOCK_DEFAULT_OTP,
+    expiresAtMs: Date.now() + 10 * 60_000,
+    attempts: 0,
+    lastSentAtMs: Date.now(),
+  };
+
+  return { ok: true, staff };
+}

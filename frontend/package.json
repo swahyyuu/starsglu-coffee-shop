@@ -8,7 +8,11 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test:e2e:mock": "playwright test --grep @mock",
+    "test:e2e:live": "playwright test --grep @live",
+    "test:e2e:a11y": "playwright test --grep @a11y",
+    "test:e2e:smoke": "playwright test --grep @smoke"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.5",
@@ -16,11 +20,14 @@
     "@fontsource/plus-jakarta-sans": "^5.2.5",
     "@starsglu/contracts": "file:../shared",
     "lucide-react": "^0.511.0",
+    "qrcode.react": "^4.2.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "react-router-dom": "^7.6.0"
+    "react-router-dom": "^7.6.0",
+    "recharts": "^3.11.3"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.13.0",
     "@eslint/js": "^9.27.0",
     "@playwright/test": "^1.52.0",
     "@tailwindcss/vite": "^4.1.8",
@@ -31,9 +38,15 @@
     "eslint-plugin-react-hooks": "^5.2.0",
     "eslint-plugin-react-refresh": "^0.4.20",
     "globals": "^16.1.0",
+    "msw": "^2.15.0",
     "tailwindcss": "^4.1.8",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.32.1",
     "vite": "^6.3.5"
+  },
+  "msw": {
+    "workerDirectory": [
+      "public"
+    ]
   }
 }
