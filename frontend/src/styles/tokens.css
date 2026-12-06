@@ -1,0 +1,226 @@
+/*
+ * StarsGlu Cafe — Design System Tokens (Single Source of Truth: docs/DESIGN.md)
+ * Pure White (#FFFFFF) | Storm Green (#0F282F) | Vivid Cyan (#02EFF0)
+ *
+ * Contrast invariant:
+ *   NEVER place #FFFFFF text on #02EFF0.
+ *   ALWAYS pair #02EFF0 fills with Storm Green (#0F282F) foreground text/icons.
+ *   Use --color-accent-text (#007A7C) for cyan-tinted text on light surfaces.
+ */
+
+:root {
+  /* === Core Brand Tokens === */
+  --color-white: #FFFFFF;
+  --color-storm-green: #0F282F;          /* Primary Brand Anchor, Dark Surfaces, Primary Text */
+  --color-storm-green-800: #1A3A43;      /* Primary Button Hover / Elevated Dark */
+  --color-storm-green-600: #4A5D63;      /* Tonal Ramp Mid-Dark */
+  --color-storm-green-400: #8D999D;      /* Tonal Ramp Mid-Light */
+  --color-storm-green-200: #CDD3D5;      /* Tonal Ramp Light */
+
+  --color-vivid-cyan: #02EFF0;           /* Primary Highlight Accent (Pair ONLY with #0F282F text) */
+  --color-vivid-cyan-400: #5AF4F5;       /* Cyan Tint Ramp — Secondary Chart / Focus Glow */
+  --color-vivid-cyan-200: #A4FAFA;       /* Cyan Tint Ramp — Soft Selection Ring */
+  --color-vivid-cyan-100: #E6FBFB;       /* Cyan Tint Ramp — Active Pill / Selected Row Bg */
+  --color-accent-text: #007A7C;          /* WCAG AA Accessible Cyan Text on White (5.05:1) */
+
+  --gradient-brand: linear-gradient(135deg, #0F282F 0%, #095C63 55%, #02EFF0 100%);
+  --gradient-brand-card: linear-gradient(145deg, #0F282F 0%, #0D4249 68%, #008B8E 100%);
+
+  /* === Surface Ladder === */
+  --bg-canvas: #F5F7F8;                  /* App Canvas (Admin, Cashier POS, Customer Backdrop) */
+  --bg-surface: #FFFFFF;                 /* Cards, Tables, Drawers, Receipt Panel */
+  --bg-surface-subtle: #EEF2F3;          /* Search Inputs, Inactive Pills, Table Headers */
+  --bg-elevated: #FFFFFF;                /* Modals, Popovers, Sticky Cart Bar */
+  --bg-dark-surface: #0F282F;            /* Hero Banner, Active Category Card, Primary CTA */
+
+  /* === Border Ladder === */
+  --border-subtle: #E2E8EA;              /* Standard Card & Table Row Divider */
+  --border-strong: #C2CDD0;              /* Input Borders, Secondary Button Outline */
+  --border-active: #0F282F;              /* Selected Card / Radio Border */
+
+  /* === Text Contrast Ladder (Verified vs #FFFFFF & #F5F7F8) === */
+  --text-primary: #0F282F;               /* 15.4:1 on #FFFFFF (AAA) */
+  --text-secondary: #4B5E63;             /* 6.77:1 on #FFFFFF (AA+) */
+  --text-muted: #5D7075;                 /* 5.12:1 on #FFFFFF (AA) */
+  --text-inverse: #FFFFFF;               /* 15.4:1 on #0F282F (AAA) */
+  --text-on-cyan: #0F282F;               /* 10.7:1 on #02EFF0 (AAA) */
+
+  /* === Semantic Status Tokens (AA Verified Text-on-Tint) === */
+  --status-success-text: #0E6B47;        /* PAID / COMPLETED / Available / In Stock */
+  --status-success-bg: #E8F8F1;
+  --status-success-border: #B4E8D2;
+
+  --status-warning-text: #925305;        /* WAITING_PAYMENT / IN_PROGRESS / Low Quota */
+  --status-warning-bg: #FEF5E7;
+  --status-warning-border: #FAD9A1;
+
+  --status-danger-text: #B42318;         /* CANCELLED / Sold Out / Need to Re-stock / Error */
+  --status-danger-bg: #FEF0EE;
+  --status-danger-border: #F8C4BE;
+
+  --status-info-text: #006B70;           /* READY / Rounding Nominal Category / QRIS Tag */
+  --status-info-bg: #E6FBFB;
+  --status-info-border: #9AF2F3;
+
+  /* === Typography === */
+  --font-display: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  --text-display: 36px;
+  --text-display-mobile: 28px;
+  --text-h1: 24px;
+  --text-h1-mobile: 20px;
+  --text-h2: 18px;
+  --text-h3: 15px;
+  --text-kpi: 28px;
+  --text-body: 14px;
+  --text-sm: 13px;
+  --text-caption: 12px;
+
+  /* === Strict 4px Spacing Rhythm === */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  /* === Shell Dimensions === */
+  --header-customer-height: 56px;
+  --toolbar-customer-height: 104px;
+  --cart-bar-height: 64px;
+  --topbar-staff-height: 64px;
+  --pos-receipt-width: 420px;
+  --admin-sidebar-width: 240px;
+  --admin-sidebar-collapsed-width: 64px;
+
+  /* === Corner Radii & Floating Layer Elevation === */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-full: 9999px;
+
+  --shadow-sticky: 0 -4px 16px rgba(15, 40, 47, 0.08);
+  --shadow-modal: 0 16px 40px rgba(15, 40, 47, 0.16);
+
+  /* === Motion === */
+  --ease-operational: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --duration-hover: 150ms;
+  --duration-enter: 220ms;
+  --duration-exit: 160ms;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* WCAG 2.1 AA Keyboard Focus Ring */
+  :focus-visible {
+    outline: 2px solid var(--color-storm-green);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px var(--color-vivid-cyan-200);
+  }
+}
+
+/* Mandatory tabular-nums for IDR currency, quantities, denominations, KPIs, and WIB timestamps */
+.tabular-nums,
+.currency-idr,
+.kpi-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.bg-gradient-brand {
+  background: var(--gradient-brand);
+}
+
+.bg-gradient-brand-card {
+  background: var(--gradient-brand-card);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* === 58mm / 80mm Monochrome Thermal Receipt Print View === */
+@media print {
+  @page {
+    margin: 0;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body * {
+    visibility: hidden;
+  }
+
+  .thermal-receipt,
+  .thermal-receipt * {
+    visibility: visible;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .thermal-receipt {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    width: 80mm;
+    max-width: 100%;
+    padding: 4mm;
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+    border: none !important;
+    box-shadow: none !important;
+  }
+
+  .thermal-receipt[data-paper-width='58mm'],
+  .thermal-receipt--58mm {
+    width: 58mm;
+    padding: 3mm;
+    font-size: 10px;
+  }
+
+  .thermal-receipt-divider {
+    border: 0;
+    border-top: 1px dashed #000000;
+    margin: 4px 0;
+  }
+
+  .thermal-receipt-lookup-box {
+    border: 1.5px solid #000000;
+    padding: 4px 6px;
+    margin: 6px 0;
+    text-align: center;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+}

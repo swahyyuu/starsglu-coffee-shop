@@ -1,0 +1,79 @@
+@import "tailwindcss";
+@import "./styles/tokens.css";
+
+@theme inline {
+  /* === Core Brand & Accent Colors === */
+  --color-white: var(--color-white);
+  --color-storm-green: var(--color-storm-green);
+  --color-storm-green-800: var(--color-storm-green-800);
+  --color-storm-green-600: var(--color-storm-green-600);
+  --color-storm-green-400: var(--color-storm-green-400);
+  --color-storm-green-200: var(--color-storm-green-200);
+
+  --color-vivid-cyan: var(--color-vivid-cyan);
+  --color-vivid-cyan-400: var(--color-vivid-cyan-400);
+  --color-vivid-cyan-200: var(--color-vivid-cyan-200);
+  --color-vivid-cyan-100: var(--color-vivid-cyan-100);
+  --color-accent-text: var(--color-accent-text);
+
+  /* === Surface & Border Ladder === */
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-surface-subtle: var(--bg-surface-subtle);
+  --color-elevated: var(--bg-elevated);
+  --color-dark-surface: var(--bg-dark-surface);
+
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+  --color-border-active: var(--border-active);
+
+  /* === Text Contrast Ladder === */
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+  --color-text-inverse: var(--text-inverse);
+  --color-text-on-cyan: var(--text-on-cyan);
+
+  /* === Semantic Status Colors === */
+  --color-status-success-text: var(--status-success-text);
+  --color-status-success-bg: var(--status-success-bg);
+  --color-status-success-border: var(--status-success-border);
+
+  --color-status-warning-text: var(--status-warning-text);
+  --color-status-warning-bg: var(--status-warning-bg);
+  --color-status-warning-border: var(--status-warning-border);
+
+  --color-status-danger-text: var(--status-danger-text);
+  --color-status-danger-bg: var(--status-danger-bg);
+  --color-status-danger-border: var(--status-danger-border);
+
+  --color-status-info-text: var(--status-info-text);
+  --color-status-info-bg: var(--status-info-bg);
+  --color-status-info-border: var(--status-info-border);
+
+  /* === Typography === */
+  --font-display: var(--font-display);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+
+  /* === 4px Base Spacing Rhythm === */
+  --spacing: 4px;
+  --spacing-1: var(--space-1);
+  --spacing-2: var(--space-2);
+  --spacing-3: var(--space-3);
+  --spacing-4: var(--space-4);
+  --spacing-5: var(--space-5);
+  --spacing-6: var(--space-6);
+  --spacing-8: var(--space-8);
+  --spacing-12: var(--space-12);
+
+  /* === Radii === */
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-full: var(--radius-full);
+
+  /* === Elevation Shadows === */
+  --shadow-sticky: var(--shadow-sticky);
+  --shadow-modal: var(--shadow-modal);
+}

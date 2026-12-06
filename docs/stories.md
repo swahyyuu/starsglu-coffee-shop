@@ -10,7 +10,7 @@
 
 ## Epic 0 — Stage 0B: Monorepo Bootstrap, Design Tokens & Local Runtime Foundation
 
-### `US-01`: Monorepo & Docker Compose Local Runtime Initialization
+### [x] `US-01`: Monorepo & Docker Compose Local Runtime Initialization
 * **Stage:** 0B | **Priority:** P0 | **Links:** `Architecture.md §1.3, §5`
 * **User Story:** As a developer, I want the monorepo (`frontend/`, `backend/`, `devops/`) and `devops/compose.local.yaml` configured so PostgreSQL 16, Redis 7, MinIO, and Mailpit boot cleanly with a single command.
 * **Acceptance Criteria:**
@@ -18,7 +18,7 @@
   2. `devops/compose.local.yaml` starts PostgreSQL 16, Redis 7, MinIO (auto-creating public-read product media bucket), and Mailpit (`:1025` SMTP / `:8025` HTTP API).
   3. Backend exposes `GET /healthz` (`200 OK`) and `GET /readyz` (verifying PG + Redis + MinIO connectivity).
 
-### `US-02`: Global Design Token Seeding & Shared IDR / Denomination Utilities
+### [x] `US-02`: Global Design Token Seeding & Shared IDR / Denomination Utilities
 * **Stage:** 0B | **Priority:** P0 | **Links:** `DESIGN.md §1–§4`, `PRD.md FR-10`
 * **User Story:** As a frontend engineer, I want `frontend/src/styles/tokens.css` and shared IDR/denomination utilities seeded from `docs/DESIGN.md` so all three surfaces share exact brand tokens and deterministic Rupiah math.
 * **Acceptance Criteria:**
