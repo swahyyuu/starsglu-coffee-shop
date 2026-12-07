@@ -14,6 +14,8 @@ import { createRedisClients } from './infra/redis.js';
 import { registerInfraDecorator } from './modules/auth/auth.guard.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { staffRoutes } from './modules/auth/staff.routes.js';
+import { catalogRoutes } from './modules/catalog/catalog.routes.js';
+import { tablesRoutes } from './modules/tables/tables.routes.js';
 
 export interface BuildAppOptions {
   probes?: Omit<ReadinessProbes, 'close'>;
@@ -83,6 +85,8 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
 
   app.register(authRoutes);
   app.register(staffRoutes);
+  app.register(catalogRoutes);
+  app.register(tablesRoutes);
 
   return app;
 }

@@ -660,7 +660,7 @@ git commit -m "feat(auth): implement Argon2id Redis sessions, two-role RBAC, and
   - Cashier/Admin: `PATCH /api/v1/cashier/products/:productId/availability`
   - Admin only: `GET/POST/PUT/DELETE /api/v1/admin/products` (+ categories), `POST /api/v1/admin/products/:id/image`, `GET /api/v1/admin/products/:id/audit`, `GET/POST/PATCH /api/v1/admin/tables`
 
-- [ ] **Step 1: Write failing Catalog, MinIO Upload & Product Audit TDD tests**
+- [x] **Step 1: Write failing Catalog, MinIO Upload & Product Audit TDD tests**
 
 Create `backend/src/modules/catalog/catalog.test.ts`:
 1. `GET /api/v1/menu` issues `guest_session_id` cookie and filters by `q`, `category`, `inStock=true`, `tag=Iced`, `sort=price_asc`.
@@ -669,22 +669,22 @@ Create `backend/src/modules/catalog/catalog.test.ts`:
 4. `PATCH /api/v1/cashier/products/:productId/availability` by `CASHIER` toggles `is_available` and records `PRODUCT_AVAILABILITY_TOGGLED` with `actor_role = 'CASHIER'` and before/after JSON snapshots.
 5. `GET /api/v1/admin/tables` returns `T01`–`T20` and `universal_qr_url` ending in `/menu`.
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `npm --prefix backend test -- src/modules/catalog/catalog.test.ts`
 Expected: FAIL
 
-- [ ] **Step 3: Implement `catalog.service.ts`, `catalog.routes.ts`, and `tables.routes.ts`**
+- [x] **Step 3: Implement `catalog.service.ts`, `catalog.routes.ts`, and `tables.routes.ts`**
 
 - Wrap every product/option/image/availability mutation with an atomic `INSERT INTO product_audit_logs` inside `withTransaction`.
 - Configure `@fastify/multipart` with `limits: { fileSize: 2 * 1024 * 1024, files: 1 }`; validate magic bytes via `validateImageMagicBytes` before streaming to MinIO/S3.
 
-- [ ] **Step 4: Run Catalog tests to verify pass**
+- [x] **Step 4: Run Catalog tests to verify pass**
 
 Run: `npm --prefix backend test -- src/modules/catalog/catalog.test.ts`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add backend/src/modules/catalog/ backend/src/modules/tables/ backend/src/app.ts

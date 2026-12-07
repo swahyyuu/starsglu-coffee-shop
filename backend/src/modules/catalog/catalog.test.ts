@@ -1,0 +1,413 @@
+import assert from 'node:assert/strict';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type {
+  CategoryDto,
+  MenuResponse,
+  ProductAuditLogDto,
+  ProductDto,
+  TableDto,
+} from '@starsglu/contracts';
+import { buildApp } from '../../app.js';
+import { createPgPool } from '../../infra/db.js';
+import { runMigrations } from '../../infra/migrate.js';
+import { createRedisClients } from '../../infra/redis.js';
+import { seedDatabase } from '../../infra/seed.js';
+
+function extractCookieValue(res: Response, name: string): string {
+  const setCookie = res.headers.get('set-cookie');
+  assert.ok(setCookie, `Expected Set-Cookie header for ${name}`);
+  const match = setCookie.match(new RegExp(`${name}=([^;]+)`));
+  assert.ok(match?.[1], `Expected cookie ${name} in Set-Cookie`);
+  return match[1];
+}
+
+describe('Catalog CRUD, Tables Registry, MinIO Image Upload & Product Audit (US-10)', () => {
+  const pool = createPgPool();
+  const redis = createRedisClients();
+  const app = buildApp({ logger: false, pool, redis: redis.client });
+
+  let baseUrl = '';
+  let adminCookie = '';
+  let cashierCookie = '';
+
+  const createdProductIds: string[] = [];
+  const createdCategoryIds: string[] = [];
+  const createdTableIds: string[] = [];
+  const guestSessionIds: string[] = [];
+
+  beforeAll(async () => {
+    await runMigrations(pool);
+    await seedDatabase(pool);
+    baseUrl = await app.listen({ port: 0, host: '127.0.0.1' });
+
+    const adminLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'StarsGluAdmin#2026' }),
+    });
+    expect(adminLoginRes.status).toBe(200);
+    adminCookie = `starsglu_staff_sid=${extractCookieValue(adminLoginRes, 'starsglu_staff_sid')}`;
+
+    const cashierLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'cashier', password: 'StarsGluCashier#2026' }),
+    });
+    expect(cashierLoginRes.status).toBe(200);
+    cashierCookie = `starsglu_staff_sid=${extractCookieValue(cashierLoginRes, 'starsglu_staff_sid')}`;
+  });
+
+  afterAll(async () => {
+    for (const sid of guestSessionIds) {
+      await redis.client.del(`guest:session:${sid}`);
+    }
+    if (createdProductIds.length > 0) {
+      await pool.query(`DELETE FROM products WHERE id = ANY($1::uuid[])`, [createdProductIds]);
+    }
+    if (createdCategoryIds.length > 0) {
+      await pool.query(`DELETE FROM categories WHERE id = ANY($1::uuid[])`, [createdCategoryIds]);
+    }
+    if (createdTableIds.length > 0) {
+      await pool.query(`DELETE FROM cafe_tables WHERE id = ANY($1::uuid[])`, [createdTableIds]);
+    }
+    // Restore Cappuccino Latte availability just in case
+    await pool.query(
+      `UPDATE products SET is_available = TRUE WHERE id = '22222222-2222-4222-8222-222222222201'`,
+    );
+    await app.close();
+    await redis.close();
+    await pool.end();
+  });
+
+  it('GET /api/v1/menu issues guest_session_id cookie with 2h Redis sliding TTL and filters by q, category, inStock, tag, sort', async () => {
+    const res = await fetch(
+      `${baseUrl}/api/v1/menu?q=Latte&category=Coffee&inStock=true&tag=Iced&sort=price_asc`,
+    );
+    expect(res.status).toBe(200);
+
+    const setCookie = res.headers.get('set-cookie') ?? '';
+    expect(setCookie.toLowerCase()).toContain('httponly');
+    expect(setCookie.toLowerCase()).toContain('samesite=lax');
+    const guestSid = extractCookieValue(res, 'guest_session_id');
+    guestSessionIds.push(guestSid);
+
+    const ttl = await redis.client.ttl(`guest:session:${guestSid}`);
+    expect(ttl).toBeGreaterThan(7000);
+    expect(ttl).toBeLessThanOrEqual(7200);
+
+    const body = (await res.json()) as MenuResponse;
+    expect(body.categories.length).toBeGreaterThanOrEqual(3);
+    expect(body.tables.length).toBeGreaterThanOrEqual(20);
+    expect(body.tables.some((t) => t.table_code === 'COUNTER')).toBe(false);
+    expect(body.products.length).toBeGreaterThanOrEqual(2);
+    for (let i = 1; i < body.products.length; i += 1) {
+      expect(body.products[i]!.price_idr).toBeGreaterThanOrEqual(body.products[i - 1]!.price_idr);
+    }
+    for (const product of body.products) {
+      expect(product.category_name).toBe('Coffee');
+      expect(product.name.toLowerCase()).toContain('latte');
+      expect(product.is_available).toBe(true);
+    }
+
+    // Reusing cookie keeps the same session ID and refreshes TTL
+    const res2 = await fetch(`${baseUrl}/api/v1/menu`, {
+      headers: { cookie: `guest_session_id=${guestSid}` },
+    });
+    expect(res2.status).toBe(200);
+    const refreshedSid = extractCookieValue(res2, 'guest_session_id');
+    expect(refreshedSid).toBe(guestSid);
+  });
+
+  it('admin creates category & product with option groups, updates, soft-archives, and logs product_audit_logs', async () => {
+    const uniqueSuffix = Date.now().toString().slice(-6);
+    const catRes = await fetch(`${baseUrl}/api/v1/admin/categories`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({ name: `Seasonal ${uniqueSuffix}` }),
+    });
+    expect(catRes.status).toBe(201);
+    const category = (await catRes.json()) as CategoryDto;
+    createdCategoryIds.push(category.id);
+
+    const createRes = await fetch(`${baseUrl}/api/v1/admin/products`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({
+        category_id: category.id,
+        name: `Cold Brew Tonic ${uniqueSuffix}`,
+        description: 'Bright citrus cold brew over tonic.',
+        price_idr: 35000,
+        is_available: true,
+        option_groups: [
+          {
+            name: 'Temperature',
+            selection_type: 'SINGLE',
+            is_required: true,
+            display_order: 1,
+            options: [{ name: 'Iced', price_delta_idr: 0, is_available: true, display_order: 1 }],
+          },
+        ],
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as ProductDto;
+    createdProductIds.push(created.id);
+    expect(created.price_idr).toBe(35000);
+    expect(created.option_groups).toHaveLength(1);
+    expect(created.option_groups[0]?.options[0]?.name).toBe('Iced');
+
+    // Update product
+    const updateRes = await fetch(`${baseUrl}/api/v1/admin/products/${created.id}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({
+        name: `Cold Brew Tonic Reserve ${uniqueSuffix}`,
+        price_idr: 38000,
+      }),
+    });
+    expect(updateRes.status).toBe(200);
+    const updated = (await updateRes.json()) as ProductDto;
+    expect(updated.price_idr).toBe(38000);
+
+    // Soft-archive product
+    const deleteRes = await fetch(`${baseUrl}/api/v1/admin/products/${created.id}`, {
+      method: 'DELETE',
+      headers: { cookie: adminCookie },
+    });
+    expect(deleteRes.status).toBe(200);
+
+    // Hidden from public menu and admin active products list
+    const menuRes = await fetch(`${baseUrl}/api/v1/menu?q=${encodeURIComponent(uniqueSuffix)}`);
+    const menuBody = (await menuRes.json()) as MenuResponse;
+    expect(menuBody.products.some((p) => p.id === created.id)).toBe(false);
+
+    // Audit logs include PRODUCT_CREATED, PRODUCT_UPDATED, PRODUCT_ARCHIVED
+    const auditRes = await fetch(`${baseUrl}/api/v1/admin/products/${created.id}/audit`, {
+      headers: { cookie: adminCookie },
+    });
+    expect(auditRes.status).toBe(200);
+    const logs = (await auditRes.json()) as ProductAuditLogDto[];
+    const actions = logs.map((l) => l.action);
+    expect(actions).toContain('PRODUCT_CREATED');
+    expect(actions).toContain('PRODUCT_UPDATED');
+    expect(actions).toContain('PRODUCT_ARCHIVED');
+  });
+
+  it('POST /api/v1/admin/products/:id/image uploads <= 2MB PNG to MinIO with UUID key and rejects >2MB or SVG', async () => {
+    const createRes = await fetch(`${baseUrl}/api/v1/admin/products`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({
+        category_id: '11111111-1111-4111-8111-111111111101',
+        name: `Image Upload Latte ${Date.now()}`,
+        description: 'Testing MinIO upload',
+        price_idr: 31000,
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as ProductDto;
+    createdProductIds.push(created.id);
+
+    // Minimal valid 1x1 PNG bytes
+    const pngBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    );
+    const validForm = new FormData();
+    validForm.append('file', new Blob([pngBytes], { type: 'image/png' }), 'latte.png');
+
+    const uploadRes = await fetch(`${baseUrl}/api/v1/admin/products/${created.id}/image`, {
+      method: 'POST',
+      headers: { cookie: adminCookie },
+      body: validForm,
+    });
+    expect(uploadRes.status).toBe(200);
+    const uploaded = (await uploadRes.json()) as { image_key: string; image_url: string };
+    expect(uploaded.image_key).toMatch(
+      /^products\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.png$/,
+    );
+
+    // Verify MinIO serves the uploaded object directly
+    const minioFetch = await fetch(uploaded.image_url);
+    expect(minioFetch.status).toBe(200);
+
+    // Spoofed SVG with image/png mime must be rejected with 400 INVALID_IMAGE_FILE
+    const svgForm = new FormData();
+    svgForm.append(
+      'file',
+      new Blob(['<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'], {
+        type: 'image/png',
+      }),
+      'evil.png',
+    );
+    const svgRes = await fetch(`${baseUrl}/api/v1/admin/products/${created.id}/image`, {
+      method: 'POST',
+      headers: { cookie: adminCookie },
+      body: svgForm,
+    });
+    expect(svgRes.status).toBe(400);
+    const svgErr = (await svgRes.json()) as { error: { code: string } };
+    expect(svgErr.error.code).toBe('INVALID_IMAGE_FILE');
+
+    // Oversized > 2MB payload must be rejected with 400 INVALID_IMAGE_FILE
+    const hugeBuf = Buffer.alloc(2 * 1024 * 1024 + 512, 0x00);
+    pngBytes.copy(hugeBuf, 0);
+    const hugeForm = new FormData();
+    hugeForm.append('file', new Blob([hugeBuf], { type: 'image/png' }), 'huge.png');
+    const hugeRes = await fetch(`${baseUrl}/api/v1/admin/products/${created.id}/image`, {
+      method: 'POST',
+      headers: { cookie: adminCookie },
+      body: hugeForm,
+    });
+    expect(hugeRes.status).toBe(400);
+    const hugeErr = (await hugeRes.json()) as { error: { code: string } };
+    expect(hugeErr.error.code).toBe('INVALID_IMAGE_FILE');
+
+    // Audit log recorded PRODUCT_IMAGE_UPDATED
+    const auditRes = await fetch(`${baseUrl}/api/v1/admin/products/${created.id}/audit`, {
+      headers: { cookie: adminCookie },
+    });
+    const logs = (await auditRes.json()) as ProductAuditLogDto[];
+    expect(logs.some((l) => l.action === 'PRODUCT_IMAGE_UPDATED')).toBe(true);
+  });
+
+  it('PATCH /api/v1/cashier/products/:productId/availability allows CASHIER toggle + audit, while blocking CASHIER on /admin/* with 403', async () => {
+    const cappuccinoId = '22222222-2222-4222-8222-222222222201';
+    const toggleOff = await fetch(
+      `${baseUrl}/api/v1/cashier/products/${cappuccinoId}/availability`,
+      {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json', cookie: cashierCookie },
+        body: JSON.stringify({ is_available: false }),
+      },
+    );
+    expect(toggleOff.status).toBe(200);
+    const toggledProduct = (await toggleOff.json()) as ProductDto;
+    expect(toggledProduct.is_available).toBe(false);
+
+    // Toggle back on
+    const toggleOn = await fetch(
+      `${baseUrl}/api/v1/cashier/products/${cappuccinoId}/availability`,
+      {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json', cookie: cashierCookie },
+        body: JSON.stringify({ is_available: true }),
+      },
+    );
+    expect(toggleOn.status).toBe(200);
+
+    // Cashier blocked on admin products & tables
+    const cashierProducts = await fetch(`${baseUrl}/api/v1/admin/products`, {
+      headers: { cookie: cashierCookie },
+    });
+    expect(cashierProducts.status).toBe(403);
+
+    const cashierTables = await fetch(`${baseUrl}/api/v1/admin/tables`, {
+      headers: { cookie: cashierCookie },
+    });
+    expect(cashierTables.status).toBe(403);
+
+    // Unauthenticated requests return 401
+    const unauthProducts = await fetch(`${baseUrl}/api/v1/admin/products`);
+    expect(unauthProducts.status).toBe(401);
+
+    const unauthCashier = await fetch(
+      `${baseUrl}/api/v1/cashier/products/${cappuccinoId}/availability`,
+      {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ is_available: false }),
+      },
+    );
+    expect(unauthCashier.status).toBe(401);
+
+    // Admin inspects audit log for CASHIER action (most recent toggleOn is index 0, toggleOff is index 1)
+    const auditRes = await fetch(`${baseUrl}/api/v1/admin/products/${cappuccinoId}/audit`, {
+      headers: { cookie: adminCookie },
+    });
+    expect(auditRes.status).toBe(200);
+    const logs = (await auditRes.json()) as ProductAuditLogDto[];
+    const cashierToggleOff = logs.find(
+      (l) =>
+        l.action === 'PRODUCT_AVAILABILITY_TOGGLED' &&
+        l.actor_role === 'CASHIER' &&
+        l.after_snapshot_json?.is_available === false,
+    );
+    assert.ok(cashierToggleOff, 'Expected CASHIER PRODUCT_AVAILABILITY_TOGGLED (false) audit entry');
+    expect(cashierToggleOff.before_snapshot_json).toMatchObject({ is_available: true });
+    expect(cashierToggleOff.after_snapshot_json).toMatchObject({ is_available: false });
+
+    const cashierToggleOn = logs.find(
+      (l) =>
+        l.action === 'PRODUCT_AVAILABILITY_TOGGLED' &&
+        l.actor_role === 'CASHIER' &&
+        l.after_snapshot_json?.is_available === true,
+    );
+    assert.ok(cashierToggleOn, 'Expected CASHIER PRODUCT_AVAILABILITY_TOGGLED (true) audit entry');
+    expect(cashierToggleOn.before_snapshot_json).toMatchObject({ is_available: false });
+    expect(cashierToggleOn.after_snapshot_json).toMatchObject({ is_available: true });
+  });
+
+  it('GET/POST/PUT/PATCH /api/v1/admin/tables returns T01-T20 and universal_qr_url ending in /menu', async () => {
+    const listRes = await fetch(`${baseUrl}/api/v1/admin/tables`, {
+      headers: { cookie: adminCookie },
+    });
+    expect(listRes.status).toBe(200);
+    const listBody = (await listRes.json()) as {
+      tables: TableDto[];
+      universal_qr_url: string;
+      universal_qr_target: string;
+    };
+    expect(listBody.universal_qr_url).toMatch(/\/menu$/);
+    expect(listBody.universal_qr_target).toMatch(/\/menu$/);
+    expect(listBody.tables.some((t) => t.table_code === 'T01')).toBe(true);
+    expect(listBody.tables.some((t) => t.table_code === 'T20')).toBe(true);
+
+    const testCode = `T${String(Math.floor(Math.random() * 70) + 21)}`;
+    const createRes = await fetch(`${baseUrl}/api/v1/admin/tables`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({ table_code: testCode.toLowerCase(), is_active: true }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as TableDto;
+    createdTableIds.push(created.id);
+    expect(created.table_code).toBe(testCode);
+
+    // Duplicate table returns 409 TABLE_EXISTS
+    const dupRes = await fetch(`${baseUrl}/api/v1/admin/tables`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({ table_code: testCode, is_active: true }),
+    });
+    expect(dupRes.status).toBe(409);
+
+    // Invalid table code returns 400 INVALID_TABLE_CODE
+    const badRes = await fetch(`${baseUrl}/api/v1/admin/tables`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({ table_code: 'INVALID TABLE!' }),
+    });
+    expect(badRes.status).toBe(400);
+
+    const patchRes = await fetch(`${baseUrl}/api/v1/admin/tables/${created.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({ is_active: false }),
+    });
+    expect(patchRes.status).toBe(200);
+    const patched = (await patchRes.json()) as TableDto;
+    expect(patched.is_active).toBe(false);
+
+    const renamedCode = `${testCode}A`;
+    const putRes = await fetch(`${baseUrl}/api/v1/admin/tables/${created.id}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({ table_code: renamedCode, is_active: true }),
+    });
+    expect(putRes.status).toBe(200);
+    const putBody = (await putRes.json()) as TableDto;
+    expect(putBody.table_code).toBe(renamedCode);
+    expect(putBody.is_active).toBe(true);
+  });
+});

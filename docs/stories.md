@@ -101,12 +101,13 @@
   3. [x] `CASHIER` calling any `/api/v1/admin/*` route returns `403 Forbidden`.
 * **Verification:** `npm --prefix backend test` (`12/12` tests passing across `src/app.test.ts`, `src/infra/migrate.test.ts`, and `src/modules/auth/auth.test.ts` against live PostgreSQL 16, Redis 7, and Mailpit SMTP), `.\backend\node_modules\.bin\tsx.cmd --test tests/unit/idr.test.ts tests/unit/pricing.test.ts tests/unit/cartStore.test.ts` (`12/12` passing), and `typecheck`/`lint`/`build` (`0` errors) across `shared/`, `backend/`, and `frontend/`.
 
-### `US-10`: Catalog CRUD, MinIO Image Upload (`<= 2MB`) & Product Audit History API
+### [x] `US-10`: Catalog CRUD, MinIO Image Upload (`<= 2MB`) & Product Audit History API
 * **Stage:** 2 | **Priority:** P0 | **Links:** `PRD.md FR-02, FR-12`, `Architecture.md §3.1, §3.3`
 * **User Story:** As an Admin/Cashier, I want product/category/option CRUD with MinIO/S3 image uploads, quick `Sold Out` toggles, and immutable `product_audit_logs`.
 * **Acceptance Criteria:**
-  1. `POST /api/v1/admin/products/:id/image` validates magic bytes (`JPG/PNG/WebP`, `<= 2MB`) and streams to MinIO with UUID key (zero local disk writes).
-  2. Every create, update, soft-archive, and Cashier/Admin availability toggle writes `product_audit_logs` with before/after JSON snapshots.
+  1. [x] `POST /api/v1/admin/products/:id/image` validates magic bytes (`JPG/PNG/WebP`, `<= 2MB`) and streams to MinIO with UUID key (zero local disk writes).
+  2. [x] Every create, update, soft-archive, and Cashier/Admin availability toggle writes `product_audit_logs` with before/after JSON snapshots.
+* **Verification:** `npm --prefix backend test` (`17/17` tests passing across `src/app.test.ts`, `src/infra/migrate.test.ts`, `src/modules/auth/auth.test.ts`, and `src/modules/catalog/catalog.test.ts` against live PostgreSQL 16, Redis 7, MinIO, and Mailpit), `.\backend\node_modules\.bin\tsx.cmd --test tests/unit/idr.test.ts tests/unit/pricing.test.ts tests/unit/cartStore.test.ts` (`12/12` passing), and `typecheck`/`lint`/`build` (`0` errors) across `shared/` and `backend/`.
 
 ### `US-11`: Customer Ordering, Stock Check, Atomic Coupon Quotas, `/check-order` & 30-Min Auto-Cancel Worker
 * **Stage:** 2 | **Priority:** P0 | **Links:** `PRD.md FR-03–FR-06`, `Architecture.md §3.1, §4.2`
