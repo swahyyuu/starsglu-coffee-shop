@@ -608,7 +608,7 @@ git commit -m "feat(db): add 001_init.sql 13-table PostgreSQL schema, migration 
   - `auth.guard.ts`: `requireStaffRole(roles: StaffRole[])` Fastify `preHandler` attaching `request.staffUser` (`401 UNAUTHENTICATED`, `403 FORBIDDEN`)
   - Routes: `POST /api/v1/auth/login`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me`, `GET/POST /api/v1/admin/staff`, `POST /api/v1/admin/staff/:id/verify-otp`, `POST /api/v1/admin/staff/:id/resend-otp`, `POST /api/v1/admin/staff/:id/reset-password`, `PATCH /api/v1/admin/staff/:id/status`
 
-- [ ] **Step 1: Install backend dependencies & write failing Auth + Email-OTP TDD tests**
+- [x] **Step 1: Install backend dependencies & write failing Auth + Email-OTP TDD tests**
 
 Run: `npm --prefix backend install @fastify/cookie @fastify/cors @fastify/multipart zod @aws-sdk/client-s3 nodemailer pdfkit prom-client` and `npm --prefix backend install -D @types/nodemailer @types/pdfkit` (linking `@starsglu/contracts` from Task 1).
 
@@ -620,23 +620,23 @@ Create `backend/src/modules/auth/auth.test.ts`:
 5. Logged-in `CASHIER` calling `GET /api/v1/admin/staff` returns `403 FORBIDDEN`.
 6. `PATCH /api/v1/admin/staff/:id/status` deactivating a logged-in Cashier deletes all Redis sessions so Cashier's next `GET /api/v1/auth/me` returns `401`; Admin deactivating self returns `409 CANNOT_SELF_DEACTIVATE`; `POST /api/v1/admin/staff/:id/reset-password` enforces password complexity + `retype_password` match, updates Argon2id hash, and revokes existing sessions.
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `npm --prefix backend test -- src/modules/auth/auth.test.ts`
 Expected: FAIL
 
-- [ ] **Step 3: Implement `infra/*` and `modules/auth/*`**
+- [x] **Step 3: Implement `infra/*` and `modules/auth/*`**
 
 - Session storage in Redis: `staff:session:<sessionId>` (`EX 43200`, refreshed on every authenticated request) + user session index set `staff:user-sessions:<userId>` so deactivation revokes all sessions in `O(sessions)`. Cookie `starsglu_staff_sid` (`httpOnly: true`, `sameSite: 'lax'`, `secure: process.env.NODE_ENV === 'production'`).
 - OTP hash: `crypto.createHash('sha256').update(otp + otpPepper).digest('hex')` compared with `crypto.timingSafeEqual`.
 - `validateImageMagicBytes`: checks JPEG (`FF D8 FF`), PNG (`89 50 4E 47 0D 0A 1A 0A`), WebP (`RIFF....WEBP`) headers; rejects SVG/HTML/anything else.
 
-- [ ] **Step 4: Run Auth TDD tests to verify pass**
+- [x] **Step 4: Run Auth TDD tests to verify pass**
 
 Run: `npm --prefix backend test -- src/modules/auth/auth.test.ts`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add backend/src/infra/ backend/src/modules/auth/ backend/src/app.ts backend/package.json backend/package-lock.json backend/tsconfig.json

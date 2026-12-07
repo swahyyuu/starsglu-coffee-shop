@@ -92,13 +92,14 @@
   2. [x] Seed script populates `T01`–`T20` + `COUNTER`, default `ADMIN` & `CASHIER` accounts (Argon2id hashed), sample categories/products/options, and sample coupon.
 * **Verification:** `npm --prefix backend test` (`6/6` tests passing across `src/app.test.ts` and `src/infra/migrate.test.ts` against live PostgreSQL 16), `npm --prefix backend run migrate` & `npm --prefix backend run seed` idempotent, `.\backend\node_modules\.bin\tsx.cmd --test tests/unit/*.test.ts` (`12/12` passing), and `typecheck`/`lint`/`build` (`0` errors) across `shared/`, `backend/`, and `frontend/`.
 
-### `US-09`: Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding API
+### [x] `US-09`: Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding API
 * **Stage:** 2 | **Priority:** P0 | **Links:** `PRD.md FR-07`, `Architecture.md §3.2, §3.3, §5.1`
 * **User Story:** As an Admin, I want secure Argon2id login, Redis `httpOnly` sessions, strict `ADMIN` vs `CASHIER` RBAC guards, and real SMTP Email-OTP verification for new staff accounts.
 * **Acceptance Criteria:**
-  1. `POST /api/v1/admin/staff` validates email, phone, username, mixed char+number+symbol password + retype match, stores `PENDING_EMAIL_VERIFICATION`, hashes 6-digit OTP in Redis (`10m` TTL, max 5 attempts), and sends email via SMTP (Mailpit in dev/CI).
-  2. `POST /api/v1/admin/staff/:id/verify-otp` activates the account; deactivated accounts immediately lose all Redis sessions (`401`); self-deactivation returns `409 CANNOT_SELF_DEACTIVATE`.
-  3. `CASHIER` calling any `/api/v1/admin/*` route returns `403 Forbidden`.
+  1. [x] `POST /api/v1/admin/staff` validates email, phone, username, mixed char+number+symbol password + retype match, stores `PENDING_EMAIL_VERIFICATION`, hashes 6-digit OTP in Redis (`10m` TTL, max 5 attempts), and sends email via SMTP (Mailpit in dev/CI).
+  2. [x] `POST /api/v1/admin/staff/:id/verify-otp` activates the account; deactivated accounts immediately lose all Redis sessions (`401`); self-deactivation returns `409 CANNOT_SELF_DEACTIVATE`.
+  3. [x] `CASHIER` calling any `/api/v1/admin/*` route returns `403 Forbidden`.
+* **Verification:** `npm --prefix backend test` (`12/12` tests passing across `src/app.test.ts`, `src/infra/migrate.test.ts`, and `src/modules/auth/auth.test.ts` against live PostgreSQL 16, Redis 7, and Mailpit SMTP), `.\backend\node_modules\.bin\tsx.cmd --test tests/unit/idr.test.ts tests/unit/pricing.test.ts tests/unit/cartStore.test.ts` (`12/12` passing), and `typecheck`/`lint`/`build` (`0` errors) across `shared/`, `backend/`, and `frontend/`.
 
 ### `US-10`: Catalog CRUD, MinIO Image Upload (`<= 2MB`) & Product Audit History API
 * **Stage:** 2 | **Priority:** P0 | **Links:** `PRD.md FR-02, FR-12`, `Architecture.md §3.1, §3.3`

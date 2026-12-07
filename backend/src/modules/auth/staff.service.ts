@@ -1,0 +1,378 @@
+import crypto from 'node:crypto';
+import argon2 from 'argon2';
+import type { Pool } from 'pg';
+import type { Redis } from 'ioredis';
+import { z } from 'zod';
+import {
+  PHONE_ID_REGEX,
+  updateStaffStatusRequestSchema,
+  USERNAME_REGEX,
+  uuidSchema,
+  validatePasswordStrength,
+  verifyOtpRequestSchema,
+  type StaffUserDto,
+} from '@starsglu/contracts';
+import { withTransaction } from '../../infra/db.js';
+import { AppError } from '../../infra/errors.js';
+import type { Mailer } from '../../infra/mailer.js';
+import {
+  mapStaffUserRow,
+  revokeAllUserSessions,
+  type StaffUserRow,
+} from './auth.guard.js';
+
+const STAFF_OTP_TTL_SECONDS = 600;
+const STAFF_OTP_RESEND_COOLDOWN_SECONDS = 60;
+const STAFF_OTP_MAX_ATTEMPTS = 5;
+
+const createStaffProfileFieldsSchema = z.object({
+  email: z.string().trim().email(),
+  phone_number: z.string().trim().regex(PHONE_ID_REGEX),
+  username: z.string().trim().regex(USERNAME_REGEX),
+  full_name: z.string().trim().min(1).max(100).optional(),
+  role: z.enum(['ADMIN', 'CASHIER']),
+});
+
+function getOtpPepper(): string {
+  return process.env.OTP_PEPPER ?? 'change-me-local-dev-otp-pepper-32chars';
+}
+
+function generateSixDigitOtp(): string {
+  return String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+}
+
+function hashOtp(otp: string): string {
+  return crypto
+    .createHash('sha256')
+    .update(`${otp}${getOtpPepper()}`)
+    .digest('hex');
+}
+
+function constantTimeHexEquals(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
+}
+
+function assertValidStaffId(id: string): string {
+  const parsed = uuidSchema.safeParse(id);
+  if (!parsed.success) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid staff ID.');
+  }
+  return parsed.data;
+}
+
+function otpKeys(userId: string) {
+  return {
+    hashKey: `staff:otp:${userId}`,
+    attemptsKey: `staff:otp:attempts:${userId}`,
+    cooldownKey: `staff:otp:cooldown:${userId}`,
+  };
+}
+
+export async function listStaffUsers(pool: Pool): Promise<StaffUserDto[]> {
+  const result = await pool.query<StaffUserRow>(
+    `SELECT id, username, email, phone_number, full_name, role, status, email_verified_at, created_at
+     FROM staff_users
+     ORDER BY created_at ASC`,
+  );
+  return result.rows.map(mapStaffUserRow);
+}
+
+export async function createStaffUser(
+  pool: Pool,
+  redis: Redis,
+  mailer: Mailer,
+  rawBody: unknown,
+): Promise<StaffUserDto> {
+  if (!rawBody || typeof rawBody !== 'object') {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Request body is required.');
+  }
+
+  const body = rawBody as Record<string, unknown>;
+  const password = typeof body.password === 'string' ? body.password : '';
+  const retypePassword = typeof body.retype_password === 'string' ? body.retype_password : '';
+
+  if (!password || !retypePassword) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Password and retype_password are required.');
+  }
+  if (password !== retypePassword) {
+    throw new AppError(400, 'PASSWORD_MISMATCH', 'Password and Retype Password must match.');
+  }
+  if (!validatePasswordStrength(password).valid) {
+    throw new AppError(
+      400,
+      'WEAK_PASSWORD',
+      'Password must be >= 8 chars with uppercase, lowercase, digit, and symbol.',
+    );
+  }
+
+  const parsedFields = createStaffProfileFieldsSchema.safeParse(body);
+  if (!parsedFields.success) {
+    const firstIssue = parsedFields.error.issues[0];
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      firstIssue?.message ?? 'Invalid staff onboarding details.',
+      { issues: parsedFields.error.issues },
+    );
+  }
+
+  const { email, phone_number, username, full_name, role } = parsedFields.data;
+  const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
+  const otp = generateSixDigitOtp();
+  const otpHash = hashOtp(otp);
+
+  let createdUserId: string | null = null;
+  try {
+    const created = await withTransaction(pool, async (client) => {
+      const insertRes = await client.query<StaffUserRow>(
+        `INSERT INTO staff_users (
+           username, email, phone_number, full_name, role, password_hash, status
+         ) VALUES ($1, $2, $3, $4, $5, $6, 'PENDING_EMAIL_VERIFICATION')
+         RETURNING id, username, email, phone_number, full_name, role, status, email_verified_at, created_at`,
+        [username, email.toLowerCase(), phone_number, full_name ?? username, role, passwordHash],
+      );
+      const row = insertRes.rows[0]!;
+      createdUserId = row.id;
+
+      const keys = otpKeys(row.id);
+      await redis.set(keys.hashKey, otpHash, 'EX', STAFF_OTP_TTL_SECONDS);
+      await redis.set(keys.attemptsKey, '0', 'EX', STAFF_OTP_TTL_SECONDS);
+      await redis.set(keys.cooldownKey, '1', 'EX', STAFF_OTP_RESEND_COOLDOWN_SECONDS);
+
+      await mailer.sendStaffOtpEmail(row.email, row.username, otp);
+      return mapStaffUserRow(row);
+    });
+
+    return created;
+  } catch (err) {
+    if (createdUserId) {
+      const keys = otpKeys(createdUserId);
+      await redis.del(keys.hashKey, keys.attemptsKey, keys.cooldownKey).catch(() => {});
+    }
+
+    const pgErr = err as { code?: string; constraint?: string };
+    if (pgErr.code === '23505') {
+      if (pgErr.constraint?.includes('email')) {
+        throw new AppError(409, 'EMAIL_ALREADY_EXISTS', 'A staff account with this email already exists.');
+      }
+      throw new AppError(409, 'USERNAME_ALREADY_EXISTS', 'A staff account with this username already exists.');
+    }
+    throw err;
+  }
+}
+
+export async function verifyStaffOtp(
+  pool: Pool,
+  redis: Redis,
+  rawStaffId: string,
+  rawBody: unknown,
+): Promise<StaffUserDto> {
+  const staffId = assertValidStaffId(rawStaffId);
+  const parsedBody = verifyOtpRequestSchema.safeParse(rawBody);
+  if (!parsedBody.success) {
+    throw new AppError(400, 'INVALID_OTP_FORMAT', 'OTP must be a 6-digit numeric code.');
+  }
+
+  const userRes = await pool.query<StaffUserRow>(
+    `SELECT id, username, email, phone_number, full_name, role, status, email_verified_at, created_at
+     FROM staff_users
+     WHERE id = $1`,
+    [staffId],
+  );
+  const userRow = userRes.rows[0];
+  if (!userRow) {
+    throw new AppError(404, 'STAFF_NOT_FOUND', 'Staff user not found.');
+  }
+  if (userRow.status === 'ACTIVE') {
+    throw new AppError(409, 'ALREADY_VERIFIED', 'Staff account is already verified and active.');
+  }
+  if (userRow.status === 'DEACTIVATED') {
+    throw new AppError(409, 'ACCOUNT_DEACTIVATED', 'Deactivated staff account cannot be verified.');
+  }
+
+  const keys = otpKeys(staffId);
+  const attempts = Number((await redis.get(keys.attemptsKey)) ?? '0');
+  if (attempts >= STAFF_OTP_MAX_ATTEMPTS) {
+    throw new AppError(
+      429,
+      'OTP_MAX_ATTEMPTS',
+      'Maximum OTP verification attempts exceeded. Please resend a new code.',
+    );
+  }
+
+  const storedHash = await redis.get(keys.hashKey);
+  if (!storedHash) {
+    throw new AppError(400, 'OTP_EXPIRED', 'OTP code has expired. Please resend a new code.');
+  }
+
+  const incomingHash = hashOtp(parsedBody.data.otp_code);
+  if (!constantTimeHexEquals(incomingHash, storedHash)) {
+    const nextAttempts = await redis.incr(keys.attemptsKey);
+    await redis.expire(keys.attemptsKey, STAFF_OTP_TTL_SECONDS);
+    throw new AppError(400, 'INVALID_OTP', 'Incorrect 6-digit verification code.', {
+      attempts_remaining: Math.max(0, STAFF_OTP_MAX_ATTEMPTS - nextAttempts),
+    });
+  }
+
+  const updated = await pool.query<StaffUserRow>(
+    `UPDATE staff_users
+     SET status = 'ACTIVE', email_verified_at = NOW(), updated_at = NOW()
+     WHERE id = $1
+     RETURNING id, username, email, phone_number, full_name, role, status, email_verified_at, created_at`,
+    [staffId],
+  );
+
+  await redis.del(keys.hashKey, keys.attemptsKey, keys.cooldownKey);
+  return mapStaffUserRow(updated.rows[0]!);
+}
+
+export async function resendStaffOtp(
+  pool: Pool,
+  redis: Redis,
+  mailer: Mailer,
+  rawStaffId: string,
+): Promise<{ sent: boolean; cooldown_seconds: number }> {
+  const staffId = assertValidStaffId(rawStaffId);
+  const userRes = await pool.query<StaffUserRow>(
+    `SELECT id, username, email, phone_number, full_name, role, status, email_verified_at, created_at
+     FROM staff_users
+     WHERE id = $1`,
+    [staffId],
+  );
+  const userRow = userRes.rows[0];
+  if (!userRow) {
+    throw new AppError(404, 'STAFF_NOT_FOUND', 'Staff user not found.');
+  }
+  if (userRow.status !== 'PENDING_EMAIL_VERIFICATION') {
+    throw new AppError(
+      409,
+      'ALREADY_VERIFIED',
+      'OTP resend is only available for pending staff accounts.',
+    );
+  }
+
+  const keys = otpKeys(staffId);
+  const inCooldown = await redis.exists(keys.cooldownKey);
+  if (inCooldown === 1) {
+    const ttl = await redis.ttl(keys.cooldownKey);
+    throw new AppError(
+      429,
+      'OTP_RESEND_COOLDOWN',
+      'Please wait before requesting another verification OTP.',
+      { retry_after_seconds: ttl > 0 ? ttl : STAFF_OTP_RESEND_COOLDOWN_SECONDS },
+    );
+  }
+
+  const otp = generateSixDigitOtp();
+  const otpHash = hashOtp(otp);
+
+  await redis.set(keys.hashKey, otpHash, 'EX', STAFF_OTP_TTL_SECONDS);
+  await redis.set(keys.attemptsKey, '0', 'EX', STAFF_OTP_TTL_SECONDS);
+  await redis.set(keys.cooldownKey, '1', 'EX', STAFF_OTP_RESEND_COOLDOWN_SECONDS);
+
+  await mailer.sendStaffOtpEmail(userRow.email, userRow.username, otp);
+  return { sent: true, cooldown_seconds: STAFF_OTP_RESEND_COOLDOWN_SECONDS };
+}
+
+export async function resetStaffPassword(
+  pool: Pool,
+  redis: Redis,
+  rawStaffId: string,
+  rawBody: unknown,
+): Promise<{ ok: true }> {
+  const staffId = assertValidStaffId(rawStaffId);
+  if (!rawBody || typeof rawBody !== 'object') {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Password and retype_password are required.');
+  }
+
+  const body = rawBody as Record<string, unknown>;
+  const password = typeof body.password === 'string' ? body.password : '';
+  const retypePassword = typeof body.retype_password === 'string' ? body.retype_password : '';
+
+  if (!password || !retypePassword) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Password and Retype Password are required.');
+  }
+  if (password !== retypePassword) {
+    throw new AppError(400, 'PASSWORD_MISMATCH', 'Password and Retype Password must match.');
+  }
+  if (!validatePasswordStrength(password).valid) {
+    throw new AppError(
+      400,
+      'WEAK_PASSWORD',
+      'Password must be >= 8 chars with uppercase, lowercase, digit, and symbol.',
+    );
+  }
+
+  const existing = await pool.query<{ id: string }>(
+    `SELECT id FROM staff_users WHERE id = $1`,
+    [staffId],
+  );
+  if (existing.rowCount === 0) {
+    throw new AppError(404, 'STAFF_NOT_FOUND', 'Staff user not found.');
+  }
+
+  const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
+  await pool.query(
+    `UPDATE staff_users SET password_hash = $1, updated_at = NOW() WHERE id = $2`,
+    [passwordHash, staffId],
+  );
+
+  await revokeAllUserSessions(redis, staffId);
+  return { ok: true };
+}
+
+export async function updateStaffStatus(
+  pool: Pool,
+  redis: Redis,
+  actorUserId: string,
+  rawStaffId: string,
+  rawBody: unknown,
+): Promise<StaffUserDto> {
+  const staffId = assertValidStaffId(rawStaffId);
+  const parsed = updateStaffStatusRequestSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Status must be ACTIVE or DEACTIVATED.');
+  }
+
+  if (staffId === actorUserId && parsed.data.status === 'DEACTIVATED') {
+    throw new AppError(
+      409,
+      'CANNOT_SELF_DEACTIVATE',
+      'You cannot deactivate your own active Admin account.',
+    );
+  }
+
+  const existingRes = await pool.query<StaffUserRow>(
+    `SELECT id, username, email, phone_number, full_name, role, status, email_verified_at, created_at
+     FROM staff_users
+     WHERE id = $1`,
+    [staffId],
+  );
+  const existing = existingRes.rows[0];
+  if (!existing) {
+    throw new AppError(404, 'STAFF_NOT_FOUND', 'Staff user not found.');
+  }
+
+  if (existing.status === 'PENDING_EMAIL_VERIFICATION' && parsed.data.status === 'ACTIVE') {
+    throw new AppError(
+      409,
+      'EMAIL_NOT_VERIFIED',
+      'Cannot activate a pending staff account before Email OTP verification.',
+    );
+  }
+
+  const updated = await pool.query<StaffUserRow>(
+    `UPDATE staff_users
+     SET status = $1, updated_at = NOW()
+     WHERE id = $2
+     RETURNING id, username, email, phone_number, full_name, role, status, email_verified_at, created_at`,
+    [parsed.data.status, staffId],
+  );
+
+  if (parsed.data.status === 'DEACTIVATED') {
+    await revokeAllUserSessions(redis, staffId);
+  }
+
+  return mapStaffUserRow(updated.rows[0]!);
+}
