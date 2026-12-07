@@ -821,36 +821,36 @@ git commit -m "feat(cashier-api): add SSE stream, unpaid edit with coupon revali
     - `POST /api/v1/admin/sales/export-pdf` (returns `application/pdf` buffer + inserts `sales_report_export_logs`)
     - `GET /api/v1/admin/sales/export-history`
 
-- [ ] **Step 1: Write failing Dashboard, WIB Sales Reconciliation & PDF Export TDD tests**
+- [x] **Step 1: Write failing Dashboard, WIB Sales Reconciliation & PDF Export TDD tests**
 
 Create `backend/src/modules/sales/sales.test.ts`:
 1. **PRD FR-14 Reconciliation & WIB Midnight Boundary (Review Focus #1):** Inserts 1 `QR` invoice (`net: 30000`, `tax: 3300`, `rounding: 0`, `total: 33300`) and 1 `CASH` invoice (`net: 61742`, `tax: 6792`, `rounding: 466`, `total: 69000`) with `issued_at = '2026-12-06T17:30:00Z'` (`2026-12-07 00:30 WIB`). Queries `GET /api/v1/admin/sales?period=TODAY&reference_date=2026-12-07` and asserts:
    - `total_rounding_nominal_idr === 466`
    - `total_revenue_idr === 102300` (`net_product_sales_idr + total_tax_11_idr + total_rounding_nominal_idr`)
-   - `revenue_by_category` contains a dedicated `{ category: 'Rounding Nominal', amount_idr: 466 }` entry.
+   - `revenue_by_category` contains a dedicated `{ category_name: 'Rounding Nominal', amount_idr: 466 }` entry.
 2. `GET /api/v1/admin/dashboard?range=30d` returns standalone `total_rounding_nominal_idr`, `revenue_by_category` containing `Rounding Nominal`, `total_products`, `all_time_completed_orders`, `top_products`, and `recent_orders`.
 3. `POST /api/v1/admin/sales/export-pdf` returns `200`, `content-type: application/pdf`, binary starting with `%PDF-`, and `GET /api/v1/admin/sales/export-history` immediately contains the new export log with exact `total_revenue_idr` and `total_rounding_nominal_idr`.
 4. `GET /api/v1/admin/orders/:id/audit` returns chronological order timeline including Cashier diffs and `SYSTEM` auto-cancel events.
 5. `CASHIER` calling any `/api/v1/admin/sales*` or `/api/v1/admin/dashboard` endpoint receives `403 FORBIDDEN`.
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `npm --prefix backend test -- src/modules/sales/sales.test.ts`
 Expected: FAIL
 
-- [ ] **Step 3: Implement `sales.service.ts`, `salesPdf.ts`, `sales.routes.ts`, `adminOrders.routes.ts`, and wire worker in `server.ts`**
+- [x] **Step 3: Implement `sales.service.ts`, `salesPdf.ts`, `sales.routes.ts`, `adminOrders.routes.ts`, and wire worker in `server.ts`**
 
 - Compute WIB period bounds using SQL `AT TIME ZONE 'Asia/Jakarta'` (`date_trunc('day'|'week'|'month', ...)`).
-- Category aggregation extracts `items_snapshot_json` line net shares per `category_name_snapshot`, appends `Tax 11%` (or net + tax metadata per spec) and appends `{ category: 'Rounding Nominal', amount_idr: total_rounding_nominal_idr }` so Dashboard, Sales, and PDF reports reconcile 100% identically to `SUM(invoices.final_total_idr)`.
+- Category aggregation extracts `items_snapshot_json` line net shares per `category_name_snapshot`, appends `Tax 11%` (or net + tax metadata per spec) and appends `{ category_name: 'Rounding Nominal', amount_idr: total_rounding_nominal_idr }` so Dashboard, Sales, and PDF reports reconcile 100% identically to `SUM(invoices.final_total_idr)`.
 - `salesPdf.ts` renders clean monochrome/brand PDF via `pdfkit` (`STARSGLU CAFE SALES REPORT`, period & WIB timestamp, KPI summary, Revenue Category table incl. `Rounding Nominal`, Payment Split `QR` vs `Cash`, and invoice table).
 - `server.ts` starts `startUnpaidAutoCancelWorker` after `app.listen` and calls `worker.stop()` inside `shutdown()` before `app.close()`.
 
-- [ ] **Step 4: Run full backend test suite to verify pass**
+- [x] **Step 4: Run full backend test suite to verify pass**
 
 Run: `npm --prefix backend run typecheck && npm --prefix backend run lint && npm --prefix backend test`
-Expected: PASS (all backend unit + integration tests green)
+Expected: PASS (`35/35` backend integration tests across 7 files + `12/12` shared unit tests + `0` typecheck/lint/build errors across `shared/`, `backend/`, `frontend/`)
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add backend/src/modules/sales/ backend/src/modules/orders/adminOrders.routes.ts backend/src/app.ts backend/src/server.ts

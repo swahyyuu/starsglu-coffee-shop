@@ -1,0 +1,507 @@
+import crypto from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type {
+  DashboardResponse,
+  OrderAuditLogDto,
+  OrderDto,
+  SalesExportLogDto,
+  SalesSummaryResponse,
+} from '@starsglu/contracts';
+import { buildApp } from '../../app.js';
+import { createPgPool } from '../../infra/db.js';
+import { runMigrations } from '../../infra/migrate.js';
+import { createRedisClients } from '../../infra/redis.js';
+import { seedDatabase } from '../../infra/seed.js';
+
+function extractCookieValue(res: Response, name: string): string | null {
+  const setCookie = res.headers.get('set-cookie');
+  if (!setCookie) return null;
+  const match = setCookie.match(new RegExp(`${name}=([^;]+)`));
+  return match?.[1] ?? null;
+}
+
+describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)', () => {
+  const pool = createPgPool();
+  const redis = createRedisClients();
+  const app = buildApp({ logger: false, pool, redis: redis.client });
+
+  let baseUrl = '';
+  let adminCookie = '';
+  let cashierCookie = '';
+  let adminUserId = '';
+
+  const createdOrderIds: string[] = [];
+  const createdExportLogIds: string[] = [];
+
+  const PROD_CAPPUCCINO_ID = '22222222-2222-4222-8222-222222222201';
+  const PROD_SIGNATURE_ID = '22222222-2222-4222-8222-222222222202';
+  const COUPON_STARS20_ID = '33333333-3333-4333-8333-333333333301';
+
+  let qrOrderId = '';
+  let cashOrderId = '';
+  let prevDayOrderId = '';
+  let autoCancelledOrderId = '';
+
+  beforeAll(async () => {
+    await runMigrations(pool);
+    await seedDatabase(pool);
+
+    baseUrl = await app.listen({ port: 0, host: '127.0.0.1' });
+
+    const adminLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'StarsGluAdmin#2026' }),
+    });
+    expect(adminLoginRes.status).toBe(200);
+    adminCookie = `starsglu_staff_sid=${extractCookieValue(adminLoginRes, 'starsglu_staff_sid')}`;
+    const adminProfile = (await adminLoginRes.json()) as { id: string };
+    adminUserId = adminProfile.id;
+
+    const cashierLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'cashier', password: 'StarsGluCashier#2026' }),
+    });
+    expect(cashierLoginRes.status).toBe(200);
+    cashierCookie = `starsglu_staff_sid=${extractCookieValue(cashierLoginRes, 'starsglu_staff_sid')}`;
+
+    // Clean any leftover fixtures from interrupted runs on 2026-12-07 / 2026-12-06
+    const wibDec7IssuedAt = '2026-12-06T17:30:00Z'; // 2026-12-07 00:30:00 WIB
+    const wibDec6IssuedAt = '2026-12-06T16:59:59Z'; // 2026-12-06 23:59:59 WIB
+
+    const insertSettledFixture = async (opts: {
+      slipCode: string;
+      receiptCode: string;
+      invoiceNumber: string;
+      customerName: string;
+      tableCode: string;
+      paymentMethod: 'QR' | 'CASH';
+      subtotalIdr: number;
+      discountIdr: number;
+      netIdr: number;
+      taxIdr: number;
+      roundingIdr: number;
+      finalTotalIdr: number;
+      couponId?: string | null;
+      couponCode?: string | null;
+      productId: string;
+      productName: string;
+      categoryName: string;
+      issuedAt: string;
+    }): Promise<string> => {
+      const orderId = crypto.randomUUID();
+      const itemId = crypto.randomUUID();
+      createdOrderIds.push(orderId);
+
+      await pool.query(
+        `INSERT INTO orders (
+           id, slip_code, receipt_lookup_code, source, table_code, customer_name,
+           order_status, payment_status, payment_method, coupon_id, coupon_code_snapshot,
+           subtotal_idr, discount_idr, taxable_idr, tax_idr, pre_rounding_total_idr,
+           rounding_adjustment_idr, final_total_idr, expires_at, paid_at, created_at, updated_at
+         ) VALUES (
+           $1, $2, $3, 'CUSTOMER_QR', $4, $5,
+           'COMPLETED', 'PAID', $6, $7, $8,
+           $9, $10, $11, $12, $13,
+           $14, $15, $16, $16, $16, $16
+         )`,
+        [
+          orderId,
+          opts.slipCode,
+          opts.receiptCode,
+          opts.tableCode,
+          opts.customerName,
+          opts.paymentMethod,
+          opts.couponId ?? null,
+          opts.couponCode ?? null,
+          opts.subtotalIdr,
+          opts.discountIdr,
+          opts.netIdr,
+          opts.taxIdr,
+          opts.netIdr + opts.taxIdr,
+          opts.roundingIdr,
+          opts.finalTotalIdr,
+          opts.issuedAt,
+        ],
+      );
+
+      const snapshotItem = {
+        id: itemId,
+        order_id: orderId,
+        product_id: opts.productId,
+        category_name_snapshot: opts.categoryName,
+        product_name_snapshot: opts.productName,
+        unit_base_price_idr: opts.subtotalIdr,
+        options_snapshot_json: [],
+        unit_total_idr: opts.subtotalIdr,
+        quantity: 1,
+        line_subtotal_idr: opts.subtotalIdr,
+        optional_request: null,
+      };
+
+      await pool.query(
+        `INSERT INTO order_items (
+           id, order_id, product_id, category_name_snapshot, product_name_snapshot,
+           unit_base_price_idr, options_snapshot_json, unit_total_idr, quantity,
+           line_subtotal_idr, optional_request
+         ) VALUES ($1, $2, $3, $4, $5, $6, '[]'::jsonb, $6, 1, $6, NULL)`,
+        [
+          itemId,
+          orderId,
+          opts.productId,
+          opts.categoryName,
+          opts.productName,
+          opts.subtotalIdr,
+        ],
+      );
+
+      await pool.query(
+        `INSERT INTO invoices (
+           order_id, invoice_number, receipt_lookup_code, customer_name, table_code,
+           payment_method, subtotal_idr, discount_idr, net_product_sales_idr,
+           tax_11_idr, rounding_nominal_idr, final_total_idr, cash_received_idr,
+           cash_change_idr, payment_reference, cashier_user_id, items_snapshot_json, issued_at
+         ) VALUES (
+           $1, $2, $3, $4, $5,
+           $6, $7, $8, $9,
+           $10, $11, $12, $13,
+           $14, $15, $16, $17::jsonb, $18
+         )`,
+        [
+          orderId,
+          opts.invoiceNumber,
+          opts.receiptCode,
+          opts.customerName,
+          opts.tableCode,
+          opts.paymentMethod,
+          opts.subtotalIdr,
+          opts.discountIdr,
+          opts.netIdr,
+          opts.taxIdr,
+          opts.roundingIdr,
+          opts.finalTotalIdr,
+          opts.paymentMethod === 'CASH' ? 100_000 : null,
+          opts.paymentMethod === 'CASH' ? 100_000 - opts.finalTotalIdr : null,
+          opts.paymentMethod === 'QR' ? 'QRIS-WIB-01' : null,
+          adminUserId,
+          JSON.stringify([snapshotItem]),
+          opts.issuedAt,
+        ],
+      );
+
+      return orderId;
+    };
+
+    // 1) QR invoice at 2026-12-07 00:30 WIB: net 30.000, tax 3.300, rounding 0, total 33.300
+    qrOrderId = await insertSettledFixture({
+      slipCode: 'SLIP-W7QR',
+      receiptCode: 'SGC-W7QR2345',
+      invoiceNumber: 'INV-20261207-W7QR23',
+      customerName: 'WIB QR Guest',
+      tableCode: 'T01',
+      paymentMethod: 'QR',
+      subtotalIdr: 30_000,
+      discountIdr: 0,
+      netIdr: 30_000,
+      taxIdr: 3_300,
+      roundingIdr: 0,
+      finalTotalIdr: 33_300,
+      productId: PROD_SIGNATURE_ID,
+      productName: 'StarsGlu Signature Latte',
+      categoryName: 'Coffee',
+      issuedAt: wibDec7IssuedAt,
+    });
+
+    // 2) CASH invoice at 2026-12-07 00:30 WIB: net 61.742, tax 6.792, rounding 466, total 69.000
+    cashOrderId = await insertSettledFixture({
+      slipCode: 'SLIP-W7CS',
+      receiptCode: 'SGC-W7CS2345',
+      invoiceNumber: 'INV-20261207-W7CS23',
+      customerName: 'WIB Cash Guest',
+      tableCode: 'T02',
+      paymentMethod: 'CASH',
+      subtotalIdr: 61_742,
+      discountIdr: 0,
+      netIdr: 61_742,
+      taxIdr: 6_792,
+      roundingIdr: 466,
+      finalTotalIdr: 69_000,
+      productId: PROD_CAPPUCCINO_ID,
+      productName: 'Cappuccino Latte',
+      categoryName: 'Coffee',
+      issuedAt: wibDec7IssuedAt,
+    });
+
+    // 3) Previous WIB day invoice (2026-12-06 23:59:59 WIB = 2026-12-06T16:59:59Z) with STARS20
+    prevDayOrderId = await insertSettledFixture({
+      slipCode: 'SLIP-W6CS',
+      receiptCode: 'SGC-W6CS2345',
+      invoiceNumber: 'INV-20261206-W6CS23',
+      customerName: 'WIB Prev Day Guest',
+      tableCode: 'T03',
+      paymentMethod: 'CASH',
+      subtotalIdr: 50_000,
+      discountIdr: 10_000,
+      netIdr: 40_000,
+      taxIdr: 4_400,
+      roundingIdr: 100,
+      finalTotalIdr: 44_500,
+      couponId: COUPON_STARS20_ID,
+      couponCode: 'STARS20',
+      productId: PROD_CAPPUCCINO_ID,
+      productName: 'Cappuccino Latte',
+      categoryName: 'Coffee',
+      issuedAt: wibDec6IssuedAt,
+    });
+
+    // 4) Chronological audit fixture: Cashier edit + SYSTEM 30m auto-cancel
+    autoCancelledOrderId = crypto.randomUUID();
+    createdOrderIds.push(autoCancelledOrderId);
+    await pool.query(
+      `INSERT INTO orders (
+         id, slip_code, receipt_lookup_code, source, table_code, customer_name,
+         order_status, payment_status, payment_method,
+         subtotal_idr, discount_idr, taxable_idr, tax_idr, pre_rounding_total_idr,
+         rounding_adjustment_idr, final_total_idr, cancel_reason,
+         expires_at, created_at, updated_at
+       ) VALUES (
+         $1, 'SLIP-AU3M', NULL, 'CUSTOMER_QR', 'T09', 'Audit Timeline Guest',
+         'CANCELLED', 'UNPAID', 'CASH',
+         32000, 0, 32000, 3520, 35520,
+         0, 35520, 'AUTO_CANCELLED_UNPAID_30M',
+         '2026-12-07T02:00:00Z', '2026-12-07T01:30:00Z', '2026-12-07T02:01:00Z'
+       )`,
+      [autoCancelledOrderId],
+    );
+    await pool.query(
+      `INSERT INTO order_items (
+         order_id, product_id, category_name_snapshot, product_name_snapshot,
+         unit_base_price_idr, options_snapshot_json, unit_total_idr, quantity,
+         line_subtotal_idr, optional_request
+       ) VALUES ($1, $2, 'Coffee', 'Cappuccino Latte', 32000, '[]'::jsonb, 32000, 1, 32000, NULL)`,
+      [autoCancelledOrderId, PROD_CAPPUCCINO_ID],
+    );
+    await pool.query(
+      `INSERT INTO order_audit_logs (
+         order_id, actor_type, actor_user_id, actor_role, action,
+         before_snapshot_json, after_snapshot_json, metadata_json, created_at
+       ) VALUES
+       ($1, 'GUEST', NULL, 'GUEST', 'ORDER_CREATED', NULL, '{"subtotal_idr":64000}'::jsonb, NULL, '2026-12-07T01:30:00Z'),
+       ($1, 'STAFF', $2, 'ADMIN', 'ORDER_EDITED_BY_CASHIER', '{"subtotal_idr":64000}'::jsonb, '{"subtotal_idr":32000}'::jsonb, NULL, '2026-12-07T01:35:00Z'),
+       ($1, 'SYSTEM', NULL, 'SYSTEM', 'AUTO_CANCELLED_UNPAID_30M', '{"order_status":"WAITING_PAYMENT"}'::jsonb, '{"order_status":"CANCELLED"}'::jsonb, '{"worker":"unpaidAutoCancel"}'::jsonb, '2026-12-07T02:01:00Z')`,
+      [autoCancelledOrderId, adminUserId],
+    );
+  });
+
+  afterAll(async () => {
+    if (createdExportLogIds.length > 0) {
+      await pool.query(`DELETE FROM sales_report_export_logs WHERE id = ANY($1::uuid[])`, [
+        createdExportLogIds,
+      ]);
+    }
+    if (createdOrderIds.length > 0) {
+      await pool.query(`DELETE FROM invoices WHERE order_id = ANY($1::uuid[])`, [createdOrderIds]);
+      await pool.query(`DELETE FROM orders WHERE id = ANY($1::uuid[])`, [createdOrderIds]);
+    }
+    await app.close();
+    await redis.close();
+    await pool.end();
+  });
+
+  it('reconciles WIB midnight boundary sales and Rounding Nominal category (PRD FR-14, Review Focus #1)', async () => {
+    const res = await fetch(
+      `${baseUrl}/api/v1/admin/sales?period=TODAY&reference_date=2026-12-07`,
+      { headers: { cookie: adminCookie } },
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as SalesSummaryResponse;
+
+    expect(body.period).toBe('TODAY');
+    expect(body.date_from_wib).toBe('2026-12-07');
+    expect(body.date_to_wib).toBe('2026-12-07');
+    expect(body.invoice_count).toBe(2);
+    expect(body.gross_subtotal_idr).toBe(91_742);
+    expect(body.total_discount_idr).toBe(0);
+    expect(body.net_product_sales_idr).toBe(91_742);
+    expect(body.total_tax_11_idr).toBe(10_092);
+    expect(body.total_rounding_nominal_idr).toBe(466);
+    expect(body.total_revenue_idr).toBe(102_300);
+    expect(
+      body.net_product_sales_idr + body.total_tax_11_idr + body.total_rounding_nominal_idr,
+    ).toBe(body.total_revenue_idr);
+    expect(body.payment_split).toEqual({
+      qr_total_idr: 33_300,
+      cash_total_idr: 69_000,
+    });
+    expect(body.revenue_by_category).toContainEqual({
+      category_name: 'Rounding Nominal',
+      amount_idr: 466,
+    });
+    expect(body.revenue_by_category).toContainEqual({
+      category_name: 'Coffee',
+      amount_idr: 91_742,
+    });
+    expect(body.invoices.map((i) => i.order_id).sort()).toEqual([qrOrderId, cashOrderId].sort());
+
+    // Confirm 2026-12-06T16:59:59Z fell into 2026-12-06 WIB, not 2026-12-07
+    const prevRes = await fetch(
+      `${baseUrl}/api/v1/admin/sales?period=TODAY&reference_date=2026-12-06&coupon_code=STARS20`,
+      { headers: { cookie: adminCookie } },
+    );
+    expect(prevRes.status).toBe(200);
+    const prevBody = (await prevRes.json()) as SalesSummaryResponse;
+    expect(prevBody.invoice_count).toBe(1);
+    expect(prevBody.invoices[0]?.order_id).toBe(prevDayOrderId);
+    expect(prevBody.total_rounding_nominal_idr).toBe(100);
+    expect(prevBody.total_revenue_idr).toBe(44_500);
+
+    // Confirm WEEKLY (ISO week starting Monday 2026-12-07) and MONTHLY (Dec 2026)
+    const weeklyRes = await fetch(
+      `${baseUrl}/api/v1/admin/sales?period=WEEKLY&reference_date=2026-12-07&payment_method=CASH`,
+      { headers: { cookie: adminCookie } },
+    );
+    expect(weeklyRes.status).toBe(200);
+    const weeklyBody = (await weeklyRes.json()) as SalesSummaryResponse;
+    expect(weeklyBody.date_from_wib).toBe('2026-12-07');
+    expect(weeklyBody.date_to_wib).toBe('2026-12-13');
+    expect(weeklyBody.invoices.some((i) => i.order_id === cashOrderId)).toBe(true);
+    expect(weeklyBody.invoices.some((i) => i.order_id === qrOrderId)).toBe(false);
+
+    const monthlyRes = await fetch(
+      `${baseUrl}/api/v1/admin/sales?period=MONTHLY&reference_date=2026-12-07`,
+      { headers: { cookie: adminCookie } },
+    );
+    expect(monthlyRes.status).toBe(200);
+    const monthlyBody = (await monthlyRes.json()) as SalesSummaryResponse;
+    expect(monthlyBody.date_from_wib).toBe('2026-12-01');
+    expect(monthlyBody.date_to_wib).toBe('2026-12-31');
+    expect(monthlyBody.invoice_count).toBeGreaterThanOrEqual(3);
+  });
+
+  it('returns Admin dashboard KPIs, Rounding Nominal category, top products & recent orders', async () => {
+    const res = await fetch(`${baseUrl}/api/v1/admin/dashboard?range=30d`, {
+      headers: { cookie: adminCookie },
+    });
+    expect(res.status).toBe(200);
+    const dash = (await res.json()) as DashboardResponse;
+
+    expect(dash.range).toBe('30d');
+    expect(dash.total_revenue_idr).toBeGreaterThanOrEqual(146_800);
+    expect(dash.total_rounding_nominal_idr).toBeGreaterThanOrEqual(566);
+    expect(dash.total_products).toBeGreaterThanOrEqual(5);
+    expect(dash.all_time_completed_orders).toBeGreaterThanOrEqual(3);
+    expect(dash.revenue_by_category).toContainEqual({
+      category_name: 'Rounding Nominal',
+      amount_idr: dash.total_rounding_nominal_idr,
+    });
+    expect(dash.revenue_series.length).toBeGreaterThanOrEqual(1);
+    expect(dash.top_products.length).toBeGreaterThanOrEqual(1);
+    expect(dash.top_products.length).toBeLessThanOrEqual(5);
+    expect(dash.recent_orders.length).toBeGreaterThanOrEqual(1);
+    expect(dash.recent_orders.length).toBeLessThanOrEqual(10);
+
+    const sevenDayRes = await fetch(`${baseUrl}/api/v1/admin/dashboard?range=7d`, {
+      headers: { cookie: adminCookie },
+    });
+    expect(sevenDayRes.status).toBe(200);
+  });
+
+  it('exports application/pdf sales report and writes sales_report_export_logs audit entry', async () => {
+    const exportRes = await fetch(`${baseUrl}/api/v1/admin/sales/export-pdf`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({
+        period: 'TODAY',
+        reference_date: '2026-12-07',
+        payment_method: 'ALL',
+      }),
+    });
+    expect(exportRes.status).toBe(200);
+    expect(exportRes.headers.get('content-type')).toContain('application/pdf');
+
+    const pdfBytes = new Uint8Array(await exportRes.arrayBuffer());
+    const header = Buffer.from(pdfBytes.slice(0, 5)).toString('ascii');
+    expect(header).toBe('%PDF-');
+    expect(pdfBytes.byteLength).toBeGreaterThan(500);
+
+    const historyRes = await fetch(`${baseUrl}/api/v1/admin/sales/export-history`, {
+      headers: { cookie: adminCookie },
+    });
+    expect(historyRes.status).toBe(200);
+    const history = (await historyRes.json()) as SalesExportLogDto[];
+    expect(history.length).toBeGreaterThanOrEqual(1);
+
+    const latest = history[0]!;
+    createdExportLogIds.push(latest.id);
+    expect(latest.actor_username).toBe('admin');
+    expect(latest.period).toBe('TODAY');
+    expect(latest.invoice_count).toBe(2);
+    expect(latest.total_revenue_idr).toBe(102_300);
+    expect(latest.total_rounding_nominal_idr).toBe(466);
+  });
+
+  it('filters Admin orders and returns chronological order_audit_logs timeline', async () => {
+    const listRes = await fetch(
+      `${baseUrl}/api/v1/admin/orders?q=SGC-W7CS2345&order_status=COMPLETED&payment_method=CASH`,
+      { headers: { cookie: adminCookie } },
+    );
+    expect(listRes.status).toBe(200);
+    const orders = (await listRes.json()) as OrderDto[];
+    expect(orders.length).toBe(1);
+    expect(orders[0]?.id).toBe(cashOrderId);
+    expect(orders[0]?.invoice?.invoice_number).toBe('INV-20261207-W7CS23');
+
+    const auditRes = await fetch(`${baseUrl}/api/v1/admin/orders/${autoCancelledOrderId}/audit`, {
+      headers: { cookie: adminCookie },
+    });
+    expect(auditRes.status).toBe(200);
+    const logs = (await auditRes.json()) as OrderAuditLogDto[];
+    expect(logs.map((l) => l.action)).toEqual([
+      'ORDER_CREATED',
+      'ORDER_EDITED_BY_CASHIER',
+      'AUTO_CANCELLED_UNPAID_30M',
+    ]);
+    expect(logs[1]?.actor_username).toBe('admin');
+    expect(logs[2]?.actor_type).toBe('SYSTEM');
+
+    const missingRes = await fetch(
+      `${baseUrl}/api/v1/admin/orders/00000000-0000-4000-8000-000000000000/audit`,
+      { headers: { cookie: adminCookie } },
+    );
+    expect(missingRes.status).toBe(404);
+  });
+
+  it('strictly blocks CASHIER (403) and unauthenticated callers (401) on all Task 13 Admin routes', async () => {
+    const routes: Array<{ method: string; path: string }> = [
+      { method: 'GET', path: '/api/v1/admin/orders' },
+      { method: 'GET', path: `/api/v1/admin/orders/${cashOrderId}/audit` },
+      { method: 'GET', path: '/api/v1/admin/dashboard?range=30d' },
+      { method: 'GET', path: '/api/v1/admin/sales?period=TODAY' },
+      { method: 'POST', path: '/api/v1/admin/sales/export-pdf' },
+      { method: 'GET', path: '/api/v1/admin/sales/export-history' },
+    ];
+
+    for (const route of routes) {
+      const unauthRes = await fetch(`${baseUrl}${route.path}`, {
+        method: route.method,
+        ...(route.method === 'POST'
+          ? { headers: { 'content-type': 'application/json' }, body: '{}' }
+          : {}),
+      });
+      expect(unauthRes.status).toBe(401);
+
+      const cashierRes = await fetch(`${baseUrl}${route.path}`, {
+        method: route.method,
+        headers: {
+          cookie: cashierCookie,
+          ...(route.method === 'POST' ? { 'content-type': 'application/json' } : {}),
+        },
+        ...(route.method === 'POST' ? { body: '{}' } : {}),
+      });
+      expect(cashierRes.status).toBe(403);
+      const errBody = (await cashierRes.json()) as { error: { code: string } };
+      expect(errBody.error.code).toBe('FORBIDDEN');
+    }
+  });
+});

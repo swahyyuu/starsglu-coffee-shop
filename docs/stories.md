@@ -128,12 +128,13 @@
   3. [x] `POST /api/v1/cashier/orders/:orderId/verify-payment` uses `SELECT ... FOR UPDATE`, enforces `availability_confirmed: true`, applies `Dibuletin` round-UP (`Rp 500`) for Cash only, generates unique random `SGC-XXXXXXXX` & `INV-YYYYMMDD-XXXXXX`, and writes immutable `invoices` row.
 * **Verification:** `npm --prefix backend test` (`30/30` tests passing across 6 files including `src/modules/orders/cashierOrders.test.ts` `6/6` against live PostgreSQL 16 and Redis 7), `.\backend\node_modules\.bin\tsx.cmd --test tests/unit/idr.test.ts tests/unit/pricing.test.ts tests/unit/cartStore.test.ts` (`12/12` passing), and `typecheck`/`lint`/`build` (`0` errors) across `shared/`, `backend/`, and `frontend/`.
 
-### `US-13`: Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export + Export Audit API
+### [x] `US-13`: Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export + Export Audit API
 * **Stage:** 2 | **Priority:** P1 | **Links:** `PRD.md FR-11, FR-13, FR-14, FR-15`, `Architecture.md §3.3`
 * **User Story:** As an Admin, I want WIB-accurate Dashboard and Today/Weekly/Monthly Sales summaries (with standalone + categorized `Rounding Nominal`), filterable order audit timelines, and auditable PDF report exports.
 * **Acceptance Criteria:**
-  1. Dashboard and Sales endpoints compute `Total Revenue = Net Product Sales + Tax 11% + Rounding Nominal` with `Rounding Nominal` returned both standalone and as its own category entry.
-  2. `POST /api/v1/admin/sales/export-pdf` returns `application/pdf` matching on-screen IDR totals and atomically inserts `sales_report_export_logs`.
+  1. [x] Dashboard and Sales endpoints compute `Total Revenue = Net Product Sales + Tax 11% + Rounding Nominal` with `Rounding Nominal` returned both standalone and as its own category entry.
+  2. [x] `POST /api/v1/admin/sales/export-pdf` returns `application/pdf` matching on-screen IDR totals and atomically inserts `sales_report_export_logs`.
+* **Verification:** `npm --prefix backend test` (`35/35` tests passing across 7 files including `src/modules/sales/sales.test.ts` `5/5` against live PostgreSQL 16 and Redis 7), `.\backend\node_modules\.bin\tsx.cmd --test tests/unit/idr.test.ts tests/unit/pricing.test.ts tests/unit/cartStore.test.ts` (`12/12` passing), and `typecheck`/`lint`/`build` (`0` errors) across `shared/`, `backend/`, and `frontend/`.
 
 ### `US-14`: Stage 2 Local Live Integration (`@live` Playwright Suite + `/graphify` Architecture Check)
 * **Stage:** 2 | **Priority:** P0 | **Links:** `PRD.md §4`

@@ -67,7 +67,7 @@ interface OrderItemRow {
   optional_request: string | null;
 }
 
-interface InvoiceRow {
+export interface InvoiceRow {
   id: string;
   order_id: string;
   invoice_number: string;
@@ -131,7 +131,7 @@ function mapOrderItemRow(row: OrderItemRow): OrderItemDto {
   };
 }
 
-function mapInvoiceRow(row: InvoiceRow): InvoiceDto {
+export function mapInvoiceRow(row: InvoiceRow): InvoiceDto {
   return {
     id: row.id,
     order_id: row.order_id,
