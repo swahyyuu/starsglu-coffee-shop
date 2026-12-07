@@ -711,7 +711,7 @@ git commit -m "feat(catalog): add menu search/filter, MinIO image uploads, produ
   - `unpaidAutoCancel.ts`: `runUnpaidAutoCancelOnce(pool: Pool, redis: Redis, podId: string): Promise<number>`, `startUnpaidAutoCancelWorker(pool: Pool, redis: Redis, podId: string, intervalMs?: number): { stop(): void }`
   - Routes: `GET /api/v1/coupons/active`, `GET/POST/PUT/PATCH /api/v1/admin/coupons`, `POST /api/v1/cart/validate-stock`, `POST /api/v1/orders`, `GET /api/v1/orders/lookup/:receiptCode`
 
-- [ ] **Step 1: Write failing Customer Ordering, Coupon Concurrency, Rate Limit & Auto-Cancel TDD tests**
+- [x] **Step 1: Write failing Customer Ordering, Coupon Concurrency, Rate Limit & Auto-Cancel TDD tests**
 
 Create `backend/src/modules/orders/customerOrders.test.ts`:
 1. `POST /api/v1/cart/validate-stock` returns `200 { valid: true }` when available, and `409 ITEM_SOLD_OUT` listing `unavailable_items[]` when a product or option has `is_available = false`.
@@ -721,23 +721,23 @@ Create `backend/src/modules/orders/customerOrders.test.ts`:
 5. `/check-order`: `GET /api/v1/orders/lookup/:receiptCode` returns uniform `404 ORDER_NOT_FOUND` for unknown/unpaid/cancelled codes, and `429` on the 16th failed lookup within 10 minutes from the same IP.
 6. **30-Min Auto-Cancel Worker & Multi-Replica Lock (Review Focus #5):** Backdating an unpaid order's `expires_at` past `NOW()` and invoking `Promise.all([runUnpaidAutoCancelOnce(pool, redis, 'pod-a'), runUnpaidAutoCancelOnce(pool, redis, 'pod-b')])` cancels the order once (`CANCELLED`, `AUTO_CANCELLED_UNPAID_30M`), restores coupon `used_count` exactly once (never `< 0`), writes 1 `SYSTEM` row in `order_audit_logs`, and publishes `ORDER_AUTO_CANCELLED`.
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `npm --prefix backend test -- src/modules/orders/customerOrders.test.ts`
 Expected: FAIL
 
-- [ ] **Step 3: Implement Coupons, Customer Ordering, Identifiers, Event Publisher, and Auto-Cancel Worker**
+- [x] **Step 3: Implement Coupons, Customer Ordering, Identifiers, Event Publisher, and Auto-Cancel Worker**
 
 - `identifiers.ts`: Uses `crypto.randomBytes` with rejection sampling over alphabet `'23456789ABCDEFGHJKLMNPQRSTUVWXYZ'`.
 - `orders.service.ts`: Authoritatively fetches products & options from PostgreSQL, enforces `is_available`, enforces active `WAITING_PAYMENT` count `< 2` per IP/guest session, atomically runs `UPDATE coupons SET used_count = used_count + 1 WHERE id = $1 AND (max_uses IS NULL OR used_count < max_uses)`, inserts `orders` + `order_items` + `order_audit_logs` (`ORDER_CREATED`) in one transaction, then publishes `ORDER_CREATED` to Redis `orders:events`.
 - `unpaidAutoCancel.ts`: Acquires `SET lock:unpaid-auto-cancel <podId> NX EX 25`; if not acquired returns `0`; selects expired `WAITING_PAYMENT` rows `FOR UPDATE SKIP LOCKED`, updates status, restores coupon quotas, inserts `SYSTEM` audit logs, publishes `ORDER_AUTO_CANCELLED`.
 
-- [ ] **Step 4: Run Customer Ordering tests to verify pass**
+- [x] **Step 4: Run Customer Ordering tests to verify pass**
 
 Run: `npm --prefix backend test -- src/modules/orders/customerOrders.test.ts`
-Expected: PASS
+Expected: PASS (`7/7` in `customerOrders.test.ts`, `24/24` total across `backend/`)
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add backend/src/modules/coupons/ backend/src/modules/orders/ backend/src/workers/unpaidAutoCancel.ts backend/src/app.ts

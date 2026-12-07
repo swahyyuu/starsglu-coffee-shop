@@ -15,6 +15,8 @@ import { registerInfraDecorator } from './modules/auth/auth.guard.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { staffRoutes } from './modules/auth/staff.routes.js';
 import { catalogRoutes } from './modules/catalog/catalog.routes.js';
+import { couponsRoutes } from './modules/coupons/coupons.routes.js';
+import { customerOrdersRoutes } from './modules/orders/customerOrders.routes.js';
 import { tablesRoutes } from './modules/tables/tables.routes.js';
 
 export interface BuildAppOptions {
@@ -86,6 +88,8 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   app.register(authRoutes);
   app.register(staffRoutes);
   app.register(catalogRoutes);
+  app.register(couponsRoutes);
+  app.register(customerOrdersRoutes);
   app.register(tablesRoutes);
 
   return app;

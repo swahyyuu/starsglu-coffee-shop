@@ -109,14 +109,15 @@
   2. [x] Every create, update, soft-archive, and Cashier/Admin availability toggle writes `product_audit_logs` with before/after JSON snapshots.
 * **Verification:** `npm --prefix backend test` (`17/17` tests passing across `src/app.test.ts`, `src/infra/migrate.test.ts`, `src/modules/auth/auth.test.ts`, and `src/modules/catalog/catalog.test.ts` against live PostgreSQL 16, Redis 7, MinIO, and Mailpit), `.\backend\node_modules\.bin\tsx.cmd --test tests/unit/idr.test.ts tests/unit/pricing.test.ts tests/unit/cartStore.test.ts` (`12/12` passing), and `typecheck`/`lint`/`build` (`0` errors) across `shared/` and `backend/`.
 
-### `US-11`: Customer Ordering, Stock Check, Atomic Coupon Quotas, `/check-order` & 30-Min Auto-Cancel Worker
+### [x] `US-11`: Customer Ordering, Stock Check, Atomic Coupon Quotas, `/check-order` & 30-Min Auto-Cancel Worker
 * **Stage:** 2 | **Priority:** P0 | **Links:** `PRD.md FR-03–FR-06`, `Architecture.md §3.1, §4.2`
 * **User Story:** As a customer, I want authoritative checkout stock checks, atomic coupon quotas, UUID v4 order creation, rate-limited `/check-order` lookups, and automatic 30-minute unpaid cancellation.
 * **Acceptance Criteria:**
-  1. `POST /api/v1/cart/validate-stock` and `POST /api/v1/orders` reject sold-out items with `409 ITEM_SOLD_OUT`.
-  2. Concurrent coupon redemption uses row-locked atomic `used_count < max_uses`; excess returns `409 COUPON_QUOTA_EXHAUSTED`.
-  3. Per-IP/session cap enforces max 2 active `WAITING_PAYMENT` orders (`429`); `/check-order` returns `200` only for `PAID+` orders and rate-limits invalid lookups (`15 / 10m` → `429`).
-  4. Redis-locked background worker cancels expired `WAITING_PAYMENT` orders (`AUTO_CANCELLED_UNPAID_30M`), restores coupon quota, logs `SYSTEM` audit row, and broadcasts SSE event.
+  1. [x] `POST /api/v1/cart/validate-stock` and `POST /api/v1/orders` reject sold-out items with `409 ITEM_SOLD_OUT`.
+  2. [x] Concurrent coupon redemption uses row-locked atomic `used_count < max_uses`; excess returns `409 COUPON_QUOTA_EXHAUSTED`.
+  3. [x] Per-IP/session cap enforces max 2 active `WAITING_PAYMENT` orders (`429`); `/check-order` returns `200` only for `PAID+` orders and rate-limits invalid lookups (`15 / 10m` → `429`).
+  4. [x] Redis-locked background worker cancels expired `WAITING_PAYMENT` orders (`AUTO_CANCELLED_UNPAID_30M`), restores coupon quota, logs `SYSTEM` audit row, and broadcasts SSE event.
+* **Verification:** `npm --prefix backend test` (`24/24` tests passing across 5 files including `src/modules/orders/customerOrders.test.ts` `7/7` against live PostgreSQL 16 and Redis 7), `.\backend\node_modules\.bin\tsx.cmd --test tests/unit/idr.test.ts tests/unit/pricing.test.ts tests/unit/cartStore.test.ts` (`12/12` passing), and `typecheck`/`lint`/`build` (`0` errors) across `shared/`, `backend/`, and `frontend/`.
 
 ### `US-12`: Cashier SSE Stream, Live Unpaid Edit, Availability Guard, `Dibuletin` Rounding & Immutable Invoicing API
 * **Stage:** 2 | **Priority:** P0 | **Links:** `PRD.md FR-08, FR-09, FR-10`, `Architecture.md §3.2, §4.1`
