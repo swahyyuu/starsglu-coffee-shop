@@ -30,7 +30,7 @@ services:
       retries: 10
 
   minio:
-    image: minio/minio:latest
+    image: docker.io/pgsty/silo:latest
     command: ["server", "/data", "--console-address", ":9001"]
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-starsglu_minio}
@@ -47,7 +47,7 @@ services:
       retries: 10
 
   minio-init:
-    image: minio/mc:latest
+    image: docker.io/pgsty/mc:latest
     depends_on:
       minio:
         condition: service_healthy
