@@ -84,12 +84,13 @@
 
 ## Epic 3 — Stage 2: Backend Core, PostgreSQL Migrations, MinIO, Mailpit & Live Integration
 
-### `US-08`: PostgreSQL Schema Migrations & Seed Script
+### [x] `US-08`: PostgreSQL Schema Migrations & Seed Script
 * **Stage:** 2 | **Priority:** P0 | **Links:** `Architecture.md §2`
 * **User Story:** As a backend engineer, I want versioned SQL migrations creating all core and immutable audit tables with UUID v4 PKs, integer IDR checks, and indexes, plus a deterministic seed script.
 * **Acceptance Criteria:**
-  1. Migrations create all 13 tables (`staff_users`, `cafe_tables`, `categories`, `products`, `product_option_groups`, `product_options`, `coupons`, `orders`, `order_items`, `invoices`, `order_audit_logs`, `product_audit_logs`, `sales_report_export_logs`).
-  2. Seed script populates `T01`–`T20` + `COUNTER`, default `ADMIN` & `CASHIER` accounts (Argon2id hashed), sample categories/products/options, and sample coupon.
+  1. [x] Migrations create all 13 tables (`staff_users`, `cafe_tables`, `categories`, `products`, `product_option_groups`, `product_options`, `coupons`, `orders`, `order_items`, `invoices`, `order_audit_logs`, `product_audit_logs`, `sales_report_export_logs`).
+  2. [x] Seed script populates `T01`–`T20` + `COUNTER`, default `ADMIN` & `CASHIER` accounts (Argon2id hashed), sample categories/products/options, and sample coupon.
+* **Verification:** `npm --prefix backend test` (`6/6` tests passing across `src/app.test.ts` and `src/infra/migrate.test.ts` against live PostgreSQL 16), `npm --prefix backend run migrate` & `npm --prefix backend run seed` idempotent, `.\backend\node_modules\.bin\tsx.cmd --test tests/unit/*.test.ts` (`12/12` passing), and `typecheck`/`lint`/`build` (`0` errors) across `shared/`, `backend/`, and `frontend/`.
 
 ### `US-09`: Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding API
 * **Stage:** 2 | **Priority:** P0 | **Links:** `PRD.md FR-07`, `Architecture.md §3.2, §3.3, §5.1`

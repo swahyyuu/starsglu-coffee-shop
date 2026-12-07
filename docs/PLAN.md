@@ -553,7 +553,7 @@ git commit -m "test(stage1): add WCAG 2.1 AA axe-core and LCP/CLS vitals gate ac
   - `backend/src/infra/migrate.ts`: `runMigrations(pool: Pool, migrationsDir?: string): Promise<string[]>` (tracks applied filenames in `schema_migrations`)
   - `backend/src/infra/seed.ts`: `seedDatabase(pool: Pool): Promise<void>` (idempotent `ON CONFLICT DO NOTHING` seeding `T01`–`T20` + `COUNTER`, active `ADMIN` `admin` / `StarsGluAdmin#2026`, active `CASHIER` `cashier` / `StarsGluCashier#2026`, categories `Coffee`/`Non-Coffee`/`Pastries`, sample products + option groups/options, sample coupons `STARS20` & `FLASH10`)
 
-- [ ] **Step 1: Install `argon2` and write failing migration & constraint test**
+- [x] **Step 1: Install `argon2` and write failing migration & constraint test**
 
 Run: `npm --prefix backend install argon2`
 Create `backend/src/infra/migrate.test.ts` (runs against `DATABASE_URL` from `compose.local.yaml`):
@@ -561,12 +561,12 @@ Create `backend/src/infra/migrate.test.ts` (runs against `DATABASE_URL` from `co
 2. Asserts `products.price_idr < 1000`, `coupons.used_count < 0`, and `order_items.quantity = 21` are rejected by PostgreSQL `CHECK` constraints.
 3. Runs `seedDatabase(pool)` twice and asserts `cafe_tables` has `21` rows (`T01`–`T20` + `COUNTER`) and both `admin` and `cashier` exist with `status = 'ACTIVE'` and Argon2id hashes (`$argon2id$`).
 
-- [ ] **Step 2: Boot local compose stack and run test to verify it fails**
+- [x] **Step 2: Boot local compose stack and run test to verify it fails**
 
 Run: `docker compose -f devops/compose.local.yaml up -d && npm --prefix backend test -- src/infra/migrate.test.ts`
 Expected: FAIL (`Cannot find module './migrate.js'`)
 
-- [ ] **Step 3: Implement `001_init.sql`, `db.ts`, `migrate.ts`, and `seed.ts`**
+- [x] **Step 3: Implement `001_init.sql`, `db.ts`, `migrate.ts`, and `seed.ts`**
 
 - `backend/migrations/001_init.sql`:
   - `CREATE EXTENSION IF NOT EXISTS pgcrypto;`
@@ -575,12 +575,12 @@ Expected: FAIL (`Cannot find module './migrate.js'`)
   - Indexes from `docs/Architecture.md §2.3`: `idx_orders_status_expires`, `idx_invoices_issued_at`, `idx_orders_receipt_lookup`, plus FK indexes on `order_audit_logs(order_id, created_at)`, `product_audit_logs(product_id, created_at)`, `orders(created_at DESC)`.
 - `db.ts`, `migrate.ts`, `seed.ts`: Clean ESM TypeScript modules with CLI entry guards so `npm --prefix backend run migrate` and `npm --prefix backend run seed` run standalone.
 
-- [ ] **Step 4: Run migration test to verify pass**
+- [x] **Step 4: Run migration test to verify pass**
 
 Run: `npm --prefix backend test -- src/infra/migrate.test.ts`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add backend/migrations/001_init.sql backend/src/infra/ backend/package.json backend/package-lock.json
