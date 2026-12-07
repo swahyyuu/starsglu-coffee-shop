@@ -14,10 +14,15 @@ type TempTag = 'Hot' | 'Iced';
 
 export function MenuPage() {
   const [searchParams] = useSearchParams();
-  const initialQuery = (searchParams.get('q') ?? '').slice(0, 64);
+  const urlQuery = (searchParams.get('q') ?? '').slice(0, 64);
 
-  const [searchInput, setSearchInput] = useState(initialQuery);
-  const [debouncedQuery, setDebouncedQuery] = useState(initialQuery);
+  const [searchInput, setSearchInput] = useState(urlQuery);
+  const [debouncedQuery, setDebouncedQuery] = useState(urlQuery);
+
+  useEffect(() => {
+    setSearchInput(urlQuery);
+    setDebouncedQuery(urlQuery);
+  }, [urlQuery]);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [inStockOnly, setInStockOnly] = useState(false);
   const [selectedTag, setSelectedTag] = useState<TempTag | null>(null);

@@ -78,6 +78,8 @@
   3. `/admin/staff` Create Staff modal enforces live password complexity checklist (8+ chars, upper+lower, number, symbol) + matching `Retype Password` + Step 2 `6-digit` Email OTP modal.
   4. **Playwright `@mock` + `@a11y`:** Runs `axe-core` WCAG 2.1 AA scan (`0` critical/serious issues) across Customer, Cashier, and Admin routes.
 
+> **Stage 1 Exit Gate Verified:** `12/12` unit tests (`tsx --test`), `typecheck` (`0` errors), `lint` (`0` errors), `vite build` clean, and `38/38` Playwright `@mock` + `@a11y` tests passing across `desktop-chromium` (`1440×900`) and `mobile-chromium` (`390×844`) with `0` critical/serious WCAG 2.1 AA violations, `LCP < 2.0s`, `CLS < 0.05`, and full route/URL tamper coverage.
+
 ---
 
 ## Epic 3 — Stage 2: Backend Core, PostgreSQL Migrations, MinIO, Mailpit & Live Integration

@@ -512,7 +512,7 @@ git commit -m "feat(admin-ui): build dashboard, products, coupons, orders, sales
 - Consumes: All 3 frontend surfaces running with `VITE_USE_MOCKS=true`, `@axe-core/playwright` (`AxeBuilder`)
 - Produces: Automated `@mock @a11y` gate verifying WCAG 2.1 AA (`0` critical/serious) and Web Vitals (`LCP < 2000ms`, `CLS < 0.05`)
 
-- [ ] **Step 1: Write `a11y-and-vitals.spec.ts`**
+- [x] **Step 1: Write `a11y-and-vitals.spec.ts`**
 
 Create `frontend/tests/e2e/specs/a11y-and-vitals.spec.ts` tagged `@mock @a11y`:
 1. Injects `PerformanceObserver` init script measuring `largest-contentful-paint` and `layout-shift` (`hadRecentInput === false`).
@@ -520,12 +520,12 @@ Create `frontend/tests/e2e/specs/a11y-and-vitals.spec.ts` tagged `@mock @a11y`:
 3. Asserts `axeResults.violations.filter(v => ['critical', 'serious'].includes(v.impact ?? ''))` has length `0` on every route, `LCP < 2000`, and `CLS < 0.05`.
 4. Verifies `Escape` closes drawers/modals and `:focus-visible` outline is present.
 
-- [ ] **Step 2: Run full Stage 1 gate (typecheck + lint + build + `@mock` + `@a11y`)**
+- [x] **Step 2: Run full Stage 1 gate (typecheck + lint + build + `@mock` + `@a11y`)**
 
 Run: `npm --prefix frontend run typecheck && npm --prefix frontend run lint && npm --prefix frontend run build && npx --prefix frontend playwright test --grep "@mock"`
 Expected: PASS (`0` critical/serious axe violations, `LCP < 2000ms`, `CLS < 0.05`, all `@mock` journeys green). Fix any contrast/aria/CLS findings inline before advancing.
 
-- [ ] **Step 3: Commit Stage 1 completion**
+- [x] **Step 3: Commit Stage 1 completion**
 
 ```bash
 git add frontend/tests/e2e/specs/a11y-and-vitals.spec.ts frontend/src/

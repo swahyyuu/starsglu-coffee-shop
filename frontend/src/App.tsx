@@ -25,6 +25,7 @@ export function App() {
           <Route path="/checkout" element={<CheckoutPage />} />
           <Route path="/check-order" element={<CheckOrderPage />} />
           <Route path="/login" element={<StaffLoginPage />} />
+          <Route path="/cashier" element={<Navigate to="/cashier/orders" replace />} />
           <Route
             path="/cashier/orders"
             element={

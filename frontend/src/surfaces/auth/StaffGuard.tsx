@@ -11,7 +11,7 @@ export interface StaffGuardProps {
 }
 
 export function StaffGuard({ allowedRoles, children }: StaffGuardProps) {
-  const { user, loading } = useAuth();
+  const { user, loading, loggedOutExplicitly } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -31,7 +31,13 @@ export function StaffGuard({ allowedRoles, children }: StaffGuardProps) {
   }
 
   if (!user) {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+    return (
+      <Navigate
+        to="/login"
+        replace
+        state={loggedOutExplicitly ? undefined : { from: location.pathname }}
+      />
+    );
   }
 
   if (!allowedRoles.includes(user.role)) {
