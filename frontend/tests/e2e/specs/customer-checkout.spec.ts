@@ -1,0 +1,160 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import { CheckOrderPagePom } from '../poms/CheckOrderPage.pom';
+import { CheckoutPagePom } from '../poms/CheckoutPage.pom';
+import { MenuPagePom } from '../poms/MenuPage.pom';
+
+const UUID_V4_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+async function resetMockState(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    window.localStorage.clear();
+    await fetch('/api/v1/__mock/reset', { method: 'POST' });
+  });
+}
+
+test.describe('Customer Checkout, Coupon Picker, Slip Modal & /check-order (@mock)', () => {
+  test('@mock Empty cart on /checkout shows clean empty state with Back to Menu CTA', async ({
+    page,
+  }) => {
+    const checkout = new CheckoutPagePom(page);
+
+    await checkout.goto();
+    await resetMockState(page);
+    await checkout.goto();
+
+    await expect(page.getByRole('heading', { name: 'Your cart is empty' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Back to Menu' })).toHaveAttribute('href', '/menu');
+  });
+
+  test('@mock Journey 2: checkout validation, STARS20 coupon math, Idempotency-Key, and CheckoutSlipModal', async ({
+    page,
+  }) => {
+    const menu = new MenuPagePom(page);
+    const checkout = new CheckoutPagePom(page);
+
+    await menu.goto();
+    await resetMockState(page);
+    await menu.goto();
+
+    // Build a cart totaling Rp 100.000 (4 x Americano @ Rp 25.000)
+    await menu.openProduct('Americano');
+    await menu.configureAndAdd({
+      options: ['Hot', 'Regular'],
+      qty: 4,
+    });
+
+    await menu.proceedToPayment();
+    await expect(page).toHaveURL(/\/checkout/);
+
+    // Verify inline validation when Table & Customer Name are omitted
+    await checkout.submitOrder();
+    await expect(page.getByText('Please select your table (T01–T20).')).toBeVisible();
+    await expect(page.getByText('Please enter your name (1–60 characters).')).toBeVisible();
+
+    // Fill Table T04 & Customer Name "Budi"
+    await checkout.selectTable('T04');
+    await checkout.fillCustomerName('Budi');
+
+    // Open Browse Coupons & apply STARS20 (20% off)
+    await checkout.applyCoupon('STARS20');
+    await expect(page.getByTestId('active-coupon-pill')).toContainText('STARS20');
+
+    // Verify live post-discount 11% tax breakdown
+    await expect(page.getByTestId('checkout-subtotal')).toHaveText('Rp 100.000');
+    await expect(page.getByTestId('checkout-discount')).toHaveText('-Rp 20.000');
+    await expect(page.getByTestId('checkout-tax')).toHaveText('Rp 8.800');
+    await expect(page.getByTestId('checkout-total')).toHaveText('Rp 88.800');
+
+    // Select CASH payment intent
+    await checkout.selectPaymentMethod('CASH');
+
+    // Intercept POST /api/v1/orders to verify UUID v4 Idempotency-Key header
+    const [orderRequest] = await Promise.all([
+      page.waitForRequest(
+        (req) => req.url().includes('/api/v1/orders') && req.method() === 'POST',
+      ),
+      checkout.submitOrder(),
+    ]);
+
+    const idempotencyKey = orderRequest.headers()['idempotency-key'];
+    expect(idempotencyKey).toMatch(UUID_V4_REGEX);
+
+    // Assert CheckoutSlipModal displays WAITING_PAYMENT, Budi, T04, SLIP-XXXX, and 30-min countdown
+    await checkout.expectSlipVisible({
+      customerName: 'Budi',
+      tableCode: 'T04',
+    });
+
+    // Verify cart cleared in localStorage upon 201
+    const storedAfterSubmit = await page.evaluate(() =>
+      window.localStorage.getItem('starsglu_guest_cart_v1'),
+    );
+    const parsed = JSON.parse(storedAfterSubmit ?? '{}') as { items?: unknown[] };
+    expect(parsed.items).toEqual([]);
+  });
+
+  test('@mock Journey 4: /check-order validates SGC- format, 404 unknown ID, and renders live stepper + bill', async ({
+    page,
+  }) => {
+    const checkOrder = new CheckOrderPagePom(page);
+
+    await checkOrder.goto();
+    await resetMockState(page);
+    await checkOrder.goto();
+
+    // 1) Invalid format "123" -> inline SGC- format hint
+    await checkOrder.lookupCode('123');
+    await expect(page.locator('#receipt-format-error')).toContainText('SGC-');
+
+    // 2) Valid unknown code SGC-ZZZZZZZZ -> "Order ID not found"
+    await checkOrder.lookupCode('SGC-ZZZZZZZZ');
+    await checkOrder.expectNotFound();
+
+    // 3) Paid mock code SGC-8K4M9P2X -> 4-step status stepper + itemized IDR bill
+    await checkOrder.lookupCode('sgc-8k4m9p2x');
+    await expect(page.getByLabel('Receipt ID', { exact: true })).toHaveValue('SGC-8K4M9P2X');
+    await checkOrder.expectStatus('In Progress');
+
+    await expect(page.getByText('Cappuccino Latte × 1')).toBeVisible();
+    await expect(page.getByText('Butter Croissant × 1')).toBeVisible();
+    await expect(page.getByTestId('lookup-final-total')).toHaveText('Rp 69.000');
+  });
+
+  test('@mock WCAG 2.1 AA axe-core check on /checkout and /check-order has 0 critical/serious violations', async ({
+    page,
+  }) => {
+    const menu = new MenuPagePom(page);
+    const checkOrder = new CheckOrderPagePom(page);
+
+    await menu.goto();
+    await resetMockState(page);
+    await menu.goto();
+
+    // Populate cart and inspect /checkout
+    await menu.quickAdd('Butter Croissant');
+    await menu.proceedToPayment();
+    await expect(page).toHaveURL(/\/checkout/);
+
+    const checkoutAxe = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    const checkoutSevere = checkoutAxe.violations.filter((v) =>
+      ['critical', 'serious'].includes(v.impact ?? ''),
+    );
+    expect(checkoutSevere).toEqual([]);
+
+    // Inspect /check-order with live order rendered
+    await checkOrder.goto();
+    await checkOrder.lookupCode('SGC-8K4M9P2X');
+    await checkOrder.expectStatus('In Progress');
+
+    const checkOrderAxe = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    const checkOrderSevere = checkOrderAxe.violations.filter((v) =>
+      ['critical', 'serious'].includes(v.impact ?? ''),
+    );
+    expect(checkOrderSevere).toEqual([]);
+  });
+});

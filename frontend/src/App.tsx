@@ -5,96 +5,14 @@ import { formatIdr, formatWibDateTime } from '@starsglu/contracts';
 import {
   AdminShell,
   CashierShell,
-  CustomerShell,
   type CashierActivePane,
 } from './shared/shells';
 import { AuthProvider, useAuth } from './surfaces/auth/authContext';
 import { StaffGuard } from './surfaces/auth/StaffGuard';
+import { CheckOrderPage } from './surfaces/customer/CheckOrderPage';
+import { CheckoutPage } from './surfaces/customer/CheckoutPage';
 import { LandingPage } from './surfaces/customer/LandingPage';
 import { MenuPage } from './surfaces/customer/MenuPage';
-import { useGuestCart } from './surfaces/customer/cartStore';
-
-function CheckoutPlaceholderView() {
-  const { items, subtotalIdr } = useGuestCart();
-
-  return (
-    <CustomerShell variant="narrow">
-      <section className="rounded-md bg-surface border border-border-subtle p-6 space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <h1 className="font-display text-xl sm:text-2xl font-bold text-text-primary">Checkout</h1>
-          <Link to="/menu" className="text-sm font-semibold text-accent-text hover:underline">
-            Back to Menu
-          </Link>
-        </div>
-        {items.length === 0 ? (
-          <p className="text-sm text-text-secondary">Your cart is empty.</p>
-        ) : (
-          <ul className="divide-y divide-border-subtle">
-            {items.map((item) => (
-              <li key={item.cartItemId} className="py-2.5 flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-sm font-semibold text-text-primary">
-                    {item.productName} × {item.quantity}
-                  </p>
-                  {item.selectedOptions.length > 0 ? (
-                    <p className="text-xs text-text-secondary">
-                      {item.selectedOptions.map((o) => o.optionName).join(', ')}
-                    </p>
-                  ) : null}
-                  {item.optionalRequest ? (
-                    <p className="text-xs text-text-muted">Note: {item.optionalRequest}</p>
-                  ) : null}
-                </div>
-                <span className="font-sans text-sm font-bold text-text-primary tabular-nums">
-                  {formatIdr(item.unitTotalIdr * item.quantity)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="pt-2 border-t border-border-subtle flex items-center justify-between">
-          <span className="text-sm font-semibold text-text-secondary">Subtotal</span>
-          <span className="font-sans text-base font-bold text-text-primary tabular-nums">
-            {formatIdr(subtotalIdr)}
-          </span>
-        </div>
-      </section>
-    </CustomerShell>
-  );
-}
-
-function CustomerSurfaceShellView({
-  title,
-  variant = 'menu',
-  sampleCode,
-  sampleAmountIdr,
-}: {
-  title: string;
-  variant?: 'menu' | 'narrow';
-  sampleCode?: string;
-  sampleAmountIdr?: number;
-}) {
-  return (
-    <CustomerShell variant={variant}>
-      <section className="rounded-md bg-surface border border-border-subtle p-6">
-        <h1 className="font-display text-xl sm:text-2xl font-bold text-text-primary">{title}</h1>
-        <p className="mt-2 text-sm text-text-secondary">
-          Customer ordering shell initialized with design tokens and self-hosted typography.
-        </p>
-        {sampleCode ? (
-          <p className="mt-3 font-mono text-sm font-semibold text-accent-text tabular-nums">
-            {sampleCode}
-          </p>
-        ) : null}
-        {sampleAmountIdr !== undefined ? (
-          <p className="mt-1 font-mono text-base font-bold text-text-primary tabular-nums">
-            {formatIdr(sampleAmountIdr)}
-          </p>
-        ) : null}
-      </section>
-    </CustomerShell>
-  );
-}
 
 function CashierWorkspaceShellView() {
   const { user, logout } = useAuth();
@@ -195,17 +113,8 @@ export function App() {
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/menu" element={<MenuPage />} />
-          <Route path="/checkout" element={<CheckoutPlaceholderView />} />
-          <Route
-            path="/check-order"
-            element={
-              <CustomerSurfaceShellView
-                title="Check Order Status"
-                variant="narrow"
-                sampleCode="SGC-8K4M9P2X"
-              />
-            }
-          />
+          <Route path="/checkout" element={<CheckoutPage />} />
+          <Route path="/check-order" element={<CheckOrderPage />} />
           <Route path="/login" element={<StaffLoginShellView />} />
           <Route
             path="/cashier/orders"

@@ -48,7 +48,7 @@
   3. Clicking `Proceed to Payment` calls `POST /api/v1/cart/validate-stock`; on `409 ITEM_SOLD_OUT`, `OutOfStockPromptModal` names the sold-out item(s) and offers `Remove Sold-Out Item(s) & Continue` without wiping valid items.
   4. **Playwright `@mock`:** Verifies reload persistence and out-of-stock prompt recovery.
 
-### `US-05`: Checkout (`/checkout`), Manual Coupon Picker, 11% Tax & `/check-order` Tracker
+### [x] `US-05`: Checkout (`/checkout`), Manual Coupon Picker, 11% Tax & `/check-order` Tracker
 * **Stage:** 1 | **Priority:** P0 | **Links:** `PRD.md FR-04, FR-05, FR-06`, `DESIGN.md §2.1, §4.3`
 * **User Story:** As a customer, I want to select my table (`T01`–`T20`), enter my name, browse/apply a discount coupon, see post-discount `11%` tax, submit a `WAITING_PAYMENT` slip, and later check my paid order status via `/check-order`.
 * **Acceptance Criteria:**
