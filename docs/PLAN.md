@@ -764,7 +764,7 @@ git commit -m "feat(orders): add coupons, stock check, customer ordering, /check
     - `POST /api/v1/cashier/orders/:orderId/verify-payment`
     - `PATCH /api/v1/cashier/orders/:orderId/status`
 
-- [ ] **Step 1: Write failing Cashier POS & Concurrency TDD tests**
+- [x] **Step 1: Write failing Cashier POS & Concurrency TDD tests**
 
 Create `backend/src/modules/orders/cashierOrders.test.ts`:
 1. **Unpaid Edit & Coupon Detachment (Review Focus #3):** `PUT /items` with `[]` returns `400 EMPTY_ORDER_ITEMS`. Editing an unpaid order with `STARS20` (min `50.000`) down to `Rp 32.000` detaches `STARS20`, restores `coupons.used_count - 1`, recalculates `11%` tax (`3520`), returns `coupon_detached_reason`, and writes `ORDER_EDITED_BY_CASHIER` with exact `before_snapshot_json` & `after_snapshot_json`. Calling `PUT /items` on a `PAID` order returns `409 ORDER_IMMUTABLE`.
@@ -778,23 +778,23 @@ Create `backend/src/modules/orders/cashierOrders.test.ts`:
 4. **Concurrency:** Two simultaneous `POST /verify-payment` on the same order yield exactly one `200` and one `409 ALREADY_PAID`.
 5. **Fulfillment & SSE:** `PAID → IN_PROGRESS → READY → COMPLETED` succeeds and emits SSE events on `/api/v1/cashier/orders/stream`.
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `npm --prefix backend test -- src/modules/orders/cashierOrders.test.ts`
 Expected: FAIL
 
-- [ ] **Step 3: Implement `cashierOrders.service.ts` and `cashierOrders.routes.ts`**
+- [x] **Step 3: Implement `cashierOrders.service.ts` and `cashierOrders.routes.ts`**
 
 - Every mutation acquires `SELECT ... FROM orders WHERE id = $1 FOR UPDATE`.
 - `verifyPayment` checks `order_status === 'WAITING_PAYMENT'` (else `409 ALREADY_PAID` / `409 ORDER_NOT_PAYABLE`), computes `calculateOrderTotals`, generates unique `SGC-XXXXXXXX` and `INV-YYYYMMDD-XXXXXX` (retry on rare unique constraint collision), updates `orders`, inserts `invoices` with frozen `items_snapshot_json`, inserts `order_audit_logs` (`PAYMENT_VERIFIED`), and publishes `ORDER_PAID` over Redis Pub/Sub.
 - `GET /api/v1/cashier/orders/stream` subscribes to `orders:events` via shared Redis subscriber event emitter, tracks active count for Prometheus, sends `: heartbeat\n\n` every `20s`, and cleans up listeners on `request.raw.on('close')`.
 
-- [ ] **Step 4: Run Cashier POS tests to verify pass**
+- [x] **Step 4: Run Cashier POS tests to verify pass**
 
 Run: `npm --prefix backend test -- src/modules/orders/cashierOrders.test.ts`
-Expected: PASS
+Expected: PASS (`6/6` in `cashierOrders.test.ts`, `30/30` total across `backend/`)
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add backend/src/modules/orders/cashierOrders.service.ts backend/src/modules/orders/cashierOrders.routes.ts backend/src/modules/orders/cashierOrders.test.ts backend/src/app.ts

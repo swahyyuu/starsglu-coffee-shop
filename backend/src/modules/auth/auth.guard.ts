@@ -12,6 +12,7 @@ export const STAFF_SESSION_TTL_SECONDS = 43_200; // 12 hours sliding TTL
 export interface StarsGluInfra {
   pool: Pool;
   redis: Redis;
+  redisSubscriber: Redis;
   mailer: Mailer;
   storage: ObjectStorage;
 }

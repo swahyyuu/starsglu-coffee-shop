@@ -352,9 +352,17 @@ export const verifyPaymentRequestSchema = z
   });
 export type VerifyPaymentRequest = z.infer<typeof verifyPaymentRequestSchema>;
 
+export const denominationCountSchema = z.object({
+  denomination: z.number().int().positive(),
+  count: z.number().int().positive(),
+});
+export type VerifyPaymentDenomination = z.infer<typeof denominationCountSchema>;
+
 export const verifyPaymentResponseSchema = z.object({
   order: orderDtoSchema,
   invoice: invoiceDtoSchema,
+  denominations: z.array(denominationCountSchema).optional(),
+  unbreakable_remainder_idr: nonNegativeIntIdrSchema.optional(),
 });
 export type VerifyPaymentResponse = z.infer<typeof verifyPaymentResponseSchema>;
 

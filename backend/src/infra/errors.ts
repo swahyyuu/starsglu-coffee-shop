@@ -43,15 +43,19 @@ export function registerErrorHandler(app: FastifyInstance): void {
         .send(formatErrorPayload(err.code, err.message, err.details));
     }
 
-    if (err instanceof ZodError) {
-      const firstIssue = err.issues[0];
+    if (
+      err instanceof ZodError ||
+      (err instanceof Error && err.name === 'ZodError' && Array.isArray((err as ZodError).issues))
+    ) {
+      const zodErr = err as ZodError;
+      const firstIssue = zodErr.issues[0];
       return reply
         .code(400)
         .send(
           formatErrorPayload(
             'VALIDATION_ERROR',
             firstIssue?.message ?? 'Invalid request payload.',
-            { issues: err.issues },
+            { issues: zodErr.issues },
           ),
         );
     }

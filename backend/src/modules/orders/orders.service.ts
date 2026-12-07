@@ -22,7 +22,7 @@ import { lockAndConsumeCoupon } from '../coupons/coupons.service.js';
 import { generateSlipCode } from './identifiers.js';
 import { publishOrderEvent } from './orderEvents.js';
 
-const UNPAID_ORDER_EXPIRY_MS = 30 * 60_000;
+export const UNPAID_ORDER_EXPIRY_MS = 30 * 60_000;
 const MAX_ACTIVE_UNPAID_PER_ACTOR = 2;
 const LOOKUP_FAIL_WINDOW_SECONDS = 600;
 const MAX_LOOKUP_FAILURES = 15;
@@ -488,7 +488,7 @@ async function enforceActiveUnpaidOrderCap(
   }
 }
 
-async function insertOrderWithUniqueSlip(
+export async function insertOrderWithUniqueSlip(
   client: PoolClient,
   params: {
     orderId: string;

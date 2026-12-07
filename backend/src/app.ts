@@ -16,6 +16,7 @@ import { authRoutes } from './modules/auth/auth.routes.js';
 import { staffRoutes } from './modules/auth/staff.routes.js';
 import { catalogRoutes } from './modules/catalog/catalog.routes.js';
 import { couponsRoutes } from './modules/coupons/coupons.routes.js';
+import { cashierOrdersRoutes } from './modules/orders/cashierOrders.routes.js';
 import { customerOrdersRoutes } from './modules/orders/customerOrders.routes.js';
 import { tablesRoutes } from './modules/tables/tables.routes.js';
 
@@ -23,6 +24,7 @@ export interface BuildAppOptions {
   probes?: Omit<ReadinessProbes, 'close'>;
   pool?: Pool;
   redis?: Redis;
+  redisSubscriber?: Redis;
   mailer?: Mailer;
   storage?: ObjectStorage;
   logger?: boolean;
@@ -37,6 +39,15 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
 
   const pool = opts.pool ?? ownedPool!;
   const redis = opts.redis ?? ownedRedisClients!.client;
+  const ownedDuplicatedSubscriber =
+    !opts.redisSubscriber && opts.redis
+      ? opts.redis.duplicate({ maxRetriesPerRequest: null })
+      : null;
+  if (ownedDuplicatedSubscriber) {
+    ownedDuplicatedSubscriber.on('error', () => {});
+  }
+  const redisSubscriber =
+    opts.redisSubscriber ?? ownedRedisClients?.subscriber ?? ownedDuplicatedSubscriber!;
   const mailer = opts.mailer ?? createSmtpMailer();
   const storage = opts.storage ?? createMinioStorage();
   const probes = opts.probes ?? ownedProbes!;
@@ -54,11 +65,16 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   });
 
   registerErrorHandler(app);
-  registerInfraDecorator(app, { pool, redis, mailer, storage });
+  registerInfraDecorator(app, { pool, redis, redisSubscriber, mailer, storage });
 
   app.addHook('onClose', async () => {
     await Promise.allSettled([
       ownedProbes ? ownedProbes.close() : Promise.resolve(),
+      ownedDuplicatedSubscriber
+        ? ownedDuplicatedSubscriber.status === 'wait'
+          ? Promise.resolve()
+          : ownedDuplicatedSubscriber.quit().finally(() => ownedDuplicatedSubscriber.disconnect())
+        : Promise.resolve(),
       ownedRedisClients ? ownedRedisClients.close() : Promise.resolve(),
       ownedPool ? ownedPool.end() : Promise.resolve(),
     ]);
@@ -90,6 +106,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   app.register(catalogRoutes);
   app.register(couponsRoutes);
   app.register(customerOrdersRoutes);
+  app.register(cashierOrdersRoutes);
   app.register(tablesRoutes);
 
   return app;

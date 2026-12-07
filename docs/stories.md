@@ -119,13 +119,14 @@
   4. [x] Redis-locked background worker cancels expired `WAITING_PAYMENT` orders (`AUTO_CANCELLED_UNPAID_30M`), restores coupon quota, logs `SYSTEM` audit row, and broadcasts SSE event.
 * **Verification:** `npm --prefix backend test` (`24/24` tests passing across 5 files including `src/modules/orders/customerOrders.test.ts` `7/7` against live PostgreSQL 16 and Redis 7), `.\backend\node_modules\.bin\tsx.cmd --test tests/unit/idr.test.ts tests/unit/pricing.test.ts tests/unit/cartStore.test.ts` (`12/12` passing), and `typecheck`/`lint`/`build` (`0` errors) across `shared/`, `backend/`, and `frontend/`.
 
-### `US-12`: Cashier SSE Stream, Live Unpaid Edit, Availability Guard, `Dibuletin` Rounding & Immutable Invoicing API
+### [x] `US-12`: Cashier SSE Stream, Live Unpaid Edit, Availability Guard, `Dibuletin` Rounding & Immutable Invoicing API
 * **Stage:** 2 | **Priority:** P0 | **Links:** `PRD.md FR-08, FR-09, FR-10`, `Architecture.md §3.2, §4.1`
 * **User Story:** As a Cashier, I want real-time Redis Pub/Sub SSE order updates, unpaid order editing with auto coupon re-validation, availability-guarded payment verification with optional `Rp 500` rounding, and immutable invoice/receipt generation.
 * **Acceptance Criteria:**
-  1. `GET /api/v1/cashier/orders/stream` fans out live events across multiple backend instances via Redis Pub/Sub `< 2s` p95.
-  2. `PUT /api/v1/cashier/orders/:orderId/items` rejects paid orders (`409 ORDER_IMMUTABLE`), detaches ineligible coupons (restoring quota), and logs `ORDER_EDITED_BY_CASHIER` with before/after diffs.
-  3. `POST /api/v1/cashier/orders/:orderId/verify-payment` uses `SELECT ... FOR UPDATE`, enforces `availability_confirmed: true`, applies `Dibuletin` round-UP (`Rp 500`) for Cash only, generates unique random `SGC-XXXXXXXX` & `INV-YYYYMMDD-XXXXXX`, and writes immutable `invoices` row.
+  1. [x] `GET /api/v1/cashier/orders/stream` fans out live events across multiple backend instances via Redis Pub/Sub `< 2s` p95.
+  2. [x] `PUT /api/v1/cashier/orders/:orderId/items` rejects paid orders (`409 ORDER_IMMUTABLE`), detaches ineligible coupons (restoring quota), and logs `ORDER_EDITED_BY_CASHIER` with before/after diffs.
+  3. [x] `POST /api/v1/cashier/orders/:orderId/verify-payment` uses `SELECT ... FOR UPDATE`, enforces `availability_confirmed: true`, applies `Dibuletin` round-UP (`Rp 500`) for Cash only, generates unique random `SGC-XXXXXXXX` & `INV-YYYYMMDD-XXXXXX`, and writes immutable `invoices` row.
+* **Verification:** `npm --prefix backend test` (`30/30` tests passing across 6 files including `src/modules/orders/cashierOrders.test.ts` `6/6` against live PostgreSQL 16 and Redis 7), `.\backend\node_modules\.bin\tsx.cmd --test tests/unit/idr.test.ts tests/unit/pricing.test.ts tests/unit/cartStore.test.ts` (`12/12` passing), and `typecheck`/`lint`/`build` (`0` errors) across `shared/`, `backend/`, and `frontend/`.
 
 ### `US-13`: Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export + Export Audit API
 * **Stage:** 2 | **Priority:** P1 | **Links:** `PRD.md FR-11, FR-13, FR-14, FR-15`, `Architecture.md §3.3`

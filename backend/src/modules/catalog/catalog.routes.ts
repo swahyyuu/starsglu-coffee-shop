@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { uuidSchema } from '@starsglu/contracts';
 import { AppError } from '../../infra/errors.js';
 import { requireStaffRole } from '../auth/auth.guard.js';
+import { publishOrderEvent } from '../orders/orderEvents.js';
 import {
   archiveProduct,
   createCategory,
@@ -57,13 +58,18 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
     '/api/v1/cashier/products/:productId/availability',
     { preHandler: cashierOrAdmin },
     async (request, reply) => {
-      const { pool } = app.starsgluInfra;
+      const { pool, redis } = app.starsgluInfra;
       const updated = await toggleProductAvailability(
         pool,
         request.staffUser!,
         request.params.productId,
         request.body,
       );
+      await publishOrderEvent(redis, {
+        type: 'PRODUCT_AVAILABILITY_CHANGED',
+        product_id: updated.id,
+        timestamp: new Date().toISOString(),
+      });
       return reply.code(200).send(updated);
     },
   );
