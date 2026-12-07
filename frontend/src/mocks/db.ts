@@ -631,6 +631,58 @@ function createSeedState(): MockDbState {
     invoice: null,
   };
 
+  // Seed 2nd WAITING_PAYMENT order with STARS20 coupon for Cashier edit/revalidation & Dibuletin testing
+  const waitingCouponOrderId = '88888888-8888-4888-8888-888888888804';
+  const waitingCouponItem: OrderItemDto = {
+    id: '99999999-9999-4999-8999-999999999905',
+    order_id: waitingCouponOrderId,
+    product_id: PROD_CAPPUCCINO_ID,
+    category_name_snapshot: 'Coffee',
+    product_name_snapshot: 'Cappuccino Latte',
+    unit_base_price_idr: 32_000,
+    options_snapshot_json: [
+      {
+        group_name: 'Temperature',
+        option_id: '66666666-6666-4666-8666-000001000101',
+        option_name: 'Hot',
+        price_delta_idr: 0,
+      },
+      {
+        group_name: 'Cup Size',
+        option_id: '66666666-6666-4666-8666-000001000201',
+        option_name: 'Regular',
+        price_delta_idr: 0,
+      },
+    ],
+    unit_total_idr: 32_000,
+    quantity: 2,
+    line_subtotal_idr: 64_000,
+    optional_request: 'Extra hot foam',
+  };
+  // 64,000 - 20% (12,800) = 51,200 + 11% tax (5,632) = 56,832 (Dibuletin Yes -> +168 -> 57,000)
+  const waitingCouponTotals = calculateOrderTotals(64_000, 12_800, 'CASH', false);
+  const waitingCouponOrder: OrderDto = {
+    id: waitingCouponOrderId,
+    slip_code: 'SLIP-5C9W',
+    receipt_lookup_code: null,
+    source: 'CUSTOMER_QR',
+    table_code: 'T05',
+    customer_name: 'Maya',
+    order_status: 'WAITING_PAYMENT',
+    payment_status: 'UNPAID',
+    payment_method: 'CASH',
+    coupon_id: COUPON_STARS20_ID,
+    coupon_code_snapshot: 'STARS20',
+    ...waitingCouponTotals,
+    cancel_reason: null,
+    expires_at: new Date(Date.now() + 26 * 60_000).toISOString(),
+    paid_at: null,
+    created_at: nowIso,
+    updated_at: nowIso,
+    items: [waitingCouponItem],
+    invoice: null,
+  };
+
   const orderAuditLogs: OrderAuditLogDto[] = [
     {
       id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01',
@@ -687,7 +739,7 @@ function createSeedState(): MockDbState {
     staffPasswords,
     staffOtps: {},
     currentStaffId: null,
-    orders: [waitingOrder, paidOrder, completedOrder],
+    orders: [waitingOrder, waitingCouponOrder, paidOrder, completedOrder],
     invoices: [paidInvoice, completedInvoice],
     orderAuditLogs,
     productAuditLogs,
@@ -698,19 +750,53 @@ function createSeedState(): MockDbState {
   };
 }
 
-let db: MockDbState = createSeedState();
+const MOCK_SESSION_KEY = 'starsglu_mock_staff_id';
+
+function readPersistedStaffId(): string | null {
+  try {
+    return typeof window !== 'undefined' ? window.sessionStorage.getItem(MOCK_SESSION_KEY) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writePersistedStaffId(staffId: string | null): void {
+  try {
+    if (typeof window === 'undefined') return;
+    if (staffId) {
+      window.sessionStorage.setItem(MOCK_SESSION_KEY, staffId);
+    } else {
+      window.sessionStorage.removeItem(MOCK_SESSION_KEY);
+    }
+  } catch {
+    // Ignore storage restriction
+  }
+}
+
+let db: MockDbState = {
+  ...createSeedState(),
+  currentStaffId: readPersistedStaffId(),
+};
 
 export function getMockDb(): MockDbState {
   return db;
 }
 
 export function resetMockDb(): void {
+  writePersistedStaffId(null);
   db = createSeedState();
 }
 
+export function setAuthenticatedStaffId(staffId: string | null): void {
+  db.currentStaffId = staffId;
+  writePersistedStaffId(staffId);
+}
+
 export function getAuthenticatedStaff(): StaffUserDto | null {
-  if (!db.currentStaffId) return null;
-  const user = db.staffUsers.find((u) => u.id === db.currentStaffId);
+  const effectiveId = db.currentStaffId ?? readPersistedStaffId();
+  if (!effectiveId) return null;
+  db.currentStaffId = effectiveId;
+  const user = db.staffUsers.find((u) => u.id === effectiveId);
   if (!user || user.status !== 'ACTIVE') return null;
   return user;
 }

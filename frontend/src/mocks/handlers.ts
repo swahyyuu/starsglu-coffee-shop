@@ -29,6 +29,7 @@ import {
   getMockDb,
   MOCK_DEFAULT_OTP,
   resetMockDb,
+  setAuthenticatedStaffId,
   toggleMockProductAvailability,
   transitionMockOrderStatus,
   updateMockUnpaidOrderItems,
@@ -68,6 +69,7 @@ function requireStaff(roles?: readonly StaffRole[]): { user: StaffUserDto } | { 
 }
 
 const sseSubscribers = new Set<(event: SseOrderEvent) => void>();
+const sseStreamDroppers = new Set<() => void>();
 
 function broadcastSseEvent(event: SseOrderEvent) {
   for (const listener of sseSubscribers) {
@@ -84,6 +86,13 @@ export const handlers = [
   http.post('/api/v1/__mock/reset', () => {
     resetMockDb();
     return HttpResponse.json({ reset: true });
+  }),
+
+  http.post('/api/v1/__mock/sse/drop', () => {
+    for (const drop of Array.from(sseStreamDroppers)) {
+      drop();
+    }
+    return HttpResponse.json({ dropped: true });
   }),
 
   http.post('/api/v1/__mock/products/:productId/availability', async ({ params, request }) => {
@@ -275,13 +284,12 @@ export const handlers = [
       return jsonError(403, 'ACCOUNT_DEACTIVATED', 'This staff account has been deactivated.');
     }
 
-    db.currentStaffId = user.id;
+    setAuthenticatedStaffId(user.id);
     return HttpResponse.json(user);
   }),
 
   http.post('/api/v1/auth/logout', () => {
-    const db = getMockDb();
-    db.currentStaffId = null;
+    setAuthenticatedStaffId(null);
     return HttpResponse.json({ ok: true });
   }),
 
@@ -311,8 +319,17 @@ export const handlers = [
         const listener = (event: SseOrderEvent) => {
           controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
         };
+        const dropStream = () => {
+          cleanup?.();
+          try {
+            controller.error(new Error('Simulated SSE disconnect'));
+          } catch {
+            // Already closed
+          }
+        };
         sseSubscribers.add(listener);
-        controller.enqueue(encoder.encode(': connected\n\n'));
+        sseStreamDroppers.add(dropStream);
+        controller.enqueue(encoder.encode('retry: 600\n\n: connected\n\n'));
         const heartbeat = window.setInterval(() => {
           try {
             controller.enqueue(encoder.encode(': heartbeat\n\n'));
@@ -322,6 +339,7 @@ export const handlers = [
         }, 15_000);
         cleanup = () => {
           sseSubscribers.delete(listener);
+          sseStreamDroppers.delete(dropStream);
           window.clearInterval(heartbeat);
         };
       },

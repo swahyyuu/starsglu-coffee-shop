@@ -1,0 +1,243 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import { CashierOrdersPagePom } from '../poms/CashierOrdersPage.pom';
+import { StaffLoginPagePom } from '../poms/StaffLoginPage.pom';
+
+async function resetMockState(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    window.localStorage.clear();
+    await fetch('/api/v1/__mock/reset', { method: 'POST' });
+  });
+}
+
+test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (@mock)', () => {
+  test('@mock Auth flow, invalid login banner, Cashier redirect, and 403 RBAC guard on /admin/dashboard', async ({
+    page,
+  }) => {
+    const loginPage = new StaffLoginPagePom(page);
+    const pos = new CashierOrdersPagePom(page);
+
+    // Unauthenticated /cashier/orders redirects to /login
+    await page.goto('/cashier/orders');
+    await expect(page).toHaveURL(/\/login/);
+    await resetMockState(page);
+    await loginPage.goto();
+
+    // Empty submit shows inline validation
+    await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+    await expect(page.getByText('Please enter your staff username or email.')).toBeVisible();
+    await expect(page.getByText('Please enter your password.')).toBeVisible();
+
+    // Wrong credentials shows inline error banner
+    await loginPage.login('cashier', 'WrongPass#999');
+    await loginPage.expectError('Invalid username or password.');
+
+    // Valid CASHIER sign-in lands on /cashier/orders
+    await loginPage.login('cashier', 'StarsGlu#2026');
+    await pos.expectLoaded();
+
+    // CASHIER visiting /admin/dashboard sees 403 RBAC banner with /cashier/orders link
+    await page.goto('/admin/dashboard');
+    await expect(page.getByText('403 FORBIDDEN')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Admin Access Required' })).toBeVisible();
+    const backLink = page.getByRole('link', { name: /Go to Cashier POS/i });
+    await expect(backLink).toHaveAttribute('href', '/cashier/orders');
+    await backLink.click();
+    await pos.expectLoaded();
+  });
+
+  test('@mock Unpaid order edit with coupon revalidation, Dibuletin rounding, Cash Denominations & Thermal Receipt', async ({
+    page,
+  }) => {
+    const loginPage = new StaffLoginPagePom(page);
+    const pos = new CashierOrdersPagePom(page);
+
+    await loginPage.goto();
+    await resetMockState(page);
+    await loginPage.goto();
+    await loginPage.login('cashier', 'StarsGlu#2026');
+    await pos.expectLoaded();
+
+    // Select seeded WAITING_PAYMENT order Maya (SLIP-5C9W, T05, 2x Cappuccino Latte + STARS20)
+    await pos.selectOrderByCustomer('Maya');
+    await expect(page.getByTestId('panel-order-code')).toHaveText('SLIP-5C9W');
+    await expect(page.getByTestId('receipt-subtotal')).toHaveText('Rp 64.000');
+    await expect(page.getByTestId('receipt-discount')).toHaveText('-Rp 12.800');
+    await expect(page.getByTestId('receipt-tax')).toHaveText('Rp 5.632');
+    await expect(page.getByTestId('receipt-grand-total')).toHaveText('Rp 56.832');
+
+    // Verify settlement button is disabled initially and cash input starts empty
+    const verifyBtn = page.getByRole('button', { name: /Verify Payment & Print Receipt/i });
+    await expect(verifyBtn).toBeDisabled();
+    await expect(page.getByLabel('Cash Received (IDR)')).toHaveValue('');
+
+    // Reduce Cappuccino Latte qty from 2 to 1 -> subtotal Rp 32.000 < Rp 50.000 detaches STARS20
+    await page.getByRole('button', { name: 'Decrease quantity of Cappuccino Latte' }).click();
+    await expect(page.getByRole('alert')).toContainText(
+      'Coupon STARS20 detached: edited subtotal fell below minimum spend.',
+    );
+    await expect(page.getByTestId('receipt-subtotal')).toHaveText('Rp 32.000');
+    await expect(page.getByTestId('receipt-discount')).toHaveCount(0);
+    await expect(page.getByTestId('receipt-tax')).toHaveText('Rp 3.520');
+    await expect(page.getByTestId('receipt-grand-total')).toHaveText('Rp 35.520');
+
+    // Increase Cappuccino Latte qty back to 2 and re-apply STARS20
+    await page.getByRole('button', { name: 'Increase quantity of Cappuccino Latte' }).click();
+    await expect(page.getByTestId('receipt-subtotal')).toHaveText('Rp 64.000');
+    await page.getByLabel('Coupon Code').selectOption('STARS20');
+    await expect(page.getByTestId('receipt-discount')).toHaveText('-Rp 12.800');
+    await expect(page.getByTestId('receipt-grand-total')).toHaveText('Rp 56.832');
+
+    // Confirm availability face-to-face + Cash + Dibuletin: Yes (+Rp 168 -> Rp 57.000)
+    await pos.toggleAvailabilityConfirmed();
+    await pos.selectPaymentMethod('CASH');
+    await pos.setDibuletin(true);
+    await expect(page.getByTestId('receipt-rounding')).toHaveText('+Rp 168');
+    await expect(page.getByTestId('receipt-grand-total')).toHaveText('Rp 57.000');
+
+    // Enter Rp 100.000 -> Change Due Rp 43.000 + exact Rupiah denominations
+    await pos.typeCashReceived(100_000);
+    await expect(page.getByTestId('cash-change-due')).toHaveText('Rp 43.000');
+    const denoms = page.getByTestId('change-denominations');
+    await expect(denoms).toContainText('2× Rp 20.000');
+    await expect(denoms).toContainText('1× Rp 2.000');
+    await expect(denoms).toContainText('1× Rp 1.000');
+
+    // Toggle Dibuletin: No -> Change Due Rp 43.168 + Remainder < Rp 100: Rp 68 (Review Focus #4)
+    await pos.setDibuletin(false);
+    await expect(page.getByTestId('cash-change-due')).toHaveText('Rp 43.168');
+    await expect(page.getByTestId('unbreakable-remainder')).toContainText('Remainder < Rp 100: Rp 68');
+
+    // Toggle back to Dibuletin: Yes and verify payment -> Thermal Receipt Print View
+    await pos.setDibuletin(true);
+    await expect(verifyBtn).toBeEnabled();
+    await pos.verifyPaymentAndPrint();
+
+    await pos.expectThermalReceiptVisible();
+    const thermal = page.getByTestId('thermal-receipt');
+    await expect(thermal).toContainText('Pembulatan (Dibuletin)');
+    await expect(thermal).toContainText('Rp 57.000');
+    await expect(thermal).toContainText('Cash Tendered');
+    await expect(thermal).toContainText('Rp 100.000');
+    await expect(thermal).toContainText('Rp 43.000');
+
+    // Verify 58mm paper toggle updates data-paper-width attribute cleanly
+    await page.getByRole('button', { name: '58mm', exact: true }).click();
+    await expect(thermal).toHaveAttribute('data-paper-width', '58mm');
+
+    await pos.closeThermalReceipt();
+
+    // Order is now PAID and locked read-only
+    await expect(page.getByText('Locked (Paid)')).toBeVisible();
+    await expect(page.getByTestId('panel-order-code')).toHaveText(
+      /^SGC-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/,
+    );
+  });
+
+  test('@mock Walk-In COUNTER order from 4-col product grid, QR confirmation, lifecycle progression & SSE resync', async ({
+    page,
+  }) => {
+    const loginPage = new StaffLoginPagePom(page);
+    const pos = new CashierOrdersPagePom(page);
+
+    await loginPage.goto();
+    await resetMockState(page);
+    await loginPage.goto();
+    await loginPage.login('cashier', 'StarsGlu#2026');
+    await pos.expectLoaded();
+
+    // Start Walk-In order (switches to Edit / Walk-In Catalog with COUNTER default)
+    await pos.startWalkInOrder();
+    await expect(page.getByLabel('Table')).toHaveValue('COUNTER');
+    await page.getByLabel('Customer Name').fill('Dina');
+
+    // Verify category cards show Available badge initially, then test real-time stock toggle
+    const pastriesTab = page.getByRole('tab', { name: /Pastries/i });
+    await expect(pastriesTab).toContainText('Available');
+
+    await page.getByRole('button', { name: 'Mark Butter Croissant as Sold Out' }).click();
+    await expect(pastriesTab).toContainText('Need to re-stock');
+    await expect(page.getByRole('button', { name: 'Butter Croissant is sold out' })).toBeDisabled();
+
+    // Restore Butter Croissant to In Stock
+    await page.getByRole('button', { name: 'Mark Butter Croissant as In Stock' }).click();
+    await expect(pastriesTab).toContainText('Available');
+
+    // Search and add Americano (Hot, Regular) + Butter Croissant from product grid
+    await pos.addCatalogProduct('Americano', ['Hot', 'Regular']);
+    await pos.addCatalogProduct('Butter Croissant');
+
+    // Create Walk-In Order -> transitions into WAITING_PAYMENT order at COUNTER
+    await page.getByRole('button', { name: 'Create Walk-In Order', exact: true }).click();
+    await expect(page.getByTestId('panel-order-code')).toHaveText(
+      /^SLIP-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}$/,
+    );
+
+    // Confirm availability + settle via QRIS (Exact)
+    await pos.toggleAvailabilityConfirmed();
+    await pos.selectPaymentMethod('QR');
+    await page.getByLabel('QRIS Reference Note (Optional)').fill('QRIS-WALKIN-01');
+    await pos.verifyPaymentAndPrint();
+
+    await pos.expectThermalReceiptVisible();
+    await expect(page.getByTestId('thermal-receipt')).toContainText('QRIS (PAID)');
+    await pos.closeThermalReceipt();
+
+    // Advance lifecycle: PAID -> IN_PROGRESS -> READY -> COMPLETED
+    await pos.advanceStatus('Start Preparing');
+    await expect(page.getByTestId('receipt-payment-panel')).toContainText('In Progress');
+
+    await pos.advanceStatus('Mark Ready');
+    await expect(page.getByTestId('receipt-payment-panel')).toContainText('Ready');
+
+    await pos.advanceStatus('Complete Order');
+    await expect(page.getByTestId('receipt-payment-panel')).toContainText('Completed');
+
+    // Simulate SSE disconnect -> "Reconnecting live queue..." banner appears & auto-resyncs
+    await page.evaluate(async () => {
+      await fetch('/api/v1/__mock/sse/drop', { method: 'POST' });
+    });
+    await expect(page.getByText(/Reconnecting live queue\.\.\./i)).toBeVisible();
+    await expect(page.getByText('Live SSE')).toBeVisible({ timeout: 5000 });
+  });
+
+  test('@mock WCAG 2.1 AA axe-core check on /login and /cashier/orders has 0 critical/serious violations', async ({
+    page,
+  }) => {
+    const loginPage = new StaffLoginPagePom(page);
+    const pos = new CashierOrdersPagePom(page);
+
+    await loginPage.goto();
+    await resetMockState(page);
+    await loginPage.goto();
+
+    const loginAxe = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(
+      loginAxe.violations.filter((v) => ['critical', 'serious'].includes(v.impact ?? '')),
+    ).toEqual([]);
+
+    await loginPage.login('cashier', 'StarsGlu#2026');
+    await pos.expectLoaded();
+
+    // Scan Queue view
+    const queueAxe = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(
+      queueAxe.violations.filter((v) => ['critical', 'serious'].includes(v.impact ?? '')),
+    ).toEqual([]);
+
+    // Scan Catalog view (wait for 150ms tab color transition to settle before axe contrast check)
+    await pos.switchToCatalogEdit();
+    await expect(page.getByLabel('Search POS catalog')).toBeVisible();
+    await page.waitForTimeout(250);
+    const catalogAxe = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(
+      catalogAxe.violations.filter((v) => ['critical', 'serious'].includes(v.impact ?? '')),
+    ).toEqual([]);
+  });
+});

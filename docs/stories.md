@@ -60,7 +60,7 @@
 
 ## Epic 2 — Stage 1: Cashier POS & Admin Back-Office UI (`@mock`)
 
-### `US-06`: Staff Login (`/login`) & Cashier Split-Pane POS Workspace (`/cashier/orders`)
+### [x] `US-06`: Staff Login (`/login`) & Cashier Split-Pane POS Workspace (`/cashier/orders`)
 * **Stage:** 1 | **Priority:** P0 | **Links:** `PRD.md FR-07, FR-08, FR-09, FR-10`, `DESIGN.md §4.3`
 * **User Story:** As a Cashier, I want a `65% / 35%` split-pane POS workspace with live order queue, catalog editor for unpaid orders, Receipt Preview, face-to-face availability checkbox, `Dibuletin` toggle, manual Cash Change + Rupiah Denomination Recommender, and `58mm/80mm` print receipt.
 * **Acceptance Criteria:**
