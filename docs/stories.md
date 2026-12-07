@@ -69,7 +69,7 @@
   3. `@media print` stylesheet renders clean monochrome `58mm/80mm` thermal receipt highlighting `SGC-XXXXXXXX`.
   4. **Playwright `@mock`:** Verifies Cashier edit, `Rp 68.534 → Rp 69.000` rounding, manual `Rp 100.000` input → `1× Rp 20.000, 1× Rp 10.000, 1× Rp 1.000`, and fulfillment transitions.
 
-### `US-07`: Admin Dashboard, Products/Coupons/Orders/Sales & Email-OTP Staff UI (`/admin/*`)
+### [x] `US-07`: Admin Dashboard, Products/Coupons/Orders/Sales & Email-OTP Staff UI (`/admin/*`)
 * **Stage:** 1 | **Priority:** P1 | **Links:** `PRD.md FR-11–FR-15`, `DESIGN.md §4.3`
 * **User Story:** As an Admin, I want back-office screens for Dashboard (with standalone + categorized `Rounding Nominal`), Products + Audit History, Coupons, All-Orders + Audit Timeline, Sales + PDF Export History, Tables/QR (`/menu`), and Email-OTP Staff onboarding.
 * **Acceptance Criteria:**

@@ -496,6 +496,33 @@ export const handlers = [
     });
   }),
 
+  http.post('/api/v1/admin/categories', async ({ request }) => {
+    const auth = requireStaff(['ADMIN']);
+    if ('response' in auth) return auth.response;
+    const db = getMockDb();
+    const body = (await request.json().catch(() => ({}))) as { name?: string };
+    const name = body.name?.trim() ?? '';
+    if (!name) {
+      return jsonError(400, 'INVALID_CATEGORY', 'Category name is required.');
+    }
+    const slug = name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '');
+    if (db.categories.some((c) => c.slug === slug)) {
+      return jsonError(409, 'CATEGORY_EXISTS', 'Category already exists.');
+    }
+    const category = {
+      id: crypto.randomUUID(),
+      name,
+      slug,
+      display_order: db.categories.length + 1,
+      is_active: true,
+    };
+    db.categories.push(category);
+    return HttpResponse.json(category, { status: 201 });
+  }),
+
   http.post('/api/v1/admin/products', async ({ request }) => {
     const auth = requireStaff(['ADMIN']);
     if ('response' in auth) return auth.response;
@@ -552,6 +579,9 @@ export const handlers = [
     if (body.description !== undefined) product.description = body.description.trim();
     if (typeof body.price_idr === 'number') product.price_idr = body.price_idr;
     if (typeof body.is_available === 'boolean') product.is_available = body.is_available;
+    if (body.image_key !== undefined) product.image_key = body.image_key;
+    if (body.image_url !== undefined) product.image_url = body.image_url;
+    if (Array.isArray(body.option_groups)) product.option_groups = body.option_groups;
     if (body.category_id !== undefined) {
       product.category_id = body.category_id;
       product.category_name =
@@ -647,18 +677,55 @@ export const handlers = [
     return HttpResponse.json(coupon);
   }),
 
+  http.put('/api/v1/admin/coupons/:id', async ({ params, request }) => {
+    const auth = requireStaff(['ADMIN']);
+    if ('response' in auth) return auth.response;
+    const db = getMockDb();
+    const coupon = db.coupons.find((c) => c.id === String(params.id));
+    if (!coupon) return jsonError(404, 'COUPON_NOT_FOUND', 'Coupon not found');
+    const body = await request.json().catch(() => null);
+    const parsed = createCouponRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonError(400, 'VALIDATION_ERROR', 'Invalid coupon payload');
+    }
+    coupon.code = parsed.data.code.trim().toUpperCase();
+    coupon.discount_type = parsed.data.discount_type;
+    coupon.discount_value = parsed.data.discount_value;
+    coupon.min_subtotal_idr = parsed.data.min_subtotal_idr;
+    coupon.max_discount_idr = parsed.data.max_discount_idr;
+    coupon.max_uses = parsed.data.max_uses;
+    coupon.starts_at = parsed.data.starts_at;
+    coupon.expires_at = parsed.data.expires_at;
+    coupon.is_active = parsed.data.is_active;
+    return HttpResponse.json(coupon);
+  }),
+
   http.get('/api/v1/admin/orders', ({ request }) => {
     const auth = requireStaff(['ADMIN']);
     if ('response' in auth) return auth.response;
     const db = getMockDb();
     const url = new URL(request.url);
-    const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();
-    const status = url.searchParams.get('status') ?? '';
+    const q = (url.searchParams.get('q') ?? url.searchParams.get('search') ?? '').trim().toLowerCase();
+    const status = url.searchParams.get('order_status') ?? url.searchParams.get('status') ?? '';
+    const paymentStatus = url.searchParams.get('payment_status') ?? '';
     const method = url.searchParams.get('payment_method') ?? '';
+    const tableCode = (url.searchParams.get('table_code') ?? '').trim().toUpperCase();
+    const dateFrom = url.searchParams.get('date_from') ?? '';
+    const dateTo = url.searchParams.get('date_to') ?? '';
 
     let orders = [...db.orders];
     if (status) orders = orders.filter((o) => o.order_status === status);
+    if (paymentStatus) orders = orders.filter((o) => o.payment_status === paymentStatus);
     if (method) orders = orders.filter((o) => o.payment_method === method);
+    if (tableCode) orders = orders.filter((o) => o.table_code === tableCode);
+    if (dateFrom) {
+      const fromMs = Date.parse(`${dateFrom}T00:00:00+07:00`);
+      if (!Number.isNaN(fromMs)) orders = orders.filter((o) => Date.parse(o.created_at) >= fromMs);
+    }
+    if (dateTo) {
+      const toMs = Date.parse(`${dateTo}T23:59:59+07:00`);
+      if (!Number.isNaN(toMs)) orders = orders.filter((o) => Date.parse(o.created_at) <= toMs);
+    }
     if (q) {
       orders = orders.filter(
         (o) =>
@@ -684,7 +751,8 @@ export const handlers = [
     const url = new URL(request.url);
     const period = (url.searchParams.get('period') ?? 'TODAY') as SalesPeriod;
     const paymentMethod = url.searchParams.get('payment_method');
-    return HttpResponse.json(computeSalesSummary(period, paymentMethod));
+    const couponCode = url.searchParams.get('coupon_code');
+    return HttpResponse.json(computeSalesSummary(period, paymentMethod, couponCode));
   }),
 
   http.post('/api/v1/admin/sales/export-pdf', async ({ request }) => {
@@ -694,16 +762,20 @@ export const handlers = [
     const body = (await request.json().catch(() => ({}))) as {
       period?: SalesPeriod;
       payment_method?: string;
+      coupon_code?: string;
     };
     const period: SalesPeriod = body.period ?? 'TODAY';
-    const summary = computeSalesSummary(period, body.payment_method);
+    const summary = computeSalesSummary(period, body.payment_method, body.coupon_code);
 
     const log = {
       id: crypto.randomUUID(),
       actor_user_id: auth.user.id,
       actor_username: auth.user.username,
       period,
-      filter_snapshot_json: { payment_method: body.payment_method ?? 'ALL' },
+      filter_snapshot_json: {
+        payment_method: body.payment_method ?? 'ALL',
+        ...(body.coupon_code ? { coupon_code: body.coupon_code } : {}),
+      },
       invoice_count: summary.invoice_count,
       total_revenue_idr: summary.total_revenue_idr,
       total_rounding_nominal_idr: summary.total_rounding_nominal_idr,
@@ -736,6 +808,54 @@ export const handlers = [
     });
   }),
 
+  http.post('/api/v1/admin/tables', async ({ request }) => {
+    const auth = requireStaff(['ADMIN']);
+    if ('response' in auth) return auth.response;
+    const db = getMockDb();
+    const body = (await request.json().catch(() => ({}))) as {
+      table_code?: string;
+      is_active?: boolean;
+    };
+    const code = (body.table_code ?? '').trim().toUpperCase();
+    if (!/^[A-Z0-9-]{2,10}$/.test(code)) {
+      return jsonError(400, 'INVALID_TABLE_CODE', 'Table code must be 2–10 uppercase letters, digits, or hyphens.');
+    }
+    if (db.tables.some((t) => t.table_code === code)) {
+      return jsonError(409, 'TABLE_EXISTS', `Table ${code} already exists.`);
+    }
+    const created = {
+      id: crypto.randomUUID(),
+      table_code: code,
+      is_active: body.is_active ?? true,
+    };
+    db.tables.push(created);
+    return HttpResponse.json(created, { status: 201 });
+  }),
+
+  http.put('/api/v1/admin/tables/:id', async ({ params, request }) => {
+    const auth = requireStaff(['ADMIN']);
+    if ('response' in auth) return auth.response;
+    const db = getMockDb();
+    const table = db.tables.find((t) => t.id === String(params.id));
+    if (!table) return jsonError(404, 'TABLE_NOT_FOUND', 'Table not found');
+    const body = (await request.json().catch(() => ({}))) as {
+      table_code?: string;
+      is_active?: boolean;
+    };
+    if (body.table_code !== undefined) {
+      const code = body.table_code.trim().toUpperCase();
+      if (!/^[A-Z0-9-]{2,10}$/.test(code)) {
+        return jsonError(400, 'INVALID_TABLE_CODE', 'Invalid table code format.');
+      }
+      if (db.tables.some((t) => t.id !== table.id && t.table_code === code)) {
+        return jsonError(409, 'TABLE_EXISTS', `Table ${code} already exists.`);
+      }
+      table.table_code = code;
+    }
+    if (typeof body.is_active === 'boolean') table.is_active = body.is_active;
+    return HttpResponse.json(table);
+  }),
+
   http.patch('/api/v1/admin/tables/:id', async ({ params, request }) => {
     const auth = requireStaff(['ADMIN']);
     if ('response' in auth) return auth.response;
@@ -750,6 +870,12 @@ export const handlers = [
     const auth = requireStaff(['ADMIN']);
     if ('response' in auth) return auth.response;
     return HttpResponse.json(getMockDb().staffUsers);
+  }),
+
+  http.get('/api/v1/admin/staff/audit', () => {
+    const auth = requireStaff(['ADMIN']);
+    if ('response' in auth) return auth.response;
+    return HttpResponse.json(getMockDb().staffAuditLogs);
   }),
 
   http.post('/api/v1/admin/staff', async ({ request }) => {
@@ -770,6 +896,17 @@ export const handlers = [
     if (!result.ok) {
       return jsonError(result.status, result.code, result.message);
     }
+    getMockDb().staffAuditLogs.unshift({
+      id: crypto.randomUUID(),
+      staff_id: result.staff.id,
+      target_username: result.staff.username,
+      actor_user_id: auth.user.id,
+      actor_username: auth.user.username,
+      actor_role: auth.user.role,
+      action: 'STAFF_CREATED_PENDING_OTP',
+      summary: `Created ${result.staff.role} account ${result.staff.username} (${result.staff.email}); dispatched 6-digit Email OTP.`,
+      created_at: new Date().toISOString(),
+    });
     return HttpResponse.json(result.staff, { status: 201 });
   }),
 
@@ -808,6 +945,17 @@ export const handlers = [
     staff.status = 'ACTIVE';
     staff.email_verified_at = new Date().toISOString();
     delete db.staffOtps[staff.id];
+    db.staffAuditLogs.unshift({
+      id: crypto.randomUUID(),
+      staff_id: staff.id,
+      target_username: staff.username,
+      actor_user_id: auth.user.id,
+      actor_username: auth.user.username,
+      actor_role: auth.user.role,
+      action: 'STAFF_EMAIL_OTP_VERIFIED',
+      summary: `Verified Email OTP for ${staff.username}; status set to ACTIVE.`,
+      created_at: new Date().toISOString(),
+    });
     return HttpResponse.json(staff);
   }),
 
@@ -824,7 +972,104 @@ export const handlers = [
       attempts: 0,
       lastSentAtMs: Date.now(),
     };
+    db.staffAuditLogs.unshift({
+      id: crypto.randomUUID(),
+      staff_id: staff.id,
+      target_username: staff.username,
+      actor_user_id: auth.user.id,
+      actor_username: auth.user.username,
+      actor_role: auth.user.role,
+      action: 'STAFF_OTP_RESENT',
+      summary: `Re-sent 6-digit Email OTP to ${staff.email}.`,
+      created_at: new Date().toISOString(),
+    });
     return HttpResponse.json({ sent: true, cooldown_seconds: 60 });
+  }),
+
+  http.post('/api/v1/admin/staff/:id/reset-password', async ({ params, request }) => {
+    const auth = requireStaff(['ADMIN']);
+    if ('response' in auth) return auth.response;
+    const db = getMockDb();
+    const staff = db.staffUsers.find((u) => u.id === String(params.id));
+    if (!staff) return jsonError(404, 'STAFF_NOT_FOUND', 'Staff user not found');
+
+    const body = (await request.json().catch(() => ({}))) as {
+      password?: string;
+      retype_password?: string;
+      otp_code?: string;
+    };
+    if (!body.password || !body.retype_password) {
+      return jsonError(400, 'VALIDATION_ERROR', 'Password and Retype Password are required.');
+    }
+    if (body.password !== body.retype_password) {
+      return jsonError(400, 'PASSWORD_MISMATCH', 'Password and Retype Password must match.');
+    }
+    // Enforce same password policy via regex check
+    if (
+      body.password.length < 8 ||
+      !/[A-Z]/.test(body.password) ||
+      !/[a-z]/.test(body.password) ||
+      !/[0-9]/.test(body.password) ||
+      !/[!@#$%^&*()_+\-=[\]{}|;:,.<>?]/.test(body.password)
+    ) {
+      return jsonError(
+        400,
+        'WEAK_PASSWORD',
+        'Password must be >= 8 chars with uppercase, lowercase, digit, and symbol.',
+      );
+    }
+    if (body.otp_code !== undefined && body.otp_code !== MOCK_DEFAULT_OTP) {
+      return jsonError(400, 'INVALID_OTP', 'Incorrect 6-digit verification code.');
+    }
+
+    db.staffPasswords[staff.id] = body.password;
+    db.staffAuditLogs.unshift({
+      id: crypto.randomUUID(),
+      staff_id: staff.id,
+      target_username: staff.username,
+      actor_user_id: auth.user.id,
+      actor_username: auth.user.username,
+      actor_role: auth.user.role,
+      action: 'STAFF_PASSWORD_RESET',
+      summary: `Reset password for ${staff.username} (${staff.role}).`,
+      created_at: new Date().toISOString(),
+    });
+    return HttpResponse.json({ ok: true });
+  }),
+
+  http.patch('/api/v1/admin/staff/:id/role', async ({ params, request }) => {
+    const auth = requireStaff(['ADMIN']);
+    if ('response' in auth) return auth.response;
+    const db = getMockDb();
+    const targetId = String(params.id);
+    if (targetId === auth.user.id) {
+      return jsonError(
+        409,
+        'CANNOT_SELF_DEMOTE',
+        'You cannot change your own active Admin role.',
+      );
+    }
+    const staff = db.staffUsers.find((u) => u.id === targetId);
+    if (!staff) return jsonError(404, 'STAFF_NOT_FOUND', 'Staff user not found');
+
+    const body = (await request.json().catch(() => ({}))) as { role?: StaffRole };
+    if (body.role !== 'ADMIN' && body.role !== 'CASHIER') {
+      return jsonError(400, 'VALIDATION_ERROR', 'Invalid staff role.');
+    }
+    const prevRole = staff.role;
+    staff.role = body.role;
+    db.staffAuditLogs.unshift({
+      id: crypto.randomUUID(),
+      staff_id: staff.id,
+      target_username: staff.username,
+      actor_user_id: auth.user.id,
+      actor_username: auth.user.username,
+      actor_role: auth.user.role,
+      action: 'STAFF_ROLE_CHANGED',
+      summary: `Changed ${staff.username} role from ${prevRole} to ${body.role}.`,
+      created_at: new Date().toISOString(),
+    });
+    return HttpResponse.json(staff);
   }),
 
   http.patch('/api/v1/admin/staff/:id/status', async ({ params, request }) => {
@@ -849,7 +1094,19 @@ export const handlers = [
       return jsonError(400, 'VALIDATION_ERROR', 'Invalid staff status.');
     }
 
+    const prevStatus = staff.status;
     staff.status = parsed.data.status;
+    db.staffAuditLogs.unshift({
+      id: crypto.randomUUID(),
+      staff_id: staff.id,
+      target_username: staff.username,
+      actor_user_id: auth.user.id,
+      actor_username: auth.user.username,
+      actor_role: auth.user.role,
+      action: 'STAFF_STATUS_CHANGED',
+      summary: `Updated ${staff.username} status from ${prevStatus} to ${parsed.data.status}.`,
+      created_at: new Date().toISOString(),
+    });
     return HttpResponse.json(staff);
   }),
 ];

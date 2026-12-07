@@ -79,3 +79,47 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
 
   return (await response.json()) as T;
 }
+
+export async function apiFetchBlob(path: string, init: RequestInit = {}): Promise<Blob> {
+  const headers = new Headers(init.headers);
+  if (
+    init.body !== undefined &&
+    !(init.body instanceof FormData) &&
+    !headers.has('Content-Type')
+  ) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  const response = await fetch(path, {
+    ...init,
+    credentials: 'include',
+    headers,
+  });
+
+  if (!response.ok) {
+    const contentType = response.headers.get('content-type') ?? '';
+    if (contentType.includes('application/json')) {
+      let parsed: Partial<ApiErrorResponse> | null = null;
+      try {
+        parsed = (await response.json()) as Partial<ApiErrorResponse>;
+      } catch {
+        parsed = null;
+      }
+      if (parsed?.error) {
+        throw new ApiClientError(
+          response.status,
+          parsed.error.code ?? `HTTP_${response.status}`,
+          parsed.error.message ?? response.statusText ?? 'Request failed',
+          parsed.error.details,
+        );
+      }
+    }
+    throw new ApiClientError(
+      response.status,
+      `HTTP_${response.status}`,
+      response.statusText || 'Request failed',
+    );
+  }
+
+  return response.blob();
+}

@@ -1,0 +1,124 @@
+import { expect, type Page } from '@playwright/test';
+
+export class AdminPagesPom {
+  constructor(private readonly page: Page) {}
+
+  async navigateSidebar(
+    label: 'Dashboard' | 'Products' | 'Coupons' | 'Orders' | 'Sales' | 'Tables & QR' | 'Staff',
+  ): Promise<void> {
+    const desktopNav = this.page.getByRole('navigation', { name: 'Admin navigation' });
+    if (await desktopNav.isVisible().catch(() => false)) {
+      await desktopNav.getByRole('link', { name: label, exact: true }).click();
+      return;
+    }
+    await this.page.getByRole('button', { name: 'Open navigation menu' }).click();
+    await this.page
+      .getByRole('dialog', { name: 'Admin navigation menu' })
+      .getByRole('link', { name: label, exact: true })
+      .click();
+  }
+
+  async expectDashboardLoaded(): Promise<void> {
+    await expect(this.page).toHaveURL(/\/admin\/dashboard/);
+    await expect(this.page.getByRole('heading', { name: 'Dashboard Overview' })).toBeVisible();
+    await expect(this.page.getByTestId('kpi-total-revenue')).toBeVisible();
+    await expect(this.page.getByTestId('kpi-rounding-nominal')).toBeVisible();
+    await expect(this.page.getByTestId('kpi-total-products')).toBeVisible();
+    await expect(this.page.getByTestId('kpi-completed-orders')).toBeVisible();
+  }
+
+  async expectDashboardChartsRendered(): Promise<void> {
+    await expect(this.page.getByTestId('sales-revenue-chart').locator('svg').first()).toBeVisible();
+    await expect(this.page.getByTestId('category-mix-chart').locator('svg').first()).toBeVisible();
+  }
+
+  async expectRoundingCategoryRow(scopeTestId: string): Promise<void> {
+    const section = this.page.getByTestId(scopeTestId);
+    await expect(section).toContainText('Rounding Nominal');
+  }
+
+  async toggleProductStock(productName: string): Promise<void> {
+    const row = this.page.getByTestId(`product-row-${productName}`);
+    await row.getByRole('button', { name: /Toggle stock/i }).click();
+  }
+
+  async openCreateProductModal(): Promise<void> {
+    await this.page.getByRole('button', { name: /Add Product/i }).click();
+    await expect(this.page.getByRole('dialog')).toBeVisible();
+  }
+
+  async openProductAuditDrawer(productName: string): Promise<void> {
+    const row = this.page.getByTestId(`product-row-${productName}`);
+    await row.getByRole('button', { name: 'Audit', exact: true }).click();
+    await expect(this.page.getByRole('dialog')).toBeVisible();
+  }
+
+  async openCreateCouponModal(): Promise<void> {
+    await this.page.getByRole('button', { name: /Create Coupon/i }).click();
+    await expect(this.page.getByRole('dialog')).toBeVisible();
+  }
+
+  async filterOrders(opts: { search?: string; status?: string; method?: string }): Promise<void> {
+    if (opts.status !== undefined) {
+      await this.page.getByLabel('Order status').selectOption(opts.status);
+    }
+    if (opts.method !== undefined) {
+      await this.page.getByLabel('Payment method').selectOption(opts.method);
+    }
+    if (opts.search !== undefined) {
+      await this.page.getByLabel('Search orders').fill(opts.search);
+    }
+  }
+
+  async openOrderAuditTimeline(orderCode: string): Promise<void> {
+    const row = this.page.locator('tr, article').filter({ hasText: orderCode }).first();
+    await row.getByRole('button', { name: /Inspect|Audit/i }).click();
+    await expect(this.page.getByRole('dialog')).toBeVisible();
+  }
+
+  async selectSalesPeriod(period: 'Today' | 'Weekly' | 'Monthly'): Promise<void> {
+    await this.page
+      .getByRole('group', { name: 'Sales reporting period' })
+      .getByRole('button', { name: period, exact: true })
+      .click();
+  }
+
+  async exportSalesPdf(): Promise<void> {
+    await this.page.getByRole('button', { name: /Export PDF Report/i }).click();
+  }
+
+  async expectUniversalQrTarget(origin: string): Promise<void> {
+    const qrCard = this.page.getByTestId('universal-qr-card');
+    await expect(qrCard).toBeVisible();
+    await expect(qrCard).toContainText(`${origin}/menu`);
+    await expect(qrCard.locator('svg[role="img"]')).toBeVisible();
+  }
+
+  async openAddStaffModal(): Promise<void> {
+    await this.page.getByRole('button', { name: /Add Staff/i }).click();
+    await expect(this.page.getByRole('dialog')).toBeVisible();
+  }
+
+  async fillStaffStep1(data: {
+    email: string;
+    phone: string;
+    username: string;
+    role: 'ADMIN' | 'CASHIER';
+    password: string;
+    retypePassword: string;
+  }): Promise<void> {
+    const dialog = this.page.getByRole('dialog');
+    await dialog.getByLabel('Email').fill(data.email);
+    await dialog.getByLabel('Phone Number').fill(data.phone);
+    await dialog.getByLabel('Username').fill(data.username);
+    await dialog.getByLabel('Role').selectOption(data.role);
+    await dialog.getByLabel('Password', { exact: true }).fill(data.password);
+    await dialog.getByLabel('Retype Password', { exact: true }).fill(data.retypePassword);
+  }
+
+  async submitOtpCode(code: string): Promise<void> {
+    const dialog = this.page.getByRole('dialog');
+    await dialog.getByLabel('6-digit OTP code').fill(code);
+    await dialog.getByRole('button', { name: /Verify OTP/i }).click();
+  }
+}

@@ -220,6 +220,18 @@ export interface MockOtpRecord {
   lastSentAtMs: number;
 }
 
+export interface StaffAuditLogEntry {
+  id: string;
+  staff_id: string;
+  target_username: string;
+  actor_user_id: string;
+  actor_username: string;
+  actor_role: string;
+  action: string;
+  summary: string;
+  created_at: string;
+}
+
 export interface MockDbState {
   categories: CategoryDto[];
   products: ProductDto[];
@@ -233,6 +245,7 @@ export interface MockDbState {
   invoices: InvoiceDto[];
   orderAuditLogs: OrderAuditLogDto[];
   productAuditLogs: ProductAuditLogDto[];
+  staffAuditLogs: StaffAuditLogEntry[];
   salesExportLogs: SalesExportLogDto[];
   idempotencyOrderIds: Record<string, string>;
   activeGuestUnpaidCount: number;
@@ -683,6 +696,227 @@ function createSeedState(): MockDbState {
     invoice: null,
   };
 
+  // Historical settled orders (2d, 4d, 12d ago) so Dashboard 7d/30d/12m & Sales TODAY/WEEKLY/MONTHLY show distinct WIB periods
+  const twoDaysAgoIso = new Date(Date.now() - 2 * 86_400_000).toISOString();
+  const fourDaysAgoIso = new Date(Date.now() - 4 * 86_400_000).toISOString();
+  const twelveDaysAgoIso = new Date(Date.now() - 12 * 86_400_000).toISOString();
+  const autoCancelledIso = new Date(Date.now() - 90 * 60_000).toISOString();
+
+  const histOrder1Id = '88888888-8888-4888-8888-888888888811';
+  const histItem1: OrderItemDto = {
+    id: '99999999-9999-4999-8999-999999999911',
+    order_id: histOrder1Id,
+    product_id: PROD_SIGNATURE_ID,
+    category_name_snapshot: 'Coffee',
+    product_name_snapshot: 'StarsGlu Signature Latte',
+    unit_base_price_idr: 30_000,
+    options_snapshot_json: [],
+    unit_total_idr: 30_000,
+    quantity: 3,
+    line_subtotal_idr: 90_000,
+    optional_request: null,
+  };
+  const histTotals1 = calculateOrderTotals(90_000, 0, 'CASH', true);
+  const histInvoice1: InvoiceDto = {
+    id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11',
+    order_id: histOrder1Id,
+    invoice_number: `INV-${formatWibDateKey(new Date(twoDaysAgoIso))}-2H7K9M`,
+    receipt_lookup_code: 'SGC-2H7K9M4P',
+    customer_name: 'Sinta',
+    table_code: 'T07',
+    payment_method: 'CASH',
+    subtotal_idr: histTotals1.subtotal_idr,
+    discount_idr: histTotals1.discount_idr,
+    net_product_sales_idr: histTotals1.taxable_idr,
+    tax_11_idr: histTotals1.tax_idr,
+    rounding_nominal_idr: histTotals1.rounding_adjustment_idr,
+    final_total_idr: histTotals1.final_total_idr,
+    cash_received_idr: 100_000,
+    cash_change_idr: 100_000 - histTotals1.final_total_idr,
+    payment_reference: null,
+    cashier_user_id: STAFF_CASHIER_ID,
+    cashier_username: 'cashier',
+    items_snapshot_json: [histItem1],
+    issued_at: twoDaysAgoIso,
+  };
+  const histOrder1: OrderDto = {
+    id: histOrder1Id,
+    slip_code: 'SLIP-2H7K',
+    receipt_lookup_code: 'SGC-2H7K9M4P',
+    source: 'CUSTOMER_QR',
+    table_code: 'T07',
+    customer_name: 'Sinta',
+    order_status: 'COMPLETED',
+    payment_status: 'PAID',
+    payment_method: 'CASH',
+    coupon_id: null,
+    coupon_code_snapshot: null,
+    ...histTotals1,
+    cancel_reason: null,
+    expires_at: twoDaysAgoIso,
+    paid_at: twoDaysAgoIso,
+    created_at: twoDaysAgoIso,
+    updated_at: twoDaysAgoIso,
+    items: [histItem1],
+    invoice: histInvoice1,
+  };
+
+  const histOrder2Id = '88888888-8888-4888-8888-888888888812';
+  const histItem2: OrderItemDto = {
+    id: '99999999-9999-4999-8999-999999999912',
+    order_id: histOrder2Id,
+    product_id: PROD_AMERICANO_ID,
+    category_name_snapshot: 'Coffee',
+    product_name_snapshot: 'Americano',
+    unit_base_price_idr: 25_000,
+    options_snapshot_json: [],
+    unit_total_idr: 25_000,
+    quantity: 4,
+    line_subtotal_idr: 100_000,
+    optional_request: null,
+  };
+  const histTotals2 = calculateOrderTotals(100_000, 20_000, 'QR', false);
+  const histInvoice2: InvoiceDto = {
+    id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12',
+    order_id: histOrder2Id,
+    invoice_number: `INV-${formatWibDateKey(new Date(fourDaysAgoIso))}-4J8N2Q`,
+    receipt_lookup_code: 'SGC-4J8N2Q7R',
+    customer_name: 'Bagas',
+    table_code: 'T11',
+    payment_method: 'QR',
+    subtotal_idr: histTotals2.subtotal_idr,
+    discount_idr: histTotals2.discount_idr,
+    net_product_sales_idr: histTotals2.taxable_idr,
+    tax_11_idr: histTotals2.tax_idr,
+    rounding_nominal_idr: histTotals2.rounding_adjustment_idr,
+    final_total_idr: histTotals2.final_total_idr,
+    cash_received_idr: null,
+    cash_change_idr: null,
+    payment_reference: 'QRIS-HIST-002',
+    cashier_user_id: STAFF_CASHIER_ID,
+    cashier_username: 'cashier',
+    items_snapshot_json: [histItem2],
+    issued_at: fourDaysAgoIso,
+  };
+  const histOrder2: OrderDto = {
+    id: histOrder2Id,
+    slip_code: 'SLIP-4J8N',
+    receipt_lookup_code: 'SGC-4J8N2Q7R',
+    source: 'CUSTOMER_QR',
+    table_code: 'T11',
+    customer_name: 'Bagas',
+    order_status: 'COMPLETED',
+    payment_status: 'PAID',
+    payment_method: 'QR',
+    coupon_id: COUPON_STARS20_ID,
+    coupon_code_snapshot: 'STARS20',
+    ...histTotals2,
+    cancel_reason: null,
+    expires_at: fourDaysAgoIso,
+    paid_at: fourDaysAgoIso,
+    created_at: fourDaysAgoIso,
+    updated_at: fourDaysAgoIso,
+    items: [histItem2],
+    invoice: histInvoice2,
+  };
+
+  const histOrder3Id = '88888888-8888-4888-8888-888888888813';
+  const histItem3: OrderItemDto = {
+    id: '99999999-9999-4999-8999-999999999913',
+    order_id: histOrder3Id,
+    product_id: PROD_MATCHA_ID,
+    category_name_snapshot: 'Non-Coffee',
+    product_name_snapshot: 'Matcha Latte',
+    unit_base_price_idr: 34_000,
+    options_snapshot_json: [],
+    unit_total_idr: 34_000,
+    quantity: 2,
+    line_subtotal_idr: 68_000,
+    optional_request: null,
+  };
+  const histTotals3 = calculateOrderTotals(68_000, 0, 'CASH', true);
+  const histInvoice3: InvoiceDto = {
+    id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa13',
+    order_id: histOrder3Id,
+    invoice_number: `INV-${formatWibDateKey(new Date(twelveDaysAgoIso))}-7P3W6V`,
+    receipt_lookup_code: 'SGC-7P3W6V2K',
+    customer_name: 'Lestari',
+    table_code: 'T03',
+    payment_method: 'CASH',
+    subtotal_idr: histTotals3.subtotal_idr,
+    discount_idr: histTotals3.discount_idr,
+    net_product_sales_idr: histTotals3.taxable_idr,
+    tax_11_idr: histTotals3.tax_idr,
+    rounding_nominal_idr: histTotals3.rounding_adjustment_idr,
+    final_total_idr: histTotals3.final_total_idr,
+    cash_received_idr: 80_000,
+    cash_change_idr: 80_000 - histTotals3.final_total_idr,
+    payment_reference: null,
+    cashier_user_id: STAFF_CASHIER_ID,
+    cashier_username: 'cashier',
+    items_snapshot_json: [histItem3],
+    issued_at: twelveDaysAgoIso,
+  };
+  const histOrder3: OrderDto = {
+    id: histOrder3Id,
+    slip_code: 'SLIP-7P3W',
+    receipt_lookup_code: 'SGC-7P3W6V2K',
+    source: 'CASHIER_WALK_IN',
+    table_code: 'COUNTER',
+    customer_name: 'Lestari',
+    order_status: 'COMPLETED',
+    payment_status: 'PAID',
+    payment_method: 'CASH',
+    coupon_id: null,
+    coupon_code_snapshot: null,
+    ...histTotals3,
+    cancel_reason: null,
+    expires_at: twelveDaysAgoIso,
+    paid_at: twelveDaysAgoIso,
+    created_at: twelveDaysAgoIso,
+    updated_at: twelveDaysAgoIso,
+    items: [histItem3],
+    invoice: histInvoice3,
+  };
+
+  // Seed 1 auto-cancelled unpaid order so /admin/orders showcases SYSTEM 30-min auto-cancel audit trail
+  const cancelledOrderId = '88888888-8888-4888-8888-888888888814';
+  const cancelledItem: OrderItemDto = {
+    id: '99999999-9999-4999-8999-999999999914',
+    order_id: cancelledOrderId,
+    product_id: PROD_AMERICANO_ID,
+    category_name_snapshot: 'Coffee',
+    product_name_snapshot: 'Americano',
+    unit_base_price_idr: 25_000,
+    options_snapshot_json: [],
+    unit_total_idr: 25_000,
+    quantity: 1,
+    line_subtotal_idr: 25_000,
+    optional_request: null,
+  };
+  const cancelledTotals = calculateOrderTotals(25_000, 0, 'QR', false);
+  const cancelledOrder: OrderDto = {
+    id: cancelledOrderId,
+    slip_code: 'SLIP-9Z3X',
+    receipt_lookup_code: null,
+    source: 'CUSTOMER_QR',
+    table_code: 'T14',
+    customer_name: 'Riko',
+    order_status: 'CANCELLED',
+    payment_status: 'UNPAID',
+    payment_method: 'QR',
+    coupon_id: null,
+    coupon_code_snapshot: null,
+    ...cancelledTotals,
+    cancel_reason: 'AUTO_CANCELLED_UNPAID_30M',
+    expires_at: autoCancelledIso,
+    paid_at: null,
+    created_at: new Date(Date.now() - 120 * 60_000).toISOString(),
+    updated_at: autoCancelledIso,
+    items: [cancelledItem],
+    invoice: null,
+  };
+
   const orderAuditLogs: OrderAuditLogDto[] = [
     {
       id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01',
@@ -695,6 +929,30 @@ function createSeedState(): MockDbState {
       before_snapshot_json: null,
       after_snapshot_json: { slip_code: 'SLIP-8K4M', total_idr: paidTotals.pre_rounding_total_idr },
       metadata_json: { table_code: 'T04' },
+      created_at: nowIso,
+    },
+    {
+      id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb03',
+      order_id: paidOrderId,
+      actor_type: 'STAFF',
+      actor_user_id: STAFF_CASHIER_ID,
+      actor_username: 'cashier',
+      actor_role: 'CASHIER',
+      action: 'ORDER_EDITED_BY_CASHIER',
+      before_snapshot_json: {
+        table_code: 'T04',
+        subtotal_idr: 38_000,
+        items: [{ name: 'Cappuccino Latte', qty: 1 }],
+      },
+      after_snapshot_json: {
+        table_code: 'T04',
+        subtotal_idr: 62_000,
+        items: [
+          { name: 'Cappuccino Latte', qty: 1 },
+          { name: 'Butter Croissant', qty: 1 },
+        ],
+      },
+      metadata_json: { note: 'Customer added Butter Croissant at counter' },
       created_at: nowIso,
     },
     {
@@ -714,6 +972,19 @@ function createSeedState(): MockDbState {
       metadata_json: { payment_method: 'CASH', dibuletin: true },
       created_at: nowIso,
     },
+    {
+      id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb04',
+      order_id: cancelledOrderId,
+      actor_type: 'SYSTEM',
+      actor_user_id: null,
+      actor_username: 'system-worker',
+      actor_role: 'SYSTEM',
+      action: 'AUTO_CANCELLED_UNPAID_30M',
+      before_snapshot_json: { order_status: 'WAITING_PAYMENT', payment_status: 'UNPAID' },
+      after_snapshot_json: { order_status: 'CANCELLED', cancel_reason: 'AUTO_CANCELLED_UNPAID_30M' },
+      metadata_json: { worker: 'unpaidAutoCancel' },
+      created_at: autoCancelledIso,
+    },
   ];
 
   const productAuditLogs: ProductAuditLogDto[] = [
@@ -730,6 +1001,20 @@ function createSeedState(): MockDbState {
     },
   ];
 
+  const staffAuditLogs: StaffAuditLogEntry[] = [
+    {
+      id: 'dddddddd-dddd-4ddd-8ddd-dddddddddd01',
+      staff_id: STAFF_CASHIER_ID,
+      target_username: 'cashier',
+      actor_user_id: STAFF_ADMIN_ID,
+      actor_username: 'admin',
+      actor_role: 'ADMIN',
+      action: 'STAFF_EMAIL_OTP_VERIFIED',
+      summary: 'Verified cashier account via 6-digit Email OTP.',
+      created_at: '2026-12-01T02:00:00Z',
+    },
+  ];
+
   return {
     categories,
     products,
@@ -739,10 +1024,20 @@ function createSeedState(): MockDbState {
     staffPasswords,
     staffOtps: {},
     currentStaffId: null,
-    orders: [waitingOrder, waitingCouponOrder, paidOrder, completedOrder],
-    invoices: [paidInvoice, completedInvoice],
+    orders: [
+      waitingOrder,
+      waitingCouponOrder,
+      paidOrder,
+      completedOrder,
+      cancelledOrder,
+      histOrder1,
+      histOrder2,
+      histOrder3,
+    ],
+    invoices: [paidInvoice, completedInvoice, histInvoice1, histInvoice2, histInvoice3],
     orderAuditLogs,
     productAuditLogs,
+    staffAuditLogs,
     salesExportLogs: [],
     idempotencyOrderIds: {},
     activeGuestUnpaidCount: 0,
@@ -1356,15 +1651,42 @@ export function toggleMockProductAvailability(
   return product;
 }
 
+function toWibIsoDate(isoOrDate: string | Date): string {
+  const key = formatWibDateKey(typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate);
+  return `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`;
+}
+
 export function computeDashboardSummary(range: DashboardRange): DashboardResponse {
+  const daysBack = range === '7d' ? 7 : range === '30d' ? 30 : 365;
+  const cutoffMs = Date.now() - daysBack * 86_400_000;
+  const scopedInvoices = db.invoices.filter((inv) => Date.parse(inv.issued_at) >= cutoffMs);
+
   const categoryMap = new Map<string, number>();
   const topProductsMap = new Map<string, TopProductSales>();
+  const seriesMap = new Map<string, { total_revenue_idr: number; rounding_nominal_idr: number }>();
+
+  // Pre-seed continuous daily buckets for 7d/30d or recent 7 points for clean Recharts presentation
+  const bucketCount = range === '7d' ? 7 : range === '30d' ? 10 : 6;
+  for (let i = bucketCount - 1; i >= 0; i -= 1) {
+    const label = toWibIsoDate(new Date(Date.now() - i * 86_400_000));
+    seriesMap.set(label, { total_revenue_idr: 0, rounding_nominal_idr: 0 });
+  }
+
   let totalRevenueIdr = 0;
   let totalRoundingIdr = 0;
 
-  for (const inv of db.invoices) {
+  for (const inv of scopedInvoices) {
     totalRevenueIdr += inv.final_total_idr;
     totalRoundingIdr += inv.rounding_nominal_idr;
+
+    const invDate = toWibIsoDate(inv.issued_at);
+    const existingPoint = seriesMap.get(invDate) ?? {
+      total_revenue_idr: 0,
+      rounding_nominal_idr: 0,
+    };
+    existingPoint.total_revenue_idr += inv.final_total_idr;
+    existingPoint.rounding_nominal_idr += inv.rounding_nominal_idr;
+    seriesMap.set(invDate, existingPoint);
 
     for (const item of inv.items_snapshot_json) {
       const catName = item.category_name_snapshot || 'Other';
@@ -1394,15 +1716,13 @@ export function computeDashboardSummary(range: DashboardRange): DashboardRespons
     amount_idr: totalRoundingIdr,
   });
 
-  const todayKey = formatWibDateKey(new Date());
-  const formattedToday = `${todayKey.slice(0, 4)}-${todayKey.slice(4, 6)}-${todayKey.slice(6, 8)}`;
-  const revenueSeries: RevenueSeriesPoint[] = [
-    {
-      date_wib: formattedToday,
-      total_revenue_idr: totalRevenueIdr,
-      rounding_nominal_idr: totalRoundingIdr,
-    },
-  ];
+  const revenueSeries: RevenueSeriesPoint[] = Array.from(seriesMap.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date_wib, vals]) => ({
+      date_wib,
+      total_revenue_idr: vals.total_revenue_idr,
+      rounding_nominal_idr: vals.rounding_nominal_idr,
+    }));
 
   const topProducts = Array.from(topProductsMap.values())
     .sort((a, b) => b.revenue_idr - a.revenue_idr)
@@ -1426,10 +1746,29 @@ export function computeDashboardSummary(range: DashboardRange): DashboardRespons
 export function computeSalesSummary(
   period: SalesPeriod,
   paymentMethodFilter?: string | null,
+  couponCodeFilter?: string | null,
 ): SalesSummaryResponse {
+  const now = new Date();
+  const todayKey = formatWibDateKey(now);
+  const weekCutoffMs = Date.now() - 6 * 86_400_000;
+  const currentMonthPrefix = todayKey.slice(0, 6);
+  const normalizedCoupon = (couponCodeFilter ?? '').trim().toUpperCase();
+
   const filteredInvoices = db.invoices.filter((inv) => {
+    const invKey = formatWibDateKey(new Date(inv.issued_at));
+    if (period === 'TODAY' && invKey !== todayKey) return false;
+    if (period === 'WEEKLY' && Date.parse(inv.issued_at) < weekCutoffMs) return false;
+    if (period === 'MONTHLY' && invKey.slice(0, 6) !== currentMonthPrefix) return false;
+
     if (paymentMethodFilter && paymentMethodFilter !== 'ALL') {
-      return inv.payment_method === paymentMethodFilter;
+      if (inv.payment_method !== paymentMethodFilter) return false;
+    }
+
+    if (normalizedCoupon) {
+      const parentOrder = db.orders.find((o) => o.id === inv.order_id);
+      if ((parentOrder?.coupon_code_snapshot ?? '').toUpperCase() !== normalizedCoupon) {
+        return false;
+      }
     }
     return true;
   });
@@ -1471,13 +1810,18 @@ export function computeSalesSummary(
     { category_name: 'Rounding Nominal', amount_idr: totalRoundingIdr },
   ];
 
-  const todayKey = formatWibDateKey(new Date());
-  const wibDate = `${todayKey.slice(0, 4)}-${todayKey.slice(4, 6)}-${todayKey.slice(6, 8)}`;
+  const wibToday = toWibIsoDate(now);
+  const wibFrom =
+    period === 'TODAY'
+      ? wibToday
+      : period === 'WEEKLY'
+        ? toWibIsoDate(new Date(weekCutoffMs))
+        : `${todayKey.slice(0, 4)}-${todayKey.slice(4, 6)}-01`;
 
   return {
     period,
-    date_from_wib: wibDate,
-    date_to_wib: wibDate,
+    date_from_wib: wibFrom,
+    date_to_wib: wibToday,
     invoice_count: filteredInvoices.length,
     gross_subtotal_idr: grossSubtotalIdr,
     total_discount_idr: totalDiscountIdr,

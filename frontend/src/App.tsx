@@ -1,7 +1,12 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { CheckCircle2 } from 'lucide-react';
-import { AdminShell } from './shared/shells';
-import { AuthProvider, useAuth } from './surfaces/auth/authContext';
+import { AdminCouponsPage } from './surfaces/admin/AdminCouponsPage';
+import { AdminDashboardPage } from './surfaces/admin/AdminDashboardPage';
+import { AdminOrdersPage } from './surfaces/admin/AdminOrdersPage';
+import { AdminProductsPage } from './surfaces/admin/AdminProductsPage';
+import { AdminSalesPage } from './surfaces/admin/AdminSalesPage';
+import { AdminStaffPage } from './surfaces/admin/AdminStaffPage';
+import { AdminTablesPage } from './surfaces/admin/AdminTablesPage';
+import { AuthProvider } from './surfaces/auth/authContext';
 import { StaffGuard } from './surfaces/auth/StaffGuard';
 import { StaffLoginPage } from './surfaces/auth/StaffLoginPage';
 import { CashierOrdersPage } from './surfaces/cashier/CashierOrdersPage';
@@ -9,28 +14,6 @@ import { CheckOrderPage } from './surfaces/customer/CheckOrderPage';
 import { CheckoutPage } from './surfaces/customer/CheckoutPage';
 import { LandingPage } from './surfaces/customer/LandingPage';
 import { MenuPage } from './surfaces/customer/MenuPage';
-
-function AdminSectionShellView({ pageTitle }: { pageTitle: string }) {
-  const { user, logout } = useAuth();
-
-  return (
-    <AdminShell
-      pageTitle={pageTitle}
-      staffName={user?.full_name ?? user?.username ?? 'Admin'}
-      onLogout={() => void logout()}
-    >
-      <div className="rounded-md bg-surface border border-border-subtle p-6">
-        <div className="flex items-center gap-2 text-status-success-text text-sm font-semibold">
-          <CheckCircle2 className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
-          <span>AdminShell layout active</span>
-        </div>
-        <p className="mt-2 text-sm text-text-secondary">
-          Ready for Stage 1 back-office implementation ({pageTitle}).
-        </p>
-      </div>
-    </AdminShell>
-  );
-}
 
 export function App() {
   return (
@@ -55,7 +38,7 @@ export function App() {
             path="/admin/dashboard"
             element={
               <StaffGuard allowedRoles={['ADMIN']}>
-                <AdminSectionShellView pageTitle="Dashboard Overview" />
+                <AdminDashboardPage />
               </StaffGuard>
             }
           />
@@ -63,7 +46,7 @@ export function App() {
             path="/admin/products"
             element={
               <StaffGuard allowedRoles={['ADMIN']}>
-                <AdminSectionShellView pageTitle="Products & Catalog" />
+                <AdminProductsPage />
               </StaffGuard>
             }
           />
@@ -71,7 +54,7 @@ export function App() {
             path="/admin/coupons"
             element={
               <StaffGuard allowedRoles={['ADMIN']}>
-                <AdminSectionShellView pageTitle="Discount Coupons" />
+                <AdminCouponsPage />
               </StaffGuard>
             }
           />
@@ -79,7 +62,7 @@ export function App() {
             path="/admin/orders"
             element={
               <StaffGuard allowedRoles={['ADMIN']}>
-                <AdminSectionShellView pageTitle="All Orders & Audit Explorer" />
+                <AdminOrdersPage />
               </StaffGuard>
             }
           />
@@ -87,7 +70,7 @@ export function App() {
             path="/admin/sales"
             element={
               <StaffGuard allowedRoles={['ADMIN']}>
-                <AdminSectionShellView pageTitle="Sales Summary & PDF Reporting" />
+                <AdminSalesPage />
               </StaffGuard>
             }
           />
@@ -95,7 +78,7 @@ export function App() {
             path="/admin/tables"
             element={
               <StaffGuard allowedRoles={['ADMIN']}>
-                <AdminSectionShellView pageTitle="Tables & Universal QR" />
+                <AdminTablesPage />
               </StaffGuard>
             }
           />
@@ -103,7 +86,7 @@ export function App() {
             path="/admin/staff"
             element={
               <StaffGuard allowedRoles={['ADMIN']}>
-                <AdminSectionShellView pageTitle="Staff & Email-OTP Onboarding" />
+                <AdminStaffPage />
               </StaffGuard>
             }
           />

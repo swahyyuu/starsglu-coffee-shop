@@ -291,6 +291,7 @@ export function AdminShell({
             {onLogout ? (
               <button
                 type="button"
+                aria-label="Logout"
                 onClick={onLogout}
                 className="inline-flex items-center gap-1.5 min-h-[40px] px-3 rounded-lg border border-border-strong bg-surface text-xs font-semibold text-text-primary hover:bg-surface-subtle transition-colors duration-150 cursor-pointer"
               >
