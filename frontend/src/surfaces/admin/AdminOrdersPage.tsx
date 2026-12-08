@@ -158,6 +158,7 @@ export function AdminOrdersPage() {
     <AdminShell
       pageTitle="All Orders & Audit Explorer"
       staffName={user?.full_name ?? user?.username ?? 'Admin'}
+      staffRole={user?.role}
       onLogout={() => void logout()}
     >
       <div className="space-y-5">

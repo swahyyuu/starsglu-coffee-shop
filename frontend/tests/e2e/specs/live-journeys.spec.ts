@@ -289,7 +289,16 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await expect(page.getByRole('dialog')).toBeHidden();
     await expect(page.getByTestId(`staff-row-${staffUsername}`)).toContainText('Active');
 
-    // Log in as newly activated CASHIER in fresh context & confirm 403 on /admin/*
+    // Verify ADMIN cannot modify DEVELOPER controls on /admin/staff and is blocked from /cashier/*
+    await expect(page.getByTestId('staff-toggle-status-developer')).toBeDisabled();
+    await expect(page.getByTestId('staff-reset-password-developer')).toBeDisabled();
+    const adminCashierProbe = await page.request.get('/api/v1/cashier/orders');
+    expect(adminCashierProbe.status()).toBe(403);
+    await page.goto('/cashier/orders');
+    await expect(page).toHaveURL(/\/admin\/dashboard/);
+    await page.goto('/admin/staff');
+
+    // Log in as newly activated CASHIER in fresh context & confirm 403 on /api/v1/admin/* + redirect /admin/* -> /cashier/orders
     const newCashierContext = await browser.newContext();
     const newCashierPage = await newCashierContext.newPage();
     const newCashierLogin = new StaffLoginPagePom(newCashierPage);
@@ -303,7 +312,7 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     expect(adminProbe.status()).toBe(403);
 
     await newCashierPage.goto('/admin/dashboard');
-    await expect(newCashierPage.getByText('403 FORBIDDEN')).toBeVisible();
+    await expect(newCashierPage).toHaveURL(/\/cashier\/orders/);
 
     // Admin deactivates the new CASHIER -> Redis session revoked immediately (401)
     await page
@@ -315,5 +324,20 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     expect(postRevokeMe.status()).toBe(401);
 
     await newCashierContext.close();
+
+    // Log in as DEVELOPER in fresh context & confirm full access across both surfaces
+    const devContext = await browser.newContext();
+    const devPage = await devContext.newPage();
+    const devLogin = new StaffLoginPagePom(devPage);
+    const devPos = new CashierOrdersPagePom(devPage);
+
+    await devLogin.goto();
+    await devLogin.login('developer', 'StarsGluDev#2026');
+    await expect(devPage).toHaveURL(/\/admin\/dashboard/);
+    await devPage.getByTestId('surface-switcher-to-cashier').click();
+    await devPos.expectLoaded();
+    await devPage.getByTestId('surface-switcher-to-admin').click();
+    await expect(devPage).toHaveURL(/\/admin\/dashboard/);
+    await devContext.close();
   });
 });

@@ -26,6 +26,7 @@ describe('Cashier POS SSE Stream, Unpaid Edit, Availability Guard, Dibuletin & I
   const app = buildApp({ logger: false, pool, redis: redis.client });
 
   let baseUrl = '';
+  let devCookie = '';
   let adminCookie = '';
   let cashierCookie = '';
 
@@ -43,6 +44,14 @@ describe('Cashier POS SSE Stream, Unpaid Edit, Availability Guard, Dibuletin & I
     await redis.client.del('ratelimit:unpaid-ip:127.0.0.1', 'ratelimit:lookup-fail:127.0.0.1');
 
     baseUrl = await app.listen({ port: 0, host: '127.0.0.1' });
+
+    const devLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'developer', password: 'StarsGluDev#2026' }),
+    });
+    expect(devLoginRes.status).toBe(200);
+    devCookie = `starsglu_staff_sid=${extractCookieValue(devLoginRes, 'starsglu_staff_sid')}`;
 
     const adminLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
       method: 'POST',
@@ -75,9 +84,19 @@ describe('Cashier POS SSE Stream, Unpaid Edit, Availability Guard, Dibuletin & I
     await pool.end();
   });
 
-  it('requires authentication on cashier order routes and lists active queue via GET /api/v1/cashier/orders', async () => {
+  it('requires authentication on cashier order routes, blocks ADMIN (403), allows CASHIER & DEVELOPER (200)', async () => {
     const unauthRes = await fetch(`${baseUrl}/api/v1/cashier/orders`);
     expect(unauthRes.status).toBe(401);
+
+    const adminForbiddenRes = await fetch(`${baseUrl}/api/v1/cashier/orders`, {
+      headers: { cookie: adminCookie },
+    });
+    expect(adminForbiddenRes.status).toBe(403);
+
+    const devOrdersRes = await fetch(`${baseUrl}/api/v1/cashier/orders`, {
+      headers: { cookie: devCookie },
+    });
+    expect(devOrdersRes.status).toBe(200);
 
     const walkInRes = await fetch(`${baseUrl}/api/v1/cashier/orders/walk-in`, {
       method: 'POST',

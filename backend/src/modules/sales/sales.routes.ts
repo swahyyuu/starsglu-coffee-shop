@@ -8,7 +8,7 @@ import {
 } from './sales.service.js';
 
 export async function salesRoutes(app: FastifyInstance): Promise<void> {
-  const adminOnly = requireStaffRole(['ADMIN']);
+  const adminOnly = requireStaffRole(['ADMIN', 'DEVELOPER']);
 
   app.get('/api/v1/admin/dashboard', { preHandler: adminOnly }, async (request, reply) => {
     const { pool } = app.starsgluInfra;

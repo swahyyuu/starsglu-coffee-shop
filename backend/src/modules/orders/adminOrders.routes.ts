@@ -83,7 +83,7 @@ interface OrderAuditRow {
 }
 
 export async function adminOrdersRoutes(app: FastifyInstance): Promise<void> {
-  const adminOnly = requireStaffRole(['ADMIN']);
+  const adminOnly = requireStaffRole(['ADMIN', 'DEVELOPER']);
 
   app.get('/api/v1/admin/orders', { preHandler: adminOnly }, async (request, reply) => {
     const rawQuery = (request.query ?? {}) as Record<string, unknown>;

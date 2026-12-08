@@ -23,8 +23,8 @@ const GUEST_SESSION_COOKIE = 'guest_session_id';
 const GUEST_SESSION_TTL_SECONDS = 7_200; // 2-hour sliding TTL
 
 export async function catalogRoutes(app: FastifyInstance): Promise<void> {
-  const adminOnly = requireStaffRole(['ADMIN']);
-  const cashierOrAdmin = requireStaffRole(['CASHIER', 'ADMIN']);
+  const adminOnly = requireStaffRole(['ADMIN', 'DEVELOPER']);
+  const cashierOnly = requireStaffRole(['CASHIER', 'DEVELOPER']);
 
   // === Public Customer Menu ===
   app.get<{ Querystring: MenuQueryFilters }>('/api/v1/menu', async (request, reply) => {
@@ -53,10 +53,10 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
     return reply.code(200).send(menu);
   });
 
-  // === Cashier & Admin Availability Toggle ===
+  // === Cashier & Developer Availability Toggle ===
   app.patch<{ Params: { productId: string } }>(
     '/api/v1/cashier/products/:productId/availability',
-    { preHandler: cashierOrAdmin },
+    { preHandler: cashierOnly },
     async (request, reply) => {
       const { pool, redis } = app.starsgluInfra;
       const updated = await toggleProductAvailability(

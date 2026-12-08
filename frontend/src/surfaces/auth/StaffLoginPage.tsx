@@ -11,7 +11,7 @@ interface LocationState {
 }
 
 function getDefaultRouteForRole(role: StaffRole): string {
-  return role === 'ADMIN' ? '/admin/dashboard' : '/cashier/orders';
+  return role === 'CASHIER' ? '/cashier/orders' : '/admin/dashboard';
 }
 
 function resolvePostLoginDestination(role: StaffRole, requestedFrom?: string): string {
@@ -21,6 +21,9 @@ function resolvePostLoginDestination(role: StaffRole, requestedFrom?: string): s
   if (role === 'CASHIER' && requestedFrom.startsWith('/admin')) {
     return '/cashier/orders';
   }
+  if (role === 'ADMIN' && requestedFrom.startsWith('/cashier')) {
+    return '/admin/dashboard';
+  }
   return requestedFrom;
 }
 
@@ -29,6 +32,7 @@ export function StaffLoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const locationState = (location.state as LocationState | null) ?? null;
+  const timeoutReason = new URLSearchParams(location.search).get('reason') === 'timeout';
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -132,6 +136,16 @@ export function StaffLoginPage() {
           </div>
 
           <form onSubmit={(e) => void handleSubmit(e)} noValidate className="p-6 space-y-4">
+            {timeoutReason && !authError ? (
+              <div data-testid="session-timeout-banner">
+                <ErrorBanner
+                  tone="warning"
+                  title="Session timed out"
+                  message="You were signed out after 15 minutes of inactivity. Please sign in again."
+                />
+              </div>
+            ) : null}
+
             {authError ? (
               <ErrorBanner
                 tone={authError.tone}

@@ -16,7 +16,7 @@ export const uuidSchema = z.string().uuid();
 export const nonNegativeIntIdrSchema = z.number().int().min(0);
 export const positiveIntIdrSchema = z.number().int().positive();
 
-export const staffRoleSchema = z.enum(['ADMIN', 'CASHIER']);
+export const staffRoleSchema = z.enum(['DEVELOPER', 'ADMIN', 'CASHIER']);
 export type StaffRole = z.infer<typeof staffRoleSchema>;
 
 export const staffStatusSchema = z.enum([
@@ -65,7 +65,7 @@ export const apiErrorResponseSchema = z.object({
   error: z.object({
     code: z.string().min(1),
     message: z.string().min(1),
-    details: z.record(z.unknown()).optional(),
+    details: z.record(z.string(), z.unknown()).optional(),
   }),
 });
 export type ApiErrorResponse = z.infer<typeof apiErrorResponseSchema>;
@@ -317,9 +317,7 @@ export type OrderDto = z.infer<typeof orderDtoSchema>;
 export const verifyPaymentRequestSchema = z
   .object({
     availability_confirmed: z.literal(true, {
-      errorMap: () => ({
-        message: 'Face-to-face item availability confirmation is required',
-      }),
+      message: 'Face-to-face item availability confirmation is required',
     }),
     confirmed_payment_method: paymentMethodSchema,
     apply_cash_rounding: z.boolean(),
@@ -391,9 +389,9 @@ export const orderAuditLogDtoSchema = z.object({
   actor_username: z.string().nullable().optional(),
   actor_role: z.string().nullable(),
   action: z.string().min(1),
-  before_snapshot_json: z.record(z.unknown()).nullable(),
-  after_snapshot_json: z.record(z.unknown()).nullable(),
-  metadata_json: z.record(z.unknown()).nullable(),
+  before_snapshot_json: z.record(z.string(), z.unknown()).nullable(),
+  after_snapshot_json: z.record(z.string(), z.unknown()).nullable(),
+  metadata_json: z.record(z.string(), z.unknown()).nullable(),
   created_at: z.string(),
 });
 export type OrderAuditLogDto = z.infer<typeof orderAuditLogDtoSchema>;
@@ -405,8 +403,8 @@ export const productAuditLogDtoSchema = z.object({
   actor_username: z.string().nullable().optional(),
   actor_role: z.string().min(1),
   action: z.string().min(1),
-  before_snapshot_json: z.record(z.unknown()).nullable(),
-  after_snapshot_json: z.record(z.unknown()).nullable(),
+  before_snapshot_json: z.record(z.string(), z.unknown()).nullable(),
+  after_snapshot_json: z.record(z.string(), z.unknown()).nullable(),
   created_at: z.string(),
 });
 export type ProductAuditLogDto = z.infer<typeof productAuditLogDtoSchema>;
@@ -416,7 +414,7 @@ export const salesExportLogDtoSchema = z.object({
   actor_user_id: uuidSchema,
   actor_username: z.string().optional(),
   period: salesPeriodSchema,
-  filter_snapshot_json: z.record(z.unknown()),
+  filter_snapshot_json: z.record(z.string(), z.unknown()),
   invoice_count: z.number().int().min(0),
   total_revenue_idr: nonNegativeIntIdrSchema,
   total_rounding_nominal_idr: nonNegativeIntIdrSchema,
@@ -537,6 +535,11 @@ export const updateStaffStatusRequestSchema = z.object({
   status: z.enum(['ACTIVE', 'DEACTIVATED']),
 });
 export type UpdateStaffStatusRequest = z.infer<typeof updateStaffStatusRequestSchema>;
+
+export const updateStaffRoleRequestSchema = z.object({
+  role: staffRoleSchema,
+});
+export type UpdateStaffRoleRequest = z.infer<typeof updateStaffRoleRequestSchema>;
 
 // === Realtime SSE Events ===
 export const sseOrderEventSchema = z.object({

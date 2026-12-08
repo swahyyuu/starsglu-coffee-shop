@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { Bell, BellOff, LogOut, RefreshCw, Wifi, WifiOff } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Bell, BellOff, LayoutDashboard, LogOut, RefreshCw, Wifi, WifiOff } from 'lucide-react';
 import { formatWibDateDisplay, type StaffRole } from '@starsglu/contracts';
 import { BrandMark } from '../components/BrandMark';
 
@@ -113,6 +114,17 @@ export function CashierShell({
 
           <div className="flex items-center gap-2 flex-wrap">
             {topBarActions}
+
+            {staffRole === 'DEVELOPER' ? (
+              <Link
+                to="/admin/dashboard"
+                data-testid="surface-switcher-to-admin"
+                className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-md border border-storm-green bg-vivid-cyan text-text-on-cyan text-xs font-semibold hover:opacity-90 transition-opacity"
+              >
+                <LayoutDashboard className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                <span>Switch to Admin</span>
+              </Link>
+            ) : null}
 
             <span
               className={[

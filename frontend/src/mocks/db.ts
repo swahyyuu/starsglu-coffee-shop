@@ -59,6 +59,7 @@ export const PROD_CROISSANT_ID = '22222222-2222-4222-8222-222222222205';
 const COUPON_STARS20_ID = '33333333-3333-4333-8333-333333333301';
 const COUPON_FLASH10_ID = '33333333-3333-4333-8333-333333333302';
 
+const STAFF_DEV_ID = '44444444-4444-4444-8444-444444444400';
 const STAFF_ADMIN_ID = '44444444-4444-4444-8444-444444444401';
 const STAFF_CASHIER_ID = '44444444-4444-4444-8444-444444444402';
 
@@ -376,6 +377,11 @@ function createSeedState(): MockDbState {
       table_code: 'COUNTER',
       is_active: true,
     },
+    {
+      id: '77777777-7777-4777-8777-000000000098',
+      table_code: 'TAKE_AWAY',
+      is_active: true,
+    },
   ];
 
   const coupons: CouponDto[] = [
@@ -409,6 +415,17 @@ function createSeedState(): MockDbState {
 
   const staffUsers: StaffUserDto[] = [
     {
+      id: STAFF_DEV_ID,
+      username: 'developer',
+      email: 'developer@starsglu.id',
+      phone_number: '081200000001',
+      full_name: 'Alex Developer',
+      role: 'DEVELOPER',
+      status: 'ACTIVE',
+      email_verified_at: '2026-12-01T02:00:00Z',
+      created_at: '2026-12-01T02:00:00Z',
+    },
+    {
       id: STAFF_ADMIN_ID,
       username: 'admin',
       email: 'admin@starsglu.id',
@@ -433,6 +450,7 @@ function createSeedState(): MockDbState {
   ];
 
   const staffPasswords: Record<string, string> = {
+    [STAFF_DEV_ID]: 'StarsGlu#2026',
     [STAFF_ADMIN_ID]: 'StarsGlu#2026',
     [STAFF_CASHIER_ID]: 'StarsGlu#2026',
   };

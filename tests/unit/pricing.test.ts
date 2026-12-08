@@ -148,12 +148,15 @@ test('password complexity and identifier regexes match PRD FR-06 and FR-07', () 
   assert.equal(validatePasswordStrength('StarsGlu#2026').valid, true);
 
   assert.equal(SGC_CODE_REGEX.test('SGC-8K4M9P2X'), true);
+  assert.equal(SGC_CODE_REGEX.test('SGC-8K4M9P'), true);
   assert.equal(SGC_CODE_REGEX.test('SGC-0O1I9P2X'), false);
+  assert.equal(SGC_CODE_REGEX.test('SGC-0O1I9P'), false);
   assert.equal(SLIP_CODE_REGEX.test('SLIP-8K4M'), true);
   assert.equal(SLIP_CODE_REGEX.test('SLIP-0O1I'), false);
   assert.equal(INVOICE_NUMBER_REGEX.test('INV-20261207-9X4K2P'), true);
   assert.equal(TABLE_CODE_REGEX.test('T04'), true);
   assert.equal(TABLE_CODE_REGEX.test('COUNTER'), true);
+  assert.equal(TABLE_CODE_REGEX.test('TAKE_AWAY'), true);
   assert.equal(COUPON_CODE_REGEX.test('STARS20'), true);
   assert.equal(PHONE_ID_REGEX.test('+6281234567890'), true);
   assert.equal(PHONE_ID_REGEX.test('081234567890'), true);

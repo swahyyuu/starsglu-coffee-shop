@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none">
+  <defs>
+    <radialGradient id="bg-hoj" cx="50%" cy="42%" r="60%">
+      <stop offset="0%" stop-color="#F8FAFB" />
+      <stop offset="100%" stop-color="#E7ECEE" />
+    </radialGradient>
+    <radialGradient id="foam-hoj" cx="50%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#FAF0E4" />
+      <stop offset="65%" stop-color="#BA8D63" />
+      <stop offset="100%" stop-color="#7B5232" />
+    </radialGradient>
+  </defs>
+  <rect width="400" height="400" fill="url(#bg-hoj)" />
+  <ellipse cx="200" cy="316" rx="74" ry="16" fill="#0F282F" fill-opacity="0.15" />
+  <ellipse cx="200" cy="304" rx="86" ry="16" fill="#FFFFFF" stroke="#DCE4E7" stroke-width="2" />
+  <path d="M276 178 C312 178, 314 240, 268 248" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round" />
+  <path d="M114 148 L286 148 C282 238, 258 298, 200 298 C142 298, 118 238, 114 148 Z" fill="#F4F7F8" stroke="#DCE4E7" stroke-width="2" />
+  <ellipse cx="200" cy="148" rx="86" ry="26" fill="#E5ECEF" />
+  <ellipse cx="200" cy="147" rx="77" ry="21" fill="url(#foam-hoj)" />
+  <circle cx="200" cy="147" r="16" fill="#FFF9F2" fill-opacity="0.88" />
+  <path d="M200 137 C192 142, 192 152, 200 157 C208 152, 208 142, 200 137 Z" fill="#7B5232" fill-opacity="0.35" />
+</svg>

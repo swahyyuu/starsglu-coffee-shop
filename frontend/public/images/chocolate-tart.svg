@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none">
+  <defs>
+    <radialGradient id="bg-trt" cx="50%" cy="42%" r="60%">
+      <stop offset="0%" stop-color="#F8FAFB" />
+      <stop offset="100%" stop-color="#E7ECEE" />
+    </radialGradient>
+    <radialGradient id="ganache-trt" cx="45%" cy="40%" r="60%">
+      <stop offset="0%" stop-color="#5A3322" />
+      <stop offset="100%" stop-color="#2B160D" />
+    </radialGradient>
+  </defs>
+  <rect width="400" height="400" fill="url(#bg-trt)" />
+  <ellipse cx="200" cy="296" rx="112" ry="30" fill="#0F282F" fill-opacity="0.14" />
+  <ellipse cx="200" cy="282" rx="116" ry="34" fill="#FFFFFF" stroke="#DCE4E7" stroke-width="2" />
+  <ellipse cx="200" cy="280" rx="86" ry="22" fill="#F1F5F6" />
+  <!-- Tart Crust -->
+  <path d="M122 214 L278 214 L264 268 C258 282, 232 290, 200 290 C168 290, 142 282, 136 268 Z" fill="#C98E4B" />
+  <ellipse cx="200" cy="214" rx="78" ry="24" fill="#DDA665" />
+  <!-- Dark Ganache -->
+  <ellipse cx="200" cy="213" rx="68" ry="19" fill="url(#ganache-trt)" />
+  <!-- Gold Leaf & Berry Accent -->
+  <path d="M188 202 Q204 192 216 204 Q202 214 188 202 Z" fill="#E6B84D" fill-opacity="0.85" />
+  <circle cx="218" cy="206" r="8" fill="#8C1D40" />
+  <circle cx="215" cy="203" r="2.5" fill="#FFFFFF" fill-opacity="0.55" />
+</svg>

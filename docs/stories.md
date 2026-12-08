@@ -171,3 +171,33 @@
   1. Prometheus scrapes `/metrics`; Grafana visualizes API p95 latency, active SSE connections, orders created, and 30-min auto-cancellations.
   2. Kubernetes `CronJob` executes encrypted daily `pg_dump` to S3/MinIO backup bucket, and a staging restore drill verifies 100% invoice/audit integrity.
   3. Production SMTP secret delivers real 6-digit Email OTP to a live Admin/Cashier inbox.
+
+---
+
+## Epic 3.5 — Stage 2.5: V1.1 Stabilization & Delta (`Batches 2.5A–2.5D`)
+
+### Batch 2.5A — Foundation, Schema, 3-Tier RBAC, Idle Timeout & Rich Seed Data
+1. [x] **Item #1 (Graphify Baseline & Hygiene):** Ignore `graphify-out/` in `.gitignore` and generate AST graph/report across `shared/contracts`, `backend/src`, and `frontend/src`.
+2. [x] **Item #2 (V1.1 Delta Specs):** Lock rules `A1`–`E1` across `PRD.md`, `Architecture.md`, `stories.md`, and `PLAN.md`.
+3. [x] **Item #3 (`zod` Security Upgrade):** Upgrade `zod` to `>= 4.6.7` in `shared/` & `backend/` so `npm audit --omit=dev --audit-level=high` passes with `0` vulnerabilities.
+4. [x] **Item #4 (Additive Migration `002_stage25_delta.sql`):** Add `'DEVELOPER'` to `staff_role`, create `store_settings` singleton (`service_charge_idr = 2000`), add `service_charge_idr` to `orders`/`invoices`, add `TAKE_AWAY` table support, add `coupons.terms_description` & `conditions_json`, and allow 6/8-char `SGC-` order codes.
+5. [x] **Item #5 (3-Tier RBAC `C1`):** Enforce `CASHIER` (`/cashier/*` only), `ADMIN` (`/admin/*` only + cannot edit `DEVELOPER`), and `DEVELOPER` (full access + surface switcher) across contracts, backend guards, MSW mocks, and frontend shells/guards.
+6. [x] **Item #6 (15-Min Idle Auto-Logout `E1` & Rich Idempotent Seed Data):** Enforce `900s` (`STAFF_IDLE_TIMEOUT_SECONDS`) Redis sliding idle timeout (`SESSION_IDLE_TIMEOUT` + 60s countdown modal -> `/login?reason=timeout`) and expand `seed.ts` with `developer`/`admin`/`cashier`, 10 products + SVGs, 4 coupons (incl. T&C-ready coupons), and 10 realistic dummy orders/invoices.
+
+### Batch 2.5B — Service Charge, Tax Separation & Coupon T&C Engine *(Pending)*
+7. [ ] **Item #7 (`B1` Service Charge Application):** Apply `store_settings.service_charge_idr` across Table, Counter, and Take Away orders.
+8. [ ] **Item #8 (`B1` Tax Payable Separation):** Compute `11%` PB1 Tax on `(Discounted Subtotal + Service Charge)` and separate Government Tax Payable from Net Shop Revenue.
+9. [ ] **Item #9 (Admin Store Settings UI & API):** Admin/Developer UI and audited endpoint to update `service_charge_idr`.
+10. [ ] **Item #10 (Coupon T&C Engine):** Enforce `coupons.terms_description` & `conditions_json` min-qty category/product rules across Checkout, Cashier, and Admin.
+
+### Batch 2.5C — Unified 6-Char Code, URL Canonicalization & Customer/POS UX *(Pending)*
+11. [ ] **Item #11 (`A1` Unified 6-Char `SGC-XXXXXX` Code):** Generate 6-char code at order creation and enable immediate `/check-order` tracking (`WAITING_PAYMENT`–`COMPLETED`).
+12. [ ] **Item #12 (`D1` Strict URL/Param Canonicalization):** Strip invalid/custom query params via `replace` navigation (preserving allowlisted params like `?table=T01..T20`) and reset search/filter state on refresh.
+13. [ ] **Item #13 (Customer Order Destination & Tracker Polish):** Wire `TAKE_AWAY` / table UX and unified `SGC-XXXXXX` slip/tracker flow.
+14. [ ] **Item #14 (Cashier POS & Thermal Receipt Updates):** Display Service Charge, separated Tax Payable, `TAKE_AWAY`, and `SGC-XXXXXX` on POS & thermal print view.
+
+### Batch 2.5D — Admin Financial Reports, Audit Polish & Regression Gate *(Pending)*
+15. [ ] **Item #15 (Admin Dashboard & Sales Net Revenue Reconciliation):** Update KPIs & charts for `Net Shop Revenue` (`Net Product Sales + Service Charge + Cash Rounding`) vs `Government Tax Payable`.
+16. [ ] **Item #16 (Admin Sales PDF Export Updates):** Mirror Service Charge, separated PB1 Tax Payable, and Net Shop Revenue in PDF exports.
+17. [ ] **Item #17 (System/Audit Polish):** Finalize `DEVELOPER`-only audit/system view polish and staff edit audit coverage.
+18. [ ] **Item #18 (Stage 2.5 Verification Gate):** Full Playwright `@live` + `@mock` + `axe-core` WCAG 2.1 AA + Graphify zero-cycle gate.

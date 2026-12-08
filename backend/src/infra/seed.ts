@@ -2,6 +2,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import argon2 from 'argon2';
 import type { Pool } from 'pg';
+import {
+  calculateCouponDiscountIdr,
+  calculateOrderTotals,
+  formatWibDateKey,
+  type OrderItemOptionSnapshot,
+  type OrderSource,
+  type OrderStatus,
+  type PaymentMethod,
+} from '@starsglu/contracts';
 import { createPgPool, withTransaction } from './db.js';
 
 const CAT_COFFEE_ID = '11111111-1111-4111-8111-111111111101';
@@ -13,10 +22,18 @@ const PROD_SIGNATURE_ID = '22222222-2222-4222-8222-222222222202';
 const PROD_AMERICANO_ID = '22222222-2222-4222-8222-222222222203';
 const PROD_MATCHA_ID = '22222222-2222-4222-8222-222222222204';
 const PROD_CROISSANT_ID = '22222222-2222-4222-8222-222222222205';
+const PROD_CARAMEL_MACCHIATO_ID = '22222222-2222-4222-8222-222222222206';
+const PROD_COLD_BREW_TONIC_ID = '22222222-2222-4222-8222-222222222207';
+const PROD_HOJICHA_ID = '22222222-2222-4222-8222-222222222208';
+const PROD_CHOC_TART_ID = '22222222-2222-4222-8222-222222222209';
+const PROD_ALMOND_FINANCIER_ID = '22222222-2222-4222-8222-222222222210';
 
 const COUPON_STARS20_ID = '33333333-3333-4333-8333-333333333301';
 const COUPON_FLASH10_ID = '33333333-3333-4333-8333-333333333302';
+const COUPON_PASTRYCOMBO_ID = '33333333-3333-4333-8333-333333333303';
+const COUPON_WEEKEND10K_ID = '33333333-3333-4333-8333-333333333304';
 
+const STAFF_DEV_ID = '44444444-4444-4444-8444-444444444400';
 const STAFF_ADMIN_ID = '44444444-4444-4444-8444-444444444401';
 const STAFF_CASHIER_ID = '44444444-4444-4444-8444-444444444402';
 
@@ -39,6 +56,7 @@ interface SeedOptionGroup {
 interface SeedProduct {
   id: string;
   categoryId: string;
+  categoryName: string;
   name: string;
   description: string;
   priceIdr: number;
@@ -163,10 +181,37 @@ function buildBeverageOptionGroups(seedSuffix: string): SeedOptionGroup[] {
   ];
 }
 
+function buildPastryOptionGroups(seedSuffix: string): SeedOptionGroup[] {
+  return [
+    {
+      id: `55555555-5555-4555-8555-${seedSuffix}000001`,
+      name: 'Serving',
+      selectionType: 'SINGLE',
+      isRequired: false,
+      displayOrder: 1,
+      options: [
+        {
+          id: `66666666-6666-4666-8666-${seedSuffix}000101`,
+          name: 'Warmed',
+          priceDeltaIdr: 0,
+          displayOrder: 1,
+        },
+        {
+          id: `66666666-6666-4666-8666-${seedSuffix}000102`,
+          name: 'Room Temperature',
+          priceDeltaIdr: 0,
+          displayOrder: 2,
+        },
+      ],
+    },
+  ];
+}
+
 const SEED_PRODUCTS: SeedProduct[] = [
   {
     id: PROD_CAPPUCCINO_ID,
     categoryId: CAT_COFFEE_ID,
+    categoryName: 'Coffee',
     name: 'Cappuccino Latte',
     description: 'Double shot house Arabica with silky steamed milk microfoam.',
     priceIdr: 32_000,
@@ -177,6 +222,7 @@ const SEED_PRODUCTS: SeedProduct[] = [
   {
     id: PROD_SIGNATURE_ID,
     categoryId: CAT_COFFEE_ID,
+    categoryName: 'Coffee',
     name: 'StarsGlu Signature Latte',
     description: 'Signature palm-caramel espresso shaken with cold textured milk.',
     priceIdr: 30_000,
@@ -187,6 +233,7 @@ const SEED_PRODUCTS: SeedProduct[] = [
   {
     id: PROD_AMERICANO_ID,
     categoryId: CAT_COFFEE_ID,
+    categoryName: 'Coffee',
     name: 'Americano',
     description: 'Clean double-ristretto espresso pulled over filtered water.',
     priceIdr: 25_000,
@@ -197,6 +244,7 @@ const SEED_PRODUCTS: SeedProduct[] = [
   {
     id: PROD_MATCHA_ID,
     categoryId: CAT_NON_COFFEE_ID,
+    categoryName: 'Non-Coffee',
     name: 'Matcha Latte',
     description: 'Ceremonial Uji matcha whisked fresh with creamy milk.',
     priceIdr: 34_000,
@@ -207,56 +255,495 @@ const SEED_PRODUCTS: SeedProduct[] = [
   {
     id: PROD_CROISSANT_ID,
     categoryId: CAT_PASTRIES_ID,
+    categoryName: 'Pastries',
     name: 'Butter Croissant',
     description: 'Flaky French-butter laminated pastry baked every morning.',
     priceIdr: 24_000,
     imageKey: 'products/butter-croissant.svg',
     imageUrl: '/images/butter-croissant.svg',
-    optionGroups: [
-      {
-        id: '55555555-5555-4555-8555-000005000001',
-        name: 'Serving',
-        selectionType: 'SINGLE',
-        isRequired: false,
-        displayOrder: 1,
-        options: [
-          {
-            id: '66666666-6666-4666-8666-000005000101',
-            name: 'Warmed',
-            priceDeltaIdr: 0,
-            displayOrder: 1,
-          },
-          {
-            id: '66666666-6666-4666-8666-000005000102',
-            name: 'Room Temperature',
-            priceDeltaIdr: 0,
-            displayOrder: 2,
-          },
-        ],
-      },
-    ],
+    optionGroups: buildPastryOptionGroups('000005'),
+  },
+  {
+    id: PROD_CARAMEL_MACCHIATO_ID,
+    categoryId: CAT_COFFEE_ID,
+    categoryName: 'Coffee',
+    name: 'Caramel Macchiato',
+    description: 'Velvety vanilla milk layered with espresso and house salted caramel.',
+    priceIdr: 36_000,
+    imageKey: 'products/caramel-macchiato.svg',
+    imageUrl: '/images/caramel-macchiato.svg',
+    optionGroups: buildBeverageOptionGroups('000006'),
+  },
+  {
+    id: PROD_COLD_BREW_TONIC_ID,
+    categoryId: CAT_COFFEE_ID,
+    categoryName: 'Coffee',
+    name: 'Cold Brew Tonic',
+    description: '18-hour single-origin cold brew poured over botanical tonic and citrus.',
+    priceIdr: 33_000,
+    imageKey: 'products/cold-brew-tonic.svg',
+    imageUrl: '/images/cold-brew-tonic.svg',
+    optionGroups: buildBeverageOptionGroups('000007'),
+  },
+  {
+    id: PROD_HOJICHA_ID,
+    categoryId: CAT_NON_COFFEE_ID,
+    categoryName: 'Non-Coffee',
+    name: 'Hojicha Latte',
+    description: 'Slow-roasted Kyoto green tea whisked with silky steamed milk.',
+    priceIdr: 35_000,
+    imageKey: 'products/hojicha-latte.svg',
+    imageUrl: '/images/hojicha-latte.svg',
+    optionGroups: buildBeverageOptionGroups('000008'),
+  },
+  {
+    id: PROD_CHOC_TART_ID,
+    categoryId: CAT_PASTRIES_ID,
+    categoryName: 'Pastries',
+    name: 'Artisan Chocolate Tart',
+    description: 'Crisp cacao shell filled with rich 70% dark chocolate ganache.',
+    priceIdr: 28_000,
+    imageKey: 'products/chocolate-tart.svg',
+    imageUrl: '/images/chocolate-tart.svg',
+    optionGroups: buildPastryOptionGroups('000009'),
+  },
+  {
+    id: PROD_ALMOND_FINANCIER_ID,
+    categoryId: CAT_PASTRIES_ID,
+    categoryName: 'Pastries',
+    name: 'Almond Financier',
+    description: 'Brown-butter almond tea cake topped with toasted almond flakes.',
+    priceIdr: 22_000,
+    imageKey: 'products/almond-financier.svg',
+    imageUrl: '/images/almond-financier.svg',
+    optionGroups: buildPastryOptionGroups('000010'),
   },
 ];
 
+interface SeedOrderItemSpec {
+  id: string;
+  productId: string;
+  quantity: number;
+  options: OrderItemOptionSnapshot[];
+  optionalRequest: string | null;
+}
+
+interface SeedOrderSpec {
+  id: string;
+  slipCode: string;
+  receiptLookupCode: string | null;
+  invoiceId: string | null;
+  invoiceSuffix: string | null;
+  source: OrderSource;
+  tableCode: string;
+  customerName: string;
+  orderStatus: OrderStatus;
+  paymentMethod: PaymentMethod;
+  applyCashRounding: boolean;
+  couponId: string | null;
+  couponCode: string | null;
+  couponDiscountType: 'PERCENT' | 'FIXED' | null;
+  couponDiscountValue: number;
+  couponMinSubtotal: number;
+  cashReceivedIdr: number | null;
+  paymentReference: string | null;
+  createdAtIso: string;
+  expiresAtIso: string;
+  items: SeedOrderItemSpec[];
+}
+
+function buildSeedOrders(): SeedOrderSpec[] {
+  const now = Date.now();
+  const isoAgo = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+  const isoAhead = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
+
+  // Historical dates strictly before 2026-12-06 so Stage 2 WIB boundary tests (2026-12-06 / 2026-12-07) stay isolated
+  return [
+    {
+      id: '88888888-8888-4888-8888-888888888801',
+      slipCode: 'SLIP-SD23',
+      receiptLookupCode: 'SGC-SEED2345',
+      invoiceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01',
+      invoiceSuffix: 'SD2345',
+      source: 'CUSTOMER_QR',
+      tableCode: 'T01',
+      customerName: 'Andi Wijaya',
+      orderStatus: 'COMPLETED',
+      paymentMethod: 'QR',
+      applyCashRounding: false,
+      couponId: null,
+      couponCode: null,
+      couponDiscountType: null,
+      couponDiscountValue: 0,
+      couponMinSubtotal: 0,
+      cashReceivedIdr: null,
+      paymentReference: 'QRIS-SEED-01',
+      createdAtIso: '2026-12-02T03:15:00Z',
+      expiresAtIso: '2026-12-02T03:45:00Z',
+      items: [
+        {
+          id: '99999999-9999-4999-8999-999999999901',
+          productId: PROD_CAPPUCCINO_ID,
+          quantity: 1,
+          options: [
+            {
+              group_name: 'Temperature',
+              option_id: '66666666-6666-4666-8666-000001000102',
+              option_name: 'Iced',
+              price_delta_idr: 0,
+            },
+            {
+              group_name: 'Cup Size',
+              option_id: '66666666-6666-4666-8666-000001000202',
+              option_name: 'Large',
+              price_delta_idr: 6_000,
+            },
+          ],
+          optionalRequest: 'Less ice please',
+        },
+        {
+          id: '99999999-9999-4999-8999-999999999902',
+          productId: PROD_CROISSANT_ID,
+          quantity: 1,
+          options: [],
+          optionalRequest: null,
+        },
+      ],
+    },
+    {
+      id: '88888888-8888-4888-8888-888888888802',
+      slipCode: 'SLIP-SD34',
+      receiptLookupCode: 'SGC-SEED3456',
+      invoiceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa02',
+      invoiceSuffix: 'SD3456',
+      source: 'CUSTOMER_QR',
+      tableCode: 'T04',
+      customerName: 'Bima Santoso',
+      orderStatus: 'COMPLETED',
+      paymentMethod: 'CASH',
+      applyCashRounding: true,
+      couponId: COUPON_STARS20_ID,
+      couponCode: 'STARS20',
+      couponDiscountType: 'PERCENT',
+      couponDiscountValue: 20,
+      couponMinSubtotal: 50_000,
+      cashReceivedIdr: 100_000,
+      paymentReference: null,
+      createdAtIso: '2026-12-03T06:40:00Z',
+      expiresAtIso: '2026-12-03T07:10:00Z',
+      items: [
+        {
+          id: '99999999-9999-4999-8999-999999999903',
+          productId: PROD_CARAMEL_MACCHIATO_ID,
+          quantity: 2,
+          options: [],
+          optionalRequest: null,
+        },
+      ],
+    },
+    {
+      id: '88888888-8888-4888-8888-888888888803',
+      slipCode: 'SLIP-SD45',
+      receiptLookupCode: 'SGC-SEED4567',
+      invoiceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa03',
+      invoiceSuffix: 'SD4567',
+      source: 'CASHIER_WALK_IN',
+      tableCode: 'TAKE_AWAY',
+      customerName: 'Citra Lestari',
+      orderStatus: 'COMPLETED',
+      paymentMethod: 'QR',
+      applyCashRounding: false,
+      couponId: null,
+      couponCode: null,
+      couponDiscountType: null,
+      couponDiscountValue: 0,
+      couponMinSubtotal: 0,
+      cashReceivedIdr: null,
+      paymentReference: 'QRIS-SEED-03',
+      createdAtIso: '2026-12-04T08:10:00Z',
+      expiresAtIso: '2026-12-04T08:40:00Z',
+      items: [
+        {
+          id: '99999999-9999-4999-8999-999999999904',
+          productId: PROD_COLD_BREW_TONIC_ID,
+          quantity: 1,
+          options: [],
+          optionalRequest: null,
+        },
+        {
+          id: '99999999-9999-4999-8999-999999999905',
+          productId: PROD_CHOC_TART_ID,
+          quantity: 1,
+          options: [],
+          optionalRequest: null,
+        },
+      ],
+    },
+    {
+      id: '88888888-8888-4888-8888-888888888804',
+      slipCode: 'SLIP-SD56',
+      receiptLookupCode: 'SGC-SEED5678',
+      invoiceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa04',
+      invoiceSuffix: 'SD5678',
+      source: 'CASHIER_WALK_IN',
+      tableCode: 'COUNTER',
+      customerName: 'Dewi Anggraini',
+      orderStatus: 'COMPLETED',
+      paymentMethod: 'CASH',
+      applyCashRounding: true,
+      couponId: null,
+      couponCode: null,
+      couponDiscountType: null,
+      couponDiscountValue: 0,
+      couponMinSubtotal: 0,
+      cashReceivedIdr: 100_000,
+      paymentReference: null,
+      createdAtIso: '2026-12-05T04:20:00Z',
+      expiresAtIso: '2026-12-05T04:50:00Z',
+      items: [
+        {
+          id: '99999999-9999-4999-8999-999999999906',
+          productId: PROD_HOJICHA_ID,
+          quantity: 1,
+          options: [],
+          optionalRequest: null,
+        },
+        {
+          id: '99999999-9999-4999-8999-999999999907',
+          productId: PROD_ALMOND_FINANCIER_ID,
+          quantity: 1,
+          options: [],
+          optionalRequest: 'Warmed',
+        },
+      ],
+    },
+    {
+      id: '88888888-8888-4888-8888-888888888805',
+      slipCode: 'SLIP-SD67',
+      receiptLookupCode: 'SGC-SEED6789',
+      invoiceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa05',
+      invoiceSuffix: 'SD6789',
+      source: 'CUSTOMER_QR',
+      tableCode: 'T08',
+      customerName: 'Eko Prasetyo',
+      orderStatus: 'COMPLETED',
+      paymentMethod: 'CASH',
+      applyCashRounding: false,
+      couponId: null,
+      couponCode: null,
+      couponDiscountType: null,
+      couponDiscountValue: 0,
+      couponMinSubtotal: 0,
+      cashReceivedIdr: 50_000,
+      paymentReference: null,
+      createdAtIso: isoAgo(120),
+      expiresAtIso: isoAgo(90),
+      items: [
+        {
+          id: '99999999-9999-4999-8999-999999999908',
+          productId: PROD_AMERICANO_ID,
+          quantity: 1,
+          options: [],
+          optionalRequest: null,
+        },
+      ],
+    },
+    {
+      id: '88888888-8888-4888-8888-888888888806',
+      slipCode: 'SLIP-SD78',
+      receiptLookupCode: 'SGC-SEED7892',
+      invoiceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa06',
+      invoiceSuffix: 'SD7892',
+      source: 'CUSTOMER_QR',
+      tableCode: 'T03',
+      customerName: 'Farah Nabila',
+      orderStatus: 'READY',
+      paymentMethod: 'CASH',
+      applyCashRounding: true,
+      couponId: null,
+      couponCode: null,
+      couponDiscountType: null,
+      couponDiscountValue: 0,
+      couponMinSubtotal: 0,
+      cashReceivedIdr: 100_000,
+      paymentReference: null,
+      createdAtIso: isoAgo(45),
+      expiresAtIso: isoAgo(15),
+      items: [
+        {
+          id: '99999999-9999-4999-8999-999999999909',
+          productId: PROD_MATCHA_ID,
+          quantity: 1,
+          options: [],
+          optionalRequest: null,
+        },
+        {
+          id: '99999999-9999-4999-8999-999999999910',
+          productId: PROD_CROISSANT_ID,
+          quantity: 1,
+          options: [],
+          optionalRequest: null,
+        },
+      ],
+    },
+    {
+      id: '88888888-8888-4888-8888-888888888807',
+      slipCode: 'SLIP-SD89',
+      receiptLookupCode: 'SGC-SEED8923',
+      invoiceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa07',
+      invoiceSuffix: 'SD8923',
+      source: 'CASHIER_WALK_IN',
+      tableCode: 'TAKE_AWAY',
+      customerName: 'Gilang Ramadhan',
+      orderStatus: 'IN_PROGRESS',
+      paymentMethod: 'QR',
+      applyCashRounding: false,
+      couponId: null,
+      couponCode: null,
+      couponDiscountType: null,
+      couponDiscountValue: 0,
+      couponMinSubtotal: 0,
+      cashReceivedIdr: null,
+      paymentReference: 'QRIS-SEED-07',
+      createdAtIso: isoAgo(25),
+      expiresAtIso: isoAhead(1),
+      items: [
+        {
+          id: '99999999-9999-4999-8999-999999999911',
+          productId: PROD_SIGNATURE_ID,
+          quantity: 2,
+          options: [],
+          optionalRequest: 'Separate cup sleeve',
+        },
+      ],
+    },
+    {
+      id: '88888888-8888-4888-8888-888888888808',
+      slipCode: 'SLIP-SD92',
+      receiptLookupCode: 'SGC-SEED9234',
+      invoiceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa08',
+      invoiceSuffix: 'SD9234',
+      source: 'CUSTOMER_QR',
+      tableCode: 'T10',
+      customerName: 'Hana Kusuma',
+      orderStatus: 'PAID',
+      paymentMethod: 'CASH',
+      applyCashRounding: true,
+      couponId: null,
+      couponCode: null,
+      couponDiscountType: null,
+      couponDiscountValue: 0,
+      couponMinSubtotal: 0,
+      cashReceivedIdr: 50_000,
+      paymentReference: null,
+      createdAtIso: isoAgo(12),
+      expiresAtIso: isoAhead(1),
+      items: [
+        {
+          id: '99999999-9999-4999-8999-999999999912',
+          productId: PROD_HOJICHA_ID,
+          quantity: 1,
+          options: [],
+          optionalRequest: null,
+        },
+      ],
+    },
+    {
+      id: '88888888-8888-4888-8888-888888888809',
+      slipCode: 'SLIP-SD93',
+      receiptLookupCode: null,
+      invoiceId: null,
+      invoiceSuffix: null,
+      source: 'CUSTOMER_QR',
+      tableCode: 'T06',
+      customerName: 'Indra Gunawan',
+      orderStatus: 'WAITING_PAYMENT',
+      paymentMethod: 'CASH',
+      applyCashRounding: false,
+      couponId: null,
+      couponCode: null,
+      couponDiscountType: null,
+      couponDiscountValue: 0,
+      couponMinSubtotal: 0,
+      cashReceivedIdr: null,
+      paymentReference: null,
+      createdAtIso: isoAgo(5),
+      expiresAtIso: isoAhead(24),
+      items: [
+        {
+          id: '99999999-9999-4999-8999-999999999913',
+          productId: PROD_CAPPUCCINO_ID,
+          quantity: 2,
+          options: [],
+          optionalRequest: 'Less sugar',
+        },
+      ],
+    },
+    {
+      id: '88888888-8888-4888-8888-888888888810',
+      slipCode: 'SLIP-SD94',
+      receiptLookupCode: null,
+      invoiceId: null,
+      invoiceSuffix: null,
+      source: 'CASHIER_WALK_IN',
+      tableCode: 'COUNTER',
+      customerName: 'Joko Susanto',
+      orderStatus: 'WAITING_PAYMENT',
+      paymentMethod: 'QR',
+      applyCashRounding: false,
+      couponId: null,
+      couponCode: null,
+      couponDiscountType: null,
+      couponDiscountValue: 0,
+      couponMinSubtotal: 0,
+      cashReceivedIdr: null,
+      paymentReference: null,
+      createdAtIso: isoAgo(3),
+      expiresAtIso: isoAhead(24),
+      items: [
+        {
+          id: '99999999-9999-4999-8999-999999999914',
+          productId: PROD_CHOC_TART_ID,
+          quantity: 1,
+          options: [],
+          optionalRequest: null,
+        },
+        {
+          id: '99999999-9999-4999-8999-999999999915',
+          productId: PROD_AMERICANO_ID,
+          quantity: 1,
+          options: [],
+          optionalRequest: null,
+        },
+      ],
+    },
+  ];
+}
+
 export async function seedDatabase(pool: Pool): Promise<void> {
-  const [adminHash, cashierHash] = await Promise.all([
+  const [devHash, adminHash, cashierHash] = await Promise.all([
+    argon2.hash('StarsGluDev#2026', { type: argon2.argon2id }),
     argon2.hash('StarsGluAdmin#2026', { type: argon2.argon2id }),
     argon2.hash('StarsGluCashier#2026', { type: argon2.argon2id }),
   ]);
 
+  const productById = new Map(SEED_PRODUCTS.map((p) => [p.id, p]));
+  const seedOrders = buildSeedOrders();
+
   await withTransaction(pool, async (client) => {
-    // 1. Seed default ACTIVE staff accounts
+    // 1. Seed default ACTIVE 3-tier RBAC staff accounts
     await client.query(
       `INSERT INTO staff_users (
          id, username, email, phone_number, full_name, role, password_hash, status, email_verified_at
        ) VALUES
-         ($1, 'admin', 'admin@starsglu.id', '081234567890', 'Sari Admin', 'ADMIN', $2, 'ACTIVE', NOW()),
-         ($3, 'cashier', 'cashier@starsglu.id', '081298765432', 'Rina Cashier', 'CASHIER', $4, 'ACTIVE', NOW())
+         ($1, 'developer', 'developer@starsglu.id', '081200000001', 'Alex Developer', 'DEVELOPER', $2, 'ACTIVE', NOW()),
+         ($3, 'admin', 'admin@starsglu.id', '081234567890', 'Sari Admin', 'ADMIN', $4, 'ACTIVE', NOW()),
+         ($5, 'cashier', 'cashier@starsglu.id', '081298765432', 'Rina Cashier', 'CASHIER', $6, 'ACTIVE', NOW())
        ON CONFLICT (username) DO NOTHING`,
-      [STAFF_ADMIN_ID, adminHash, STAFF_CASHIER_ID, cashierHash],
+      [STAFF_DEV_ID, devHash, STAFF_ADMIN_ID, adminHash, STAFF_CASHIER_ID, cashierHash],
     );
 
-    // 2. Seed tables T01-T20 + COUNTER
+    // 2. Seed tables T01-T20 + COUNTER + TAKE_AWAY
     for (let i = 1; i <= 20; i += 1) {
       const code = `T${String(i).padStart(2, '0')}`;
       const id = `77777777-7777-4777-8777-${String(i).padStart(12, '0')}`;
@@ -269,7 +756,9 @@ export async function seedDatabase(pool: Pool): Promise<void> {
     }
     await client.query(
       `INSERT INTO cafe_tables (id, table_code, is_active)
-       VALUES ('77777777-7777-4777-8777-000000000099', 'COUNTER', TRUE)
+       VALUES
+         ('77777777-7777-4777-8777-000000000099', 'COUNTER', TRUE),
+         ('77777777-7777-4777-8777-000000000098', 'TAKE_AWAY', TRUE)
        ON CONFLICT (table_code) DO NOTHING`,
     );
 
@@ -284,7 +773,7 @@ export async function seedDatabase(pool: Pool): Promise<void> {
       [CAT_COFFEE_ID, CAT_NON_COFFEE_ID, CAT_PASTRIES_ID],
     );
 
-    // 4. Seed products, option groups, and options
+    // 4. Seed 10 products, option groups, and options
     for (const product of SEED_PRODUCTS) {
       await client.query(
         `INSERT INTO products (
@@ -330,17 +819,240 @@ export async function seedDatabase(pool: Pool): Promise<void> {
       }
     }
 
-    // 5. Seed sample coupons
+    // 5. Seed coupons (STARS20, FLASH10 + 2 T&C-ready coupons)
+    const pastryComboConditions = JSON.stringify([
+      { type: 'MIN_CATEGORY_QTY', category_name: 'Pastries', min_qty: 1 },
+      { type: 'MIN_PRODUCT_QTY', product_id: PROD_CAPPUCCINO_ID, product_name: 'Cappuccino Latte', min_qty: 1 },
+    ]);
+
     await client.query(
       `INSERT INTO coupons (
          id, code, discount_type, discount_value, min_subtotal_idr, max_discount_idr,
-         max_uses, used_count, starts_at, expires_at, is_active
+         max_uses, used_count, starts_at, expires_at, is_active, terms_description, conditions_json
        ) VALUES
-         ($1, 'STARS20', 'PERCENT', 20, 50000, NULL, 100, 0, '2026-01-01T00:00:00Z', '2027-12-31T23:59:59Z', TRUE),
-         ($2, 'FLASH10', 'FIXED', 10000, 0, NULL, 1, 0, '2026-01-01T00:00:00Z', '2027-12-31T23:59:59Z', TRUE)
+         ($1, 'STARS20', 'PERCENT', 20, 50000, NULL, 100, 1, '2026-01-01T00:00:00Z', '2027-12-31T23:59:59Z', TRUE, '20% off orders with minimum subtotal Rp 50.000.', '[]'::jsonb),
+         ($2, 'FLASH10', 'FIXED', 10000, 0, NULL, 1, 0, '2026-01-01T00:00:00Z', '2027-12-31T23:59:59Z', TRUE, 'Flash Rp 10.000 discount (1 total redemption).', '[]'::jsonb),
+         ($3, 'PASTRYCOMBO', 'PERCENT', 15, 0, 25000, 200, 0, '2026-01-01T00:00:00Z', '2027-12-31T23:59:59Z', TRUE, 'Buy min 1 Pastry + 1 Cappuccino Latte for 15% off (max Rp 25.000).', $5::jsonb),
+         ($4, 'WEEKEND10K', 'FIXED', 10000, 60000, NULL, 150, 0, '2026-01-01T00:00:00Z', '2027-12-31T23:59:59Z', TRUE, 'Fixed Rp 10.000 off orders with minimum subtotal Rp 60.000.', '[]'::jsonb)
        ON CONFLICT (code) DO NOTHING`,
-      [COUPON_STARS20_ID, COUPON_FLASH10_ID],
+      [
+        COUPON_STARS20_ID,
+        COUPON_FLASH10_ID,
+        COUPON_PASTRYCOMBO_ID,
+        COUPON_WEEKEND10K_ID,
+        pastryComboConditions,
+      ],
     );
+
+    // 6. Seed 10 realistic dummy orders, items, invoices, and audit logs idempotently
+    for (let idx = 0; idx < seedOrders.length; idx += 1) {
+      const orderSpec = seedOrders[idx]!;
+      const resolvedItems = orderSpec.items.map((item) => {
+        const product = productById.get(item.productId)!;
+        const deltaSum = item.options.reduce((acc, opt) => acc + opt.price_delta_idr, 0);
+        const unitTotalIdr = product.priceIdr + deltaSum;
+        const lineSubtotalIdr = unitTotalIdr * item.quantity;
+        return {
+          ...item,
+          categoryName: product.categoryName,
+          productName: product.name,
+          unitBasePriceIdr: product.priceIdr,
+          unitTotalIdr,
+          lineSubtotalIdr,
+        };
+      });
+
+      const subtotalIdr = resolvedItems.reduce((sum, item) => sum + item.lineSubtotalIdr, 0);
+      const discountIdr = orderSpec.couponDiscountType
+        ? calculateCouponDiscountIdr(subtotalIdr, {
+            discount_type: orderSpec.couponDiscountType,
+            discount_value: orderSpec.couponDiscountValue,
+            min_subtotal_idr: orderSpec.couponMinSubtotal,
+            max_discount_idr: null,
+          })
+        : 0;
+      const totals = calculateOrderTotals(
+        subtotalIdr,
+        discountIdr,
+        orderSpec.paymentMethod,
+        orderSpec.applyCashRounding,
+      );
+      const isPaid = orderSpec.orderStatus !== 'WAITING_PAYMENT';
+
+      const orderInsert = await client.query<{ id: string }>(
+        `INSERT INTO orders (
+           id, slip_code, receipt_lookup_code, source, table_code, customer_name,
+           order_status, payment_status, payment_method, coupon_id, coupon_code_snapshot,
+           subtotal_idr, discount_idr, taxable_idr, tax_idr, pre_rounding_total_idr,
+           rounding_adjustment_idr, final_total_idr, expires_at, paid_at, created_at, updated_at
+         ) VALUES (
+           $1, $2, $3, $4, $5, $6,
+           $7, $8, $9, $10, $11,
+           $12, $13, $14, $15, $16,
+           $17, $18, $19, $20, $21, $21
+         )
+         ON CONFLICT (id) DO NOTHING
+         RETURNING id`,
+        [
+          orderSpec.id,
+          orderSpec.slipCode,
+          orderSpec.receiptLookupCode,
+          orderSpec.source,
+          orderSpec.tableCode,
+          orderSpec.customerName,
+          orderSpec.orderStatus,
+          isPaid ? 'PAID' : 'UNPAID',
+          orderSpec.paymentMethod,
+          orderSpec.couponId,
+          orderSpec.couponCode,
+          totals.subtotal_idr,
+          totals.discount_idr,
+          totals.taxable_idr,
+          totals.tax_idr,
+          totals.pre_rounding_total_idr,
+          totals.rounding_adjustment_idr,
+          totals.final_total_idr,
+          orderSpec.expiresAtIso,
+          isPaid ? orderSpec.createdAtIso : null,
+          orderSpec.createdAtIso,
+        ],
+      );
+
+      if (orderInsert.rowCount === 0) {
+        continue;
+      }
+
+      for (const item of resolvedItems) {
+        await client.query(
+          `INSERT INTO order_items (
+             id, order_id, product_id, category_name_snapshot, product_name_snapshot,
+             unit_base_price_idr, options_snapshot_json, unit_total_idr, quantity,
+             line_subtotal_idr, optional_request
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11)
+           ON CONFLICT (id) DO NOTHING`,
+          [
+            item.id,
+            orderSpec.id,
+            item.productId,
+            item.categoryName,
+            item.productName,
+            item.unitBasePriceIdr,
+            JSON.stringify(item.options),
+            item.unitTotalIdr,
+            item.quantity,
+            item.lineSubtotalIdr,
+            item.optionalRequest,
+          ],
+        );
+      }
+
+      const itemsSnapshot = resolvedItems.map((item) => ({
+        id: item.id,
+        order_id: orderSpec.id,
+        product_id: item.productId,
+        category_name_snapshot: item.categoryName,
+        product_name_snapshot: item.productName,
+        unit_base_price_idr: item.unitBasePriceIdr,
+        options_snapshot_json: item.options,
+        unit_total_idr: item.unitTotalIdr,
+        quantity: item.quantity,
+        line_subtotal_idr: item.lineSubtotalIdr,
+        optional_request: item.optionalRequest,
+      }));
+
+      if (isPaid && orderSpec.invoiceId && orderSpec.receiptLookupCode && orderSpec.invoiceSuffix) {
+        const wibDate = formatWibDateKey(new Date(orderSpec.createdAtIso));
+        const invoiceNumber = `INV-${wibDate}-${orderSpec.invoiceSuffix}`;
+        const cashChange =
+          orderSpec.cashReceivedIdr !== null
+            ? orderSpec.cashReceivedIdr - totals.final_total_idr
+            : null;
+
+        await client.query(
+          `INSERT INTO invoices (
+             id, order_id, invoice_number, receipt_lookup_code, customer_name, table_code,
+             payment_method, subtotal_idr, discount_idr, net_product_sales_idr,
+             tax_11_idr, rounding_nominal_idr, final_total_idr, cash_received_idr,
+             cash_change_idr, payment_reference, cashier_user_id, items_snapshot_json, issued_at
+           ) VALUES (
+             $1, $2, $3, $4, $5, $6,
+             $7, $8, $9, $10,
+             $11, $12, $13, $14,
+             $15, $16, $17, $18::jsonb, $19
+           )
+           ON CONFLICT (id) DO NOTHING`,
+          [
+            orderSpec.invoiceId,
+            orderSpec.id,
+            invoiceNumber,
+            orderSpec.receiptLookupCode,
+            orderSpec.customerName,
+            orderSpec.tableCode,
+            orderSpec.paymentMethod,
+            totals.subtotal_idr,
+            totals.discount_idr,
+            totals.taxable_idr,
+            totals.tax_idr,
+            totals.rounding_adjustment_idr,
+            totals.final_total_idr,
+            orderSpec.cashReceivedIdr,
+            cashChange,
+            orderSpec.paymentReference,
+            STAFF_CASHIER_ID,
+            JSON.stringify(itemsSnapshot),
+            orderSpec.createdAtIso,
+          ],
+        );
+      }
+
+      const auditSuffix = String(idx + 1).padStart(2, '0');
+      await client.query(
+        `INSERT INTO order_audit_logs (
+           id, order_id, actor_type, actor_user_id, actor_role, action,
+           before_snapshot_json, after_snapshot_json, metadata_json, created_at
+         ) VALUES (
+           $1, $2, $3, $4, $5, 'ORDER_CREATED',
+           NULL, $6::jsonb, NULL, $7
+         )
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          `bbbbbbbb-bbbb-4bbb-8bbb-0000000001${auditSuffix}`,
+          orderSpec.id,
+          orderSpec.source === 'CASHIER_WALK_IN' ? 'STAFF' : 'GUEST',
+          orderSpec.source === 'CASHIER_WALK_IN' ? STAFF_CASHIER_ID : null,
+          orderSpec.source === 'CASHIER_WALK_IN' ? 'CASHIER' : 'GUEST',
+          JSON.stringify({
+            order_status: 'WAITING_PAYMENT',
+            final_total_idr: totals.final_total_idr,
+          }),
+          orderSpec.createdAtIso,
+        ],
+      );
+
+      if (isPaid) {
+        await client.query(
+          `INSERT INTO order_audit_logs (
+             id, order_id, actor_type, actor_user_id, actor_role, action,
+             before_snapshot_json, after_snapshot_json, metadata_json, created_at
+           ) VALUES (
+             $1, $2, 'STAFF', $3, 'CASHIER', 'PAYMENT_VERIFIED',
+             '{"order_status":"WAITING_PAYMENT"}'::jsonb, $4::jsonb, NULL, $5
+           )
+           ON CONFLICT (id) DO NOTHING`,
+          [
+            `bbbbbbbb-bbbb-4bbb-8bbb-0000000002${auditSuffix}`,
+            orderSpec.id,
+            STAFF_CASHIER_ID,
+            JSON.stringify({
+              order_status: orderSpec.orderStatus,
+              receipt_lookup_code: orderSpec.receiptLookupCode,
+              final_total_idr: totals.final_total_idr,
+            }),
+            orderSpec.createdAtIso,
+          ],
+        );
+      }
+    }
   });
 }
 

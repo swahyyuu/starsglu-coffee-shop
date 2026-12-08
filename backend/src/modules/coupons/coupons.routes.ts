@@ -9,7 +9,7 @@ import {
 } from './coupons.service.js';
 
 export async function couponsRoutes(app: FastifyInstance): Promise<void> {
-  const adminOnly = requireStaffRole(['ADMIN']);
+  const adminOnly = requireStaffRole(['ADMIN', 'DEVELOPER']);
 
   app.get('/api/v1/coupons/active', async (_request, reply) => {
     const { pool } = app.starsgluInfra;

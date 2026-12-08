@@ -5,6 +5,8 @@ import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import {
   PHONE_ID_REGEX,
+  staffRoleSchema,
+  updateStaffRoleRequestSchema,
   updateStaffStatusRequestSchema,
   USERNAME_REGEX,
   uuidSchema,
@@ -30,8 +32,18 @@ const createStaffProfileFieldsSchema = z.object({
   phone_number: z.string().trim().regex(PHONE_ID_REGEX),
   username: z.string().trim().regex(USERNAME_REGEX),
   full_name: z.string().trim().min(1).max(100).optional(),
-  role: z.enum(['ADMIN', 'CASHIER']),
+  role: staffRoleSchema,
 });
+
+function assertActorCanManageTarget(actor: StaffUserDto, target: Pick<StaffUserRow, 'role'>): void {
+  if (target.role === 'DEVELOPER' && actor.role !== 'DEVELOPER') {
+    throw new AppError(
+      403,
+      'FORBIDDEN',
+      'ADMIN accounts cannot modify or reset DEVELOPER accounts.',
+    );
+  }
+}
 
 function getOtpPepper(): string {
   return process.env.OTP_PEPPER ?? 'change-me-local-dev-otp-pepper-32chars';
@@ -82,6 +94,7 @@ export async function createStaffUser(
   pool: Pool,
   redis: Redis,
   mailer: Mailer,
+  actor: StaffUserDto,
   rawBody: unknown,
 ): Promise<StaffUserDto> {
   if (!rawBody || typeof rawBody !== 'object') {
@@ -118,6 +131,13 @@ export async function createStaffUser(
   }
 
   const { email, phone_number, username, full_name, role } = parsedFields.data;
+  if (role === 'DEVELOPER' && actor.role !== 'DEVELOPER') {
+    throw new AppError(
+      403,
+      'FORBIDDEN',
+      'Only DEVELOPER accounts can create DEVELOPER accounts.',
+    );
+  }
   const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
   const otp = generateSixDigitOtp();
   const otpHash = hashOtp(otp);
@@ -165,6 +185,7 @@ export async function createStaffUser(
 export async function verifyStaffOtp(
   pool: Pool,
   redis: Redis,
+  actor: StaffUserDto,
   rawStaffId: string,
   rawBody: unknown,
 ): Promise<StaffUserDto> {
@@ -184,6 +205,7 @@ export async function verifyStaffOtp(
   if (!userRow) {
     throw new AppError(404, 'STAFF_NOT_FOUND', 'Staff user not found.');
   }
+  assertActorCanManageTarget(actor, userRow);
   if (userRow.status === 'ACTIVE') {
     throw new AppError(409, 'ALREADY_VERIFIED', 'Staff account is already verified and active.');
   }
@@ -231,6 +253,7 @@ export async function resendStaffOtp(
   pool: Pool,
   redis: Redis,
   mailer: Mailer,
+  actor: StaffUserDto,
   rawStaffId: string,
 ): Promise<{ sent: boolean; cooldown_seconds: number }> {
   const staffId = assertValidStaffId(rawStaffId);
@@ -244,6 +267,7 @@ export async function resendStaffOtp(
   if (!userRow) {
     throw new AppError(404, 'STAFF_NOT_FOUND', 'Staff user not found.');
   }
+  assertActorCanManageTarget(actor, userRow);
   if (userRow.status !== 'PENDING_EMAIL_VERIFICATION') {
     throw new AppError(
       409,
@@ -278,6 +302,7 @@ export async function resendStaffOtp(
 export async function resetStaffPassword(
   pool: Pool,
   redis: Redis,
+  actor: StaffUserDto,
   rawStaffId: string,
   rawBody: unknown,
 ): Promise<{ ok: true }> {
@@ -304,13 +329,15 @@ export async function resetStaffPassword(
     );
   }
 
-  const existing = await pool.query<{ id: string }>(
-    `SELECT id FROM staff_users WHERE id = $1`,
+  const existing = await pool.query<Pick<StaffUserRow, 'id' | 'role'>>(
+    `SELECT id, role FROM staff_users WHERE id = $1`,
     [staffId],
   );
-  if (existing.rowCount === 0) {
+  const target = existing.rows[0];
+  if (!target) {
     throw new AppError(404, 'STAFF_NOT_FOUND', 'Staff user not found.');
   }
+  assertActorCanManageTarget(actor, target);
 
   const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
   await pool.query(
@@ -325,7 +352,7 @@ export async function resetStaffPassword(
 export async function updateStaffStatus(
   pool: Pool,
   redis: Redis,
-  actorUserId: string,
+  actor: StaffUserDto,
   rawStaffId: string,
   rawBody: unknown,
 ): Promise<StaffUserDto> {
@@ -335,7 +362,7 @@ export async function updateStaffStatus(
     throw new AppError(400, 'VALIDATION_ERROR', 'Status must be ACTIVE or DEACTIVATED.');
   }
 
-  if (staffId === actorUserId && parsed.data.status === 'DEACTIVATED') {
+  if (staffId === actor.id && parsed.data.status === 'DEACTIVATED') {
     throw new AppError(
       409,
       'CANNOT_SELF_DEACTIVATE',
@@ -353,6 +380,7 @@ export async function updateStaffStatus(
   if (!existing) {
     throw new AppError(404, 'STAFF_NOT_FOUND', 'Staff user not found.');
   }
+  assertActorCanManageTarget(actor, existing);
 
   if (existing.status === 'PENDING_EMAIL_VERIFICATION' && parsed.data.status === 'ACTIVE') {
     throw new AppError(
@@ -373,6 +401,53 @@ export async function updateStaffStatus(
   if (parsed.data.status === 'DEACTIVATED') {
     await revokeAllUserSessions(redis, staffId);
   }
+
+  return mapStaffUserRow(updated.rows[0]!);
+}
+
+export async function updateStaffRole(
+  pool: Pool,
+  actor: StaffUserDto,
+  rawStaffId: string,
+  rawBody: unknown,
+): Promise<StaffUserDto> {
+  const staffId = assertValidStaffId(rawStaffId);
+  const parsed = updateStaffRoleRequestSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid staff role.');
+  }
+
+  const existingRes = await pool.query<StaffUserRow>(
+    `SELECT id, username, email, phone_number, full_name, role, status, email_verified_at, created_at
+     FROM staff_users
+     WHERE id = $1`,
+    [staffId],
+  );
+  const existing = existingRes.rows[0];
+  if (!existing) {
+    throw new AppError(404, 'STAFF_NOT_FOUND', 'Staff user not found.');
+  }
+  assertActorCanManageTarget(actor, existing);
+
+  if (parsed.data.role === 'DEVELOPER' && actor.role !== 'DEVELOPER') {
+    throw new AppError(
+      403,
+      'FORBIDDEN',
+      'Only DEVELOPER accounts can assign the DEVELOPER role.',
+    );
+  }
+
+  if (staffId === actor.id && parsed.data.role !== existing.role) {
+    throw new AppError(409, 'CANNOT_SELF_DEMOTE', 'You cannot change your own active role.');
+  }
+
+  const updated = await pool.query<StaffUserRow>(
+    `UPDATE staff_users
+     SET role = $1, updated_at = NOW()
+     WHERE id = $2
+     RETURNING id, username, email, phone_number, full_name, role, status, email_verified_at, created_at`,
+    [parsed.data.role, staffId],
+  );
 
   return mapStaffUserRow(updated.rows[0]!);
 }

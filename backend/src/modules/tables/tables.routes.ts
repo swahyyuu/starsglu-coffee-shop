@@ -59,14 +59,14 @@ function assertTableId(id: string): string {
 }
 
 export async function tablesRoutes(app: FastifyInstance): Promise<void> {
-  const adminOnly = requireStaffRole(['ADMIN']);
+  const adminOnly = requireStaffRole(['ADMIN', 'DEVELOPER']);
 
   app.get('/api/v1/admin/tables', { preHandler: adminOnly }, async (request, reply) => {
     const { pool } = app.starsgluInfra;
     const res = await pool.query<TableDto>(
       `SELECT id, table_code, is_active
        FROM cafe_tables
-       ORDER BY CASE WHEN table_code = 'COUNTER' THEN 1 ELSE 0 END, table_code ASC`,
+       ORDER BY CASE WHEN table_code IN ('COUNTER', 'TAKE_AWAY') THEN 1 ELSE 0 END, table_code ASC`,
     );
     const universalQrUrl = resolveUniversalMenuQrUrl(request);
     return reply.code(200).send({

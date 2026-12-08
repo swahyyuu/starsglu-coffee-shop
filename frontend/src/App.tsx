@@ -29,7 +29,7 @@ export function App() {
           <Route
             path="/cashier/orders"
             element={
-              <StaffGuard allowedRoles={['CASHIER', 'ADMIN']}>
+              <StaffGuard allowedRoles={['CASHIER', 'DEVELOPER']}>
                 <CashierOrdersPage />
               </StaffGuard>
             }
@@ -38,7 +38,7 @@ export function App() {
           <Route
             path="/admin/dashboard"
             element={
-              <StaffGuard allowedRoles={['ADMIN']}>
+              <StaffGuard allowedRoles={['ADMIN', 'DEVELOPER']}>
                 <AdminDashboardPage />
               </StaffGuard>
             }
@@ -46,7 +46,7 @@ export function App() {
           <Route
             path="/admin/products"
             element={
-              <StaffGuard allowedRoles={['ADMIN']}>
+              <StaffGuard allowedRoles={['ADMIN', 'DEVELOPER']}>
                 <AdminProductsPage />
               </StaffGuard>
             }
@@ -54,7 +54,7 @@ export function App() {
           <Route
             path="/admin/coupons"
             element={
-              <StaffGuard allowedRoles={['ADMIN']}>
+              <StaffGuard allowedRoles={['ADMIN', 'DEVELOPER']}>
                 <AdminCouponsPage />
               </StaffGuard>
             }
@@ -62,7 +62,7 @@ export function App() {
           <Route
             path="/admin/orders"
             element={
-              <StaffGuard allowedRoles={['ADMIN']}>
+              <StaffGuard allowedRoles={['ADMIN', 'DEVELOPER']}>
                 <AdminOrdersPage />
               </StaffGuard>
             }
@@ -70,7 +70,7 @@ export function App() {
           <Route
             path="/admin/sales"
             element={
-              <StaffGuard allowedRoles={['ADMIN']}>
+              <StaffGuard allowedRoles={['ADMIN', 'DEVELOPER']}>
                 <AdminSalesPage />
               </StaffGuard>
             }
@@ -78,7 +78,7 @@ export function App() {
           <Route
             path="/admin/tables"
             element={
-              <StaffGuard allowedRoles={['ADMIN']}>
+              <StaffGuard allowedRoles={['ADMIN', 'DEVELOPER']}>
                 <AdminTablesPage />
               </StaffGuard>
             }
@@ -86,7 +86,7 @@ export function App() {
           <Route
             path="/admin/staff"
             element={
-              <StaffGuard allowedRoles={['ADMIN']}>
+              <StaffGuard allowedRoles={['ADMIN', 'DEVELOPER']}>
                 <AdminStaffPage />
               </StaffGuard>
             }

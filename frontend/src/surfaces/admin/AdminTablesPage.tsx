@@ -110,6 +110,7 @@ export function AdminTablesPage() {
     <AdminShell
       pageTitle="Tables & Universal QR"
       staffName={user?.full_name ?? user?.username ?? 'Admin'}
+      staffRole={user?.role}
       onLogout={() => void logout()}
       headerActions={
         <Button

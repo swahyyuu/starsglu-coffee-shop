@@ -7,7 +7,19 @@ import type { Mailer } from '../../infra/mailer.js';
 import type { ObjectStorage } from '../../infra/minio.js';
 
 export const STAFF_SESSION_COOKIE = 'starsglu_staff_sid';
-export const STAFF_SESSION_TTL_SECONDS = 43_200; // 12 hours sliding TTL
+export const STAFF_SESSION_TTL_SECONDS = 43_200; // 12 hours max sliding session TTL
+export const DEFAULT_STAFF_IDLE_TIMEOUT_SECONDS = 900; // 15 minutes idle timeout
+
+export function getStaffIdleTimeoutSeconds(): number {
+  const raw = process.env.STAFF_IDLE_TIMEOUT_SECONDS;
+  if (!raw) return DEFAULT_STAFF_IDLE_TIMEOUT_SECONDS;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : DEFAULT_STAFF_IDLE_TIMEOUT_SECONDS;
+}
+
+export interface RequireStaffRoleOptions {
+  refreshIdle?: boolean;
+}
 
 export interface StarsGluInfra {
   pool: Pool;
@@ -68,17 +80,25 @@ export async function revokeAllUserSessions(redis: Redis, userId: string): Promi
   const userSessionsKey = `staff:user-sessions:${userId}`;
   const sessionIds = await redis.smembers(userSessionsKey);
   if (sessionIds.length > 0) {
-    await redis.del(...sessionIds.map((sid) => `staff:session:${sid}`));
+    await redis.del(
+      ...sessionIds.flatMap((sid) => [`staff:session:${sid}`, `staff:session:idle:${sid}`]),
+    );
   }
   await redis.del(userSessionsKey);
 }
 
 /**
- * Fastify preHandler enforcing Redis-backed staff session authentication and two-role RBAC.
- * Attaches `request.staffUser` (`401 UNAUTHENTICATED`, `403 FORBIDDEN`).
+ * Fastify preHandler enforcing Redis-backed staff session authentication,
+ * sliding idle timeout (`SESSION_IDLE_TIMEOUT`), and 3-tier RBAC (`DEVELOPER`, `ADMIN`, `CASHIER`).
+ * Attaches `request.staffUser` (`401 UNAUTHENTICATED | SESSION_IDLE_TIMEOUT`, `403 FORBIDDEN`).
  */
-export function requireStaffRole(roles: readonly StaffRole[]): preHandlerHookHandler {
-  return async (request) => {
+export function requireStaffRole(
+  roles: readonly StaffRole[],
+  options: RequireStaffRoleOptions = {},
+): preHandlerHookHandler {
+  const refreshIdle = options.refreshIdle ?? true;
+
+  return async (request, reply) => {
     const sessionId = request.cookies?.[STAFF_SESSION_COOKIE];
     if (!sessionId || typeof sessionId !== 'string') {
       throw new AppError(401, 'UNAUTHENTICATED', 'Authentication required.');
@@ -86,8 +106,10 @@ export function requireStaffRole(roles: readonly StaffRole[]): preHandlerHookHan
 
     const { pool, redis } = request.server.starsgluInfra;
     const sessionKey = `staff:session:${sessionId}`;
+    const idleKey = `staff:session:idle:${sessionId}`;
     const rawSession = await redis.get(sessionKey);
     if (!rawSession) {
+      await redis.del(idleKey);
       throw new AppError(401, 'UNAUTHENTICATED', 'Session expired or invalid.');
     }
 
@@ -100,8 +122,20 @@ export function requireStaffRole(roles: readonly StaffRole[]): preHandlerHookHan
     }
 
     if (!userId) {
-      await redis.del(sessionKey);
+      await redis.del(sessionKey, idleKey);
       throw new AppError(401, 'UNAUTHENTICATED', 'Session invalid.');
+    }
+
+    const idleAlive = await redis.exists(idleKey);
+    if (idleAlive !== 1) {
+      await redis.del(sessionKey, idleKey);
+      await redis.srem(`staff:user-sessions:${userId}`, sessionId);
+      reply.clearCookie(STAFF_SESSION_COOKIE, { path: '/' });
+      throw new AppError(
+        401,
+        'SESSION_IDLE_TIMEOUT',
+        'Your session expired due to inactivity. Please sign in again.',
+      );
     }
 
     const result = await pool.query<StaffUserRow>(
@@ -113,16 +147,21 @@ export function requireStaffRole(roles: readonly StaffRole[]): preHandlerHookHan
 
     const row = result.rows[0];
     if (!row || row.status !== 'ACTIVE') {
-      await redis.del(sessionKey);
+      await redis.del(sessionKey, idleKey);
       await redis.srem(`staff:user-sessions:${userId}`, sessionId);
+      reply.clearCookie(STAFF_SESSION_COOKIE, { path: '/' });
       throw new AppError(401, 'UNAUTHENTICATED', 'Staff account is not active.');
     }
 
-    // Refresh 12-hour sliding TTL
-    await Promise.all([
+    // Refresh 12-hour session TTL and sliding idle TTL on authenticated non-SSE requests
+    const ttlOps: Array<Promise<unknown>> = [
       redis.expire(sessionKey, STAFF_SESSION_TTL_SECONDS),
       redis.expire(`staff:user-sessions:${userId}`, STAFF_SESSION_TTL_SECONDS),
-    ]);
+    ];
+    if (refreshIdle) {
+      ttlOps.push(redis.expire(idleKey, getStaffIdleTimeoutSeconds()));
+    }
+    await Promise.all(ttlOps);
 
     if (!roles.includes(row.role)) {
       throw new AppError(

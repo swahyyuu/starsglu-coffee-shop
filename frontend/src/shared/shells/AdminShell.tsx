@@ -16,6 +16,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
+import type { StaffRole } from '@starsglu/contracts';
 import { BrandMark } from '../components/BrandMark';
 
 export interface AdminNavItem {
@@ -38,6 +39,7 @@ export interface AdminShellProps {
   pageTitle: string;
   headerActions?: ReactNode;
   staffName?: string;
+  staffRole?: StaffRole;
   onLogout?: () => void;
   children: ReactNode;
 }
@@ -46,9 +48,11 @@ export function AdminShell({
   pageTitle,
   headerActions,
   staffName = 'Admin',
+  staffRole = 'ADMIN',
   onLogout,
   children,
 }: AdminShellProps) {
+  const isDeveloper = staffRole === 'DEVELOPER';
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -195,18 +199,20 @@ export function AdminShell({
 
         {renderNavLinks(collapsed)}
 
-        <div className="border-t border-border-subtle p-2.5">
-          <Link
-            to="/cashier/orders"
-            title={collapsed ? 'Open Cashier POS' : undefined}
-            className={`flex items-center gap-3 min-h-[40px] px-3 rounded-lg text-sm font-semibold text-accent-text hover:bg-vivid-cyan-100 transition-colors duration-150 ${
-              collapsed ? 'justify-center px-2' : ''
-            }`}
-          >
-            <MonitorSmartphone className="w-[18px] h-[18px] shrink-0" strokeWidth={1.75} aria-hidden="true" />
-            {!collapsed ? <span>Cashier POS</span> : null}
-          </Link>
-        </div>
+        {isDeveloper ? (
+          <div className="border-t border-border-subtle p-2.5">
+            <Link
+              to="/cashier/orders"
+              title={collapsed ? 'Open Cashier POS' : undefined}
+              className={`flex items-center gap-3 min-h-[40px] px-3 rounded-lg text-sm font-semibold text-accent-text hover:bg-vivid-cyan-100 transition-colors duration-150 ${
+                collapsed ? 'justify-center px-2' : ''
+              }`}
+            >
+              <MonitorSmartphone className="w-[18px] h-[18px] shrink-0" strokeWidth={1.75} aria-hidden="true" />
+              {!collapsed ? <span>Cashier POS</span> : null}
+            </Link>
+          </div>
+        ) : null}
       </aside>
 
       {/* Mobile Slide-Over Sidebar Drawer */}
@@ -246,23 +252,25 @@ export function AdminShell({
 
             {renderNavLinks(false, () => setMobileOpen(false))}
 
-            <div className="border-t border-border-subtle p-3">
-              <Link
-                to="/cashier/orders"
-                onClick={() => setMobileOpen(false)}
-                className="flex items-center gap-3 min-h-[44px] px-3 rounded-lg text-sm font-semibold text-accent-text hover:bg-vivid-cyan-100"
-              >
-                <MonitorSmartphone className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
-                <span>Open Cashier POS</span>
-              </Link>
-            </div>
+            {isDeveloper ? (
+              <div className="border-t border-border-subtle p-3">
+                <Link
+                  to="/cashier/orders"
+                  onClick={() => setMobileOpen(false)}
+                  className="flex items-center gap-3 min-h-[44px] px-3 rounded-lg text-sm font-semibold text-accent-text hover:bg-vivid-cyan-100"
+                >
+                  <MonitorSmartphone className="w-[18px] h-[18px]" strokeWidth={1.75} aria-hidden="true" />
+                  <span>Open Cashier POS</span>
+                </Link>
+              </div>
+            ) : null}
           </div>
         </div>
       ) : null}
 
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-20 h-[var(--topbar-staff-height)] bg-surface border-b border-border-subtle px-4 sm:px-6 flex items-center justify-between gap-3">
+        <header className="sticky top-0 z-20 min-h-[var(--topbar-staff-height)] bg-surface border-b border-border-subtle px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               ref={menuTriggerRef}
@@ -280,12 +288,25 @@ export function AdminShell({
             </h1>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
             {headerActions}
+
+            {isDeveloper ? (
+              <Link
+                to="/cashier/orders"
+                data-testid="surface-switcher-to-cashier"
+                className="inline-flex items-center gap-1.5 min-h-[38px] px-2.5 sm:px-3 rounded-lg border border-storm-green bg-vivid-cyan text-text-on-cyan text-xs font-semibold hover:opacity-90 transition-opacity"
+              >
+                <MonitorSmartphone className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                <span>
+                  <span className="hidden sm:inline">Switch to </span>Cashier POS
+                </span>
+              </Link>
+            ) : null}
 
             <div className="hidden sm:inline-flex items-center gap-1.5 rounded-md bg-surface-subtle px-3 py-1.5 text-xs">
               <span className="font-semibold text-text-primary">{staffName}</span>
-              <span className="text-text-muted">(ADMIN)</span>
+              <span className="text-text-muted">({staffRole})</span>
             </div>
 
             {onLogout ? (

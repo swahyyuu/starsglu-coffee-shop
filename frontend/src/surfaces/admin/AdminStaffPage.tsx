@@ -134,6 +134,7 @@ export function AdminStaffPage() {
     <AdminShell
       pageTitle="Staff & Email-OTP Onboarding"
       staffName={user?.full_name ?? user?.username ?? 'Admin'}
+      staffRole={user?.role}
       onLogout={() => void logout()}
       headerActions={
         <Button
@@ -157,10 +158,10 @@ export function AdminStaffPage() {
           <div className="px-5 py-4 border-b border-border-subtle flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-display text-base font-semibold text-text-primary">
-                Staff Accounts (Two-Role RBAC)
+                Staff Accounts (3-Tier RBAC)
               </h2>
               <p className="text-xs text-text-secondary">
-                Only ADMIN and CASHIER roles exist. Deactivating an account revokes active Redis sessions immediately.
+                DEVELOPER, ADMIN, and CASHIER roles. ADMIN cannot edit or deactivate DEVELOPER accounts; deactivation revokes active Redis sessions immediately.
               </p>
             </div>
             <UserPlus className="w-4 h-4 text-text-muted" aria-hidden="true" />
@@ -196,6 +197,8 @@ export function AdminStaffPage() {
                 <tbody className="divide-y divide-border-subtle text-sm">
                   {staffList.map((staff) => {
                     const isSelf = staff.id === user?.id;
+                    const isProtectedDeveloper =
+                      staff.role === 'DEVELOPER' && user?.role !== 'DEVELOPER';
                     return (
                       <tr
                         key={staff.id}
@@ -210,6 +213,11 @@ export function AdminStaffPage() {
                                 You
                               </span>
                             ) : null}
+                            {isProtectedDeveloper ? (
+                              <span className="ml-2 rounded-full bg-surface-subtle border border-border-subtle px-2 py-0.5 text-[11px] font-semibold text-text-secondary">
+                                Protected
+                              </span>
+                            ) : null}
                           </p>
                           <p className="font-mono text-xs text-text-muted">@{staff.username}</p>
                         </td>
@@ -220,13 +228,21 @@ export function AdminStaffPage() {
                         <td className="py-3 px-4 whitespace-nowrap">
                           <select
                             aria-label={`Role for ${staff.username}`}
-                            disabled={isSelf}
+                            disabled={isSelf || isProtectedDeveloper}
+                            title={
+                              isProtectedDeveloper
+                                ? 'Only DEVELOPER accounts can modify DEVELOPER accounts'
+                                : undefined
+                            }
                             value={staff.role}
                             onChange={(e) =>
                               void handleRoleChange(staff, e.target.value as StaffRole)
                             }
                             className="h-[34px] px-2.5 rounded-sm border border-border-strong bg-surface text-xs font-semibold text-text-primary disabled:opacity-60 disabled:cursor-not-allowed"
                           >
+                            {user?.role === 'DEVELOPER' || staff.role === 'DEVELOPER' ? (
+                              <option value="DEVELOPER">DEVELOPER</option>
+                            ) : null}
                             <option value="ADMIN">ADMIN</option>
                             <option value="CASHIER">CASHIER</option>
                           </select>
@@ -243,19 +259,27 @@ export function AdminStaffPage() {
                               <Button
                                 variant="highlight"
                                 size="sm"
-                                leftIcon={<MailCheck className="w-3.5 h-3.5" aria-hidden="true" />}
+                                disabled={isProtectedDeveloper}
                                 onClick={() => {
                                   setPendingOtpStaff(staff);
                                   setOnboardingOpen(true);
                                 }}
                               >
+                                <MailCheck className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
                                 Verify OTP
                               </Button>
                             ) : null}
 
                             <Button
+                              data-testid={`staff-reset-password-${staff.username}`}
                               variant="secondary"
                               size="sm"
+                              disabled={isProtectedDeveloper}
+                              title={
+                                isProtectedDeveloper
+                                  ? 'Only DEVELOPER accounts can reset DEVELOPER passwords'
+                                  : undefined
+                              }
                               leftIcon={<KeyRound className="w-3.5 h-3.5" aria-hidden="true" />}
                               onClick={() => {
                                 setResetTarget(staff);
@@ -272,11 +296,13 @@ export function AdminStaffPage() {
                                 data-testid={`staff-toggle-status-${staff.username}`}
                                 variant={staff.status === 'ACTIVE' ? 'destructive' : 'secondary'}
                                 size="sm"
-                                disabled={isSelf}
+                                disabled={isSelf || isProtectedDeveloper}
                                 title={
                                   isSelf
-                                    ? 'You cannot deactivate your own active Admin account'
-                                    : undefined
+                                    ? 'You cannot deactivate your own active account'
+                                    : isProtectedDeveloper
+                                      ? 'Only DEVELOPER accounts can deactivate DEVELOPER accounts'
+                                      : undefined
                                 }
                                 onClick={() => void handleToggleStatus(staff)}
                               >
@@ -359,6 +385,7 @@ export function AdminStaffPage() {
           setPendingOtpStaff(null);
         }}
         pendingStaff={pendingOtpStaff}
+        canCreateDeveloper={user?.role === 'DEVELOPER'}
         onCompleted={loadStaffAndLogs}
       />
 

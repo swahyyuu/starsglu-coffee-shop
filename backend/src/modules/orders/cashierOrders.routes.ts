@@ -12,7 +12,8 @@ import { ORDERS_EVENTS_CHANNEL } from './orderEvents.js';
 const SSE_HEARTBEAT_INTERVAL_MS = 20_000;
 
 export async function cashierOrdersRoutes(app: FastifyInstance): Promise<void> {
-  const cashierOrAdmin = requireStaffRole(['CASHIER', 'ADMIN']);
+  const cashierOnly = requireStaffRole(['CASHIER', 'DEVELOPER']);
+  const cashierStreamGuard = requireStaffRole(['CASHIER', 'DEVELOPER'], { refreshIdle: false });
 
   const activeClients = new Set<{
     send(payload: string): void;
@@ -54,7 +55,7 @@ export async function cashierOrdersRoutes(app: FastifyInstance): Promise<void> {
 
   app.get(
     '/api/v1/cashier/orders',
-    { preHandler: cashierOrAdmin },
+    { preHandler: cashierOnly },
     async (_request, reply) => {
       const { pool } = app.starsgluInfra;
       const orders = await listCashierOrders(pool);
@@ -64,7 +65,7 @@ export async function cashierOrdersRoutes(app: FastifyInstance): Promise<void> {
 
   app.get(
     '/api/v1/cashier/orders/stream',
-    { preHandler: cashierOrAdmin },
+    { preHandler: cashierStreamGuard },
     async (request, reply) => {
       await ensureRedisSubscribed();
 
@@ -125,7 +126,7 @@ export async function cashierOrdersRoutes(app: FastifyInstance): Promise<void> {
 
   app.post(
     '/api/v1/cashier/orders/walk-in',
-    { preHandler: cashierOrAdmin },
+    { preHandler: cashierOnly },
     async (request, reply) => {
       const { pool, redis } = app.starsgluInfra;
       const idempotencyHeader = request.headers['idempotency-key'];
@@ -144,7 +145,7 @@ export async function cashierOrdersRoutes(app: FastifyInstance): Promise<void> {
 
   app.put<{ Params: { orderId: string } }>(
     '/api/v1/cashier/orders/:orderId/items',
-    { preHandler: cashierOrAdmin },
+    { preHandler: cashierOnly },
     async (request, reply) => {
       const { pool, redis } = app.starsgluInfra;
       const updated = await updateUnpaidOrderItems(
@@ -160,7 +161,7 @@ export async function cashierOrdersRoutes(app: FastifyInstance): Promise<void> {
 
   app.post<{ Params: { orderId: string } }>(
     '/api/v1/cashier/orders/:orderId/verify-payment',
-    { preHandler: cashierOrAdmin },
+    { preHandler: cashierOnly },
     async (request, reply) => {
       const { pool, redis } = app.starsgluInfra;
       const result = await verifyOrderPayment(
@@ -176,7 +177,7 @@ export async function cashierOrdersRoutes(app: FastifyInstance): Promise<void> {
 
   app.patch<{ Params: { orderId: string } }>(
     '/api/v1/cashier/orders/:orderId/status',
-    { preHandler: cashierOrAdmin },
+    { preHandler: cashierOnly },
     async (request, reply) => {
       const { pool, redis } = app.starsgluInfra;
       const updated = await transitionCashierOrderStatus(

@@ -5,6 +5,7 @@ import type { Redis } from 'ioredis';
 import type { StaffUserDto } from '@starsglu/contracts';
 import { AppError } from '../../infra/errors.js';
 import {
+  getStaffIdleTimeoutSeconds,
   mapStaffUserRow,
   STAFF_SESSION_TTL_SECONDS,
   type StaffUserRow,
@@ -69,10 +70,15 @@ export async function loginStaff(
 
   const sessionId = crypto.randomBytes(32).toString('hex');
   const sessionKey = `staff:session:${sessionId}`;
+  const idleKey = `staff:session:idle:${sessionId}`;
   const userSessionsKey = `staff:user-sessions:${row.id}`;
+  const idleTtlSeconds = getStaffIdleTimeoutSeconds();
 
-  await redis.set(sessionKey, JSON.stringify({ userId: row.id }), 'EX', STAFF_SESSION_TTL_SECONDS);
-  await redis.sadd(userSessionsKey, sessionId);
+  await Promise.all([
+    redis.set(sessionKey, JSON.stringify({ userId: row.id }), 'EX', STAFF_SESSION_TTL_SECONDS),
+    redis.set(idleKey, '1', 'EX', idleTtlSeconds),
+    redis.sadd(userSessionsKey, sessionId),
+  ]);
   await redis.expire(userSessionsKey, STAFF_SESSION_TTL_SECONDS);
 
   return {
@@ -87,7 +93,7 @@ export async function logoutStaff(
   userId: string | undefined,
 ): Promise<void> {
   if (sessionId) {
-    await redis.del(`staff:session:${sessionId}`);
+    await redis.del(`staff:session:${sessionId}`, `staff:session:idle:${sessionId}`);
     if (userId) {
       await redis.srem(`staff:user-sessions:${userId}`, sessionId);
     }

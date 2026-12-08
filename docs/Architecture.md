@@ -195,3 +195,22 @@ Executed client-side for instant feedback as the Cashier manually types `cash_re
   - **OpenTelemetry** traces + **Prometheus** scrapes `/metrics` (HTTP latency histograms, `orders_created_total`, `orders_auto_cancelled_total`, `sse_active_connections`, `otp_emails_sent_total`).
   - **Grafana** dashboards + **Loki** structured JSON logs (Pino) + **Alertmanager** (5xx spike, DB/Redis down, high auto-cancel anomaly).
   - **Backups:** Kubernetes `CronJob` running daily `pg_dump` compressed and encrypted to S3/MinIO backup bucket with documented restore verification drill.
+
+---
+
+## 6. Stage 2.5 (V1.1 Stabilization & Delta Architecture)
+
+- **Additive Schema Migration (`002_stage25_delta.sql`):**
+  - Extends `staff_role` ENUM with `'DEVELOPER'`.
+  - Adds `store_settings` singleton table (`id INTEGER PRIMARY KEY CHECK (id = 1)`, `service_charge_idr INTEGER NOT NULL DEFAULT 2000 CHECK (service_charge_idr >= 0)`, `updated_by`, `updated_at`).
+  - Adds `service_charge_idr INTEGER NOT NULL DEFAULT 0 CHECK (service_charge_idr >= 0)` to `orders` and `invoices`.
+  - Adds `TAKE_AWAY` to `cafe_tables` (excluded alongside `COUNTER` from guest `/api/v1/menu` table list).
+  - Adds `terms_description TEXT` and `conditions_json JSONB NOT NULL DEFAULT '[]'::jsonb` to `coupons` for Batch 2.5B category/product min-qty rules.
+- **3-Tier RBAC (`C1` — Implemented in Batch 2.5A):**
+  - `CASHIER` → `requireStaffRole(['CASHIER', 'DEVELOPER'])` on `/api/v1/cashier/*`; `ADMIN` → `403 FORBIDDEN`.
+  - `ADMIN` → `requireStaffRole(['ADMIN', 'DEVELOPER'])` on `/api/v1/admin/*`; `CASHIER` → `403 FORBIDDEN`; `ADMIN` mutations targeting `DEVELOPER` accounts return `403 FORBIDDEN`.
+  - `DEVELOPER` → Full access across `/api/v1/cashier/*`, `/api/v1/admin/*`, and `/api/v1/auth/*`.
+- **15-Minute Sliding Idle Timeout (`E1` — Implemented in Batch 2.5A):**
+  - Redis stores `lastActivityAt` on each staff session (`staff:session:<sid>`) and `staff:session:idle:<sid>` (or checks `Date.now() - lastActivityAt > idleTimeoutMs`) with `STAFF_IDLE_TIMEOUT_SECONDS` (default `900`).
+  - Authenticated non-SSE requests refresh the idle timestamp; expired sessions delete the Redis key, clear `starsglu_staff_sid`, and return `401` (`error.code = 'SESSION_IDLE_TIMEOUT'`).
+- **Locked Upcoming Deltas:** `B1` Service Charge + separated Government PB1 Tax Payable (`Batch 2.5B`), `A1` unified 6-char `SGC-XXXXXX` immediate tracking (`Batch 2.5C`), and `D1` strict URL/param canonicalization (`Batch 2.5C`).

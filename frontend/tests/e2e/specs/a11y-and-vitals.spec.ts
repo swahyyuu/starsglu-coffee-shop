@@ -478,8 +478,7 @@ test.describe('Stage 1 Task 7 Gate: WCAG 2.1 AA, Core Web Vitals, Asset Hygiene 
 
     for (const adminPath of ['/admin/dashboard', '/admin/staff', '/admin/sales']) {
       await page.goto(adminPath);
-      await expect(page.getByText('403 FORBIDDEN')).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'Admin Access Required' })).toBeVisible();
+      await expect(page).toHaveURL(/\/cashier\/orders/);
       await expect(page.getByRole('navigation', { name: 'Admin navigation' })).toHaveCount(0);
     }
 

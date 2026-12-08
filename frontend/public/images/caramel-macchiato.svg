@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none">
+  <defs>
+    <radialGradient id="bg-mac" cx="50%" cy="42%" r="60%">
+      <stop offset="0%" stop-color="#F8FAFB" />
+      <stop offset="100%" stop-color="#E7ECEE" />
+    </radialGradient>
+    <linearGradient id="glass-mac" x1="140" y1="115" x2="260" y2="310" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.92" />
+      <stop offset="100%" stop-color="#DCE5E8" stop-opacity="0.7" />
+    </linearGradient>
+    <linearGradient id="milk-mac" x1="150" y1="155" x2="250" y2="295" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFDF9" />
+      <stop offset="55%" stop-color="#F4E3CD" />
+      <stop offset="100%" stop-color="#C88B4E" />
+    </linearGradient>
+  </defs>
+  <rect width="400" height="400" fill="url(#bg-mac)" />
+  <ellipse cx="200" cy="318" rx="68" ry="14" fill="#0F282F" fill-opacity="0.14" />
+  <path d="M138 118 L262 118 L244 302 C243 309, 236 314, 228 314 L172 314 C164 314, 157 309, 156 302 Z" fill="url(#glass-mac)" stroke="#CFD9DD" stroke-width="2.5" />
+  <path d="M145 152 L255 152 L240 296 C239 302, 234 306, 227 306 L173 306 C166 306, 161 302, 160 296 Z" fill="url(#milk-mac)" />
+  <path d="M148 168 Q200 182 252 168 L249 192 Q200 204 151 192 Z" fill="#6F3F1D" fill-opacity="0.85" />
+  <ellipse cx="200" cy="148" rx="56" ry="14" fill="#FFFDF9" />
+  <path d="M160 146 Q180 138 200 148 T240 146" stroke="#D98A2B" stroke-width="3.5" stroke-linecap="round" fill="none" />
+  <path d="M168 152 Q200 142 232 152" stroke="#C77318" stroke-width="2.5" stroke-linecap="round" fill="none" />
+  <path d="M164 218 Q174 236 168 266" stroke="#C77318" stroke-width="3" stroke-linecap="round" stroke-opacity="0.6" />
+  <path d="M230 212 Q222 238 228 272" stroke="#C77318" stroke-width="2.5" stroke-linecap="round" stroke-opacity="0.5" />
+</svg>

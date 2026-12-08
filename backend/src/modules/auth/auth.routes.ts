@@ -35,7 +35,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
   app.post(
     '/api/v1/auth/logout',
-    { preHandler: requireStaffRole(['ADMIN', 'CASHIER']) },
+    { preHandler: requireStaffRole(['DEVELOPER', 'ADMIN', 'CASHIER']) },
     async (request, reply) => {
       const { redis } = app.starsgluInfra;
       await logoutStaff(redis, request.staffSessionId, request.staffUser?.id);
@@ -46,7 +46,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
   app.get(
     '/api/v1/auth/me',
-    { preHandler: requireStaffRole(['ADMIN', 'CASHIER']) },
+    { preHandler: requireStaffRole(['DEVELOPER', 'ADMIN', 'CASHIER']) },
     async (request, reply) => {
       return reply.code(200).send(request.staffUser);
     },

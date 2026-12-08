@@ -73,13 +73,10 @@ export function AdminProductsPage() {
 
   const handleToggleStock = async (product: ProductDto) => {
     try {
-      const updated = await apiFetch<ProductDto>(
-        `/api/v1/cashier/products/${product.id}/availability`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({ is_available: !product.is_available }),
-        },
-      );
+      const updated = await apiFetch<ProductDto>(`/api/v1/admin/products/${product.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ is_available: !product.is_available }),
+      });
       setProducts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to toggle stock status.');
@@ -181,6 +178,7 @@ export function AdminProductsPage() {
     <AdminShell
       pageTitle="Products & Catalog"
       staffName={user?.full_name ?? user?.username ?? 'Admin'}
+      staffRole={user?.role}
       onLogout={() => void logout()}
       headerActions={
         <Button

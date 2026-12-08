@@ -18,6 +18,7 @@ const EXPECTED_TABLES = [
   'order_audit_logs',
   'product_audit_logs',
   'sales_report_export_logs',
+  'store_settings',
 ] as const;
 
 describe('PostgreSQL schema migration and deterministic seed (US-08)', () => {
@@ -47,9 +48,14 @@ describe('PostgreSQL schema migration and deterministic seed (US-08)', () => {
     }
 
     const migrationRows = await pool.query<{ filename: string }>(
-      `SELECT filename FROM schema_migrations WHERE filename = '001_init.sql'`,
+      `SELECT filename FROM schema_migrations WHERE filename IN ('001_init.sql', '002_stage25_delta.sql') ORDER BY filename`,
     );
-    expect(migrationRows.rowCount).toBe(1);
+    expect(migrationRows.rowCount).toBe(2);
+
+    const settingsRes = await pool.query<{ id: number; service_charge_idr: number }>(
+      `SELECT id, service_charge_idr FROM store_settings WHERE id = 1`,
+    );
+    expect(settingsRes.rows[0]).toEqual({ id: 1, service_charge_idr: 2000 });
   });
 
   it('enforces integer IDR and quantity CHECK constraints at the database layer', async () => {
@@ -128,9 +134,10 @@ describe('PostgreSQL schema migration and deterministic seed (US-08)', () => {
     const tablesRes = await pool.query<{ table_code: string; is_active: boolean }>(
       `SELECT table_code, is_active FROM cafe_tables ORDER BY table_code`,
     );
-    expect(tablesRes.rowCount).toBe(21);
+    expect(tablesRes.rowCount).toBe(22);
     const tableCodes = new Set(tablesRes.rows.map((r) => r.table_code));
     expect(tableCodes.has('COUNTER')).toBe(true);
+    expect(tableCodes.has('TAKE_AWAY')).toBe(true);
     for (let i = 1; i <= 20; i += 1) {
       expect(tableCodes.has(`T${String(i).padStart(2, '0')}`)).toBe(true);
     }
@@ -143,12 +150,18 @@ describe('PostgreSQL schema migration and deterministic seed (US-08)', () => {
     }>(
       `SELECT username, role, status, password_hash
        FROM staff_users
-       WHERE username IN ('admin', 'cashier')`,
+       WHERE username IN ('developer', 'admin', 'cashier')`,
     );
-    expect(staffRes.rowCount).toBe(2);
+    expect(staffRes.rowCount).toBe(3);
 
+    const devRow = staffRes.rows.find((r) => r.username === 'developer');
     const adminRow = staffRes.rows.find((r) => r.username === 'admin');
     const cashierRow = staffRes.rows.find((r) => r.username === 'cashier');
+
+    expect(devRow?.role).toBe('DEVELOPER');
+    expect(devRow?.status).toBe('ACTIVE');
+    expect(devRow?.password_hash.startsWith('$argon2id$')).toBe(true);
+    expect(await argon2.verify(devRow!.password_hash, 'StarsGluDev#2026')).toBe(true);
 
     expect(adminRow?.role).toBe('ADMIN');
     expect(adminRow?.status).toBe('ACTIVE');
@@ -163,19 +176,31 @@ describe('PostgreSQL schema migration and deterministic seed (US-08)', () => {
     const productsRes = await pool.query<{ name: string; image_url: string }>(
       `SELECT name, image_url FROM products WHERE archived_at IS NULL ORDER BY name`,
     );
-    expect(productsRes.rowCount).toBe(5);
-    expect(productsRes.rows.map((r) => r.image_url)).toEqual([
-      '/images/americano.svg',
-      '/images/butter-croissant.svg',
-      '/images/cappuccino-latte.svg',
-      '/images/matcha-latte.svg',
-      '/images/signature-latte.svg',
-    ]);
+    expect(productsRes.rowCount).toBeGreaterThanOrEqual(10);
+    expect(productsRes.rows.map((r) => r.image_url)).toEqual(
+      expect.arrayContaining([
+        '/images/almond-financier.svg',
+        '/images/americano.svg',
+        '/images/butter-croissant.svg',
+        '/images/cappuccino-latte.svg',
+        '/images/caramel-macchiato.svg',
+        '/images/chocolate-tart.svg',
+        '/images/cold-brew-tonic.svg',
+        '/images/hojicha-latte.svg',
+        '/images/matcha-latte.svg',
+        '/images/signature-latte.svg',
+      ]),
+    );
 
     const couponsRes = await pool.query<{ code: string; is_active: boolean }>(
-      `SELECT code, is_active FROM coupons WHERE code IN ('STARS20', 'FLASH10') ORDER BY code`,
+      `SELECT code, is_active FROM coupons WHERE code IN ('STARS20', 'FLASH10', 'PASTRYCOMBO', 'WEEKEND10K') ORDER BY code`,
     );
-    expect(couponsRes.rowCount).toBe(2);
+    expect(couponsRes.rowCount).toBe(4);
     expect(couponsRes.rows.every((c) => c.is_active)).toBe(true);
+
+    const seededOrdersRes = await pool.query<{ count: string }>(
+      `SELECT COUNT(*)::text AS count FROM orders WHERE id::text LIKE '88888888-8888-4888-8888-8888888888%'`,
+    );
+    expect(Number(seededOrdersRes.rows[0]?.count ?? '0')).toBe(10);
   });
 });

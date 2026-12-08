@@ -1,5 +1,17 @@
 import type { ApiErrorResponse } from '@starsglu/contracts';
 
+let sessionIdleTimeoutHandler: (() => void) | null = null;
+
+export function setSessionIdleTimeoutHandler(handler: (() => void) | null): void {
+  sessionIdleTimeoutHandler = handler;
+}
+
+function notifyIfSessionIdleTimeout(status: number, code: string | undefined): void {
+  if (status === 401 && code === 'SESSION_IDLE_TIMEOUT') {
+    sessionIdleTimeoutHandler?.();
+  }
+}
+
 export class ApiClientError extends Error {
   public readonly status: number;
   public readonly code: string;
@@ -57,6 +69,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
       }
 
       if (parsed?.error) {
+        notifyIfSessionIdleTimeout(response.status, parsed.error.code);
         throw new ApiClientError(
           response.status,
           parsed.error.code ?? `HTTP_${response.status}`,
@@ -106,6 +119,7 @@ export async function apiFetchBlob(path: string, init: RequestInit = {}): Promis
         parsed = null;
       }
       if (parsed?.error) {
+        notifyIfSessionIdleTimeout(response.status, parsed.error.code);
         throw new ApiClientError(
           response.status,
           parsed.error.code ?? `HTTP_${response.status}`,

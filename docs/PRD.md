@@ -387,3 +387,18 @@
 
 1. **Receipt Lookup ID Prefix:** Updated from `IDC-XXXXXXXX` to **`SGC-XXXXXXXX`** to match **StarsGlu Cafe**. Let me know if you prefer a different prefix.
 2. **Real Email OTP SMTP Configuration (Stage 2–4):** Production will connect via standard SMTP credentials (e.g., Gmail SMTP with an App Password or any SMTP relay injected via Kubernetes Secret), while local Stage 2 / CI Stage 3 testing will use a local **Mailpit** SMTP container so automated Playwright E2E tests can read real OTP emails cleanly without rate-limiting your personal Gmail inbox.
+
+---
+
+## 9. Stage 2.5 (V1.1 Stabilization & Delta)
+
+Stage 2.5 introduces five locked V1.1 business-rule deltas rolled out incrementally across Batches `2.5A`–`2.5D`:
+
+- **A1 — Unified 6-Char Code (`Batch 2.5C`):** A single 6-character tracking/counter code (`SGC-XXXXXX`, excluding `0/O/1/I`) is generated at order creation and usable immediately on `/check-order` from `WAITING_PAYMENT` through `COMPLETED`.
+- **B1 — Service Charge & Tax Separation (`Batch 2.5B`):** Admin-editable `service_charge_idr` (default `Rp 2.000`, applied to Table, Counter, and `TAKE_AWAY` orders). `11%` PB1 Tax is calculated on `(Discounted Subtotal + Service Charge)` and accounted/displayed separately as **Government Tax Payable** — excluded from **Net Shop Revenue** (`Net Product Sales + Service Charge + Cash Rounding`).
+- **C1 — 3-Tier RBAC (`Batch 2.5A`):**
+  - `CASHIER`: `/cashier/*` and `/api/v1/cashier/*` only (`403` on `/api/v1/admin/*`).
+  - `ADMIN`: `/admin/*` and `/api/v1/admin/*` only (`403` on `/api/v1/cashier/*`; redirected to `/admin/dashboard`; cannot create, edit, deactivate, or reset passwords of `DEVELOPER` accounts).
+  - `DEVELOPER`: Full access to `/cashier/*`, `/admin/*`, and all audit/system views, with an exclusive UI surface switcher.
+- **D1 — Strict URL/Param Canonicalization (`Batch 2.5C`):** Reject/strip vague, invalid, or custom-typed URL/query parameters via `replace` navigation back to the clean canonical route (preserving only allowlisted params such as valid `?table=T01..T20` on `/menu`), and reset search/filter state cleanly on page refresh.
+- **E1 — 15-Minute Inactivity Auto-Logout (`Batch 2.5A`):** 15-minute (`900s`, env-configurable) sliding idle timeout enforced in Redis and the staff frontend (`T - 60s` accessible warning modal with "Stay Signed In" -> auto-logout -> `/login?reason=timeout`) for `CASHIER`, `ADMIN`, and `DEVELOPER`.

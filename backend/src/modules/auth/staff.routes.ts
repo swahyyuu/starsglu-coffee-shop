@@ -5,12 +5,13 @@ import {
   listStaffUsers,
   resendStaffOtp,
   resetStaffPassword,
+  updateStaffRole,
   updateStaffStatus,
   verifyStaffOtp,
 } from './staff.service.js';
 
 export async function staffRoutes(app: FastifyInstance): Promise<void> {
-  const adminOnly = requireStaffRole(['ADMIN']);
+  const adminOnly = requireStaffRole(['ADMIN', 'DEVELOPER']);
 
   app.get('/api/v1/admin/staff', { preHandler: adminOnly }, async (_request, reply) => {
     const { pool } = app.starsgluInfra;
@@ -20,7 +21,7 @@ export async function staffRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/api/v1/admin/staff', { preHandler: adminOnly }, async (request, reply) => {
     const { pool, redis, mailer } = app.starsgluInfra;
-    const created = await createStaffUser(pool, redis, mailer, request.body);
+    const created = await createStaffUser(pool, redis, mailer, request.staffUser!, request.body);
     return reply.code(201).send(created);
   });
 
@@ -29,7 +30,13 @@ export async function staffRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: adminOnly },
     async (request, reply) => {
       const { pool, redis } = app.starsgluInfra;
-      const verified = await verifyStaffOtp(pool, redis, request.params.id, request.body);
+      const verified = await verifyStaffOtp(
+        pool,
+        redis,
+        request.staffUser!,
+        request.params.id,
+        request.body,
+      );
       return reply.code(200).send(verified);
     },
   );
@@ -39,7 +46,13 @@ export async function staffRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: adminOnly },
     async (request, reply) => {
       const { pool, redis, mailer } = app.starsgluInfra;
-      const result = await resendStaffOtp(pool, redis, mailer, request.params.id);
+      const result = await resendStaffOtp(
+        pool,
+        redis,
+        mailer,
+        request.staffUser!,
+        request.params.id,
+      );
       return reply.code(200).send(result);
     },
   );
@@ -49,8 +62,29 @@ export async function staffRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: adminOnly },
     async (request, reply) => {
       const { pool, redis } = app.starsgluInfra;
-      const result = await resetStaffPassword(pool, redis, request.params.id, request.body);
+      const result = await resetStaffPassword(
+        pool,
+        redis,
+        request.staffUser!,
+        request.params.id,
+        request.body,
+      );
       return reply.code(200).send(result);
+    },
+  );
+
+  app.patch<{ Params: { id: string } }>(
+    '/api/v1/admin/staff/:id/role',
+    { preHandler: adminOnly },
+    async (request, reply) => {
+      const { pool } = app.starsgluInfra;
+      const updated = await updateStaffRole(
+        pool,
+        request.staffUser!,
+        request.params.id,
+        request.body,
+      );
+      return reply.code(200).send(updated);
     },
   );
 
@@ -62,7 +96,7 @@ export async function staffRoutes(app: FastifyInstance): Promise<void> {
       const updated = await updateStaffStatus(
         pool,
         redis,
-        request.staffUser!.id,
+        request.staffUser!,
         request.params.id,
         request.body,
       );

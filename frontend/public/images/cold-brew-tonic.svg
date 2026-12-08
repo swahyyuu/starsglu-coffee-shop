@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none">
+  <defs>
+    <radialGradient id="bg-cbt" cx="50%" cy="42%" r="60%">
+      <stop offset="0%" stop-color="#F6FAFB" />
+      <stop offset="100%" stop-color="#E4ECEF" />
+    </radialGradient>
+    <linearGradient id="tonic-grad" x1="150" y1="130" x2="250" y2="305" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3A1F0E" />
+      <stop offset="45%" stop-color="#7B4621" />
+      <stop offset="100%" stop-color="#E2F4F4" />
+    </linearGradient>
+  </defs>
+  <rect width="400" height="400" fill="url(#bg-cbt)" />
+  <ellipse cx="200" cy="322" rx="64" ry="13" fill="#0F282F" fill-opacity="0.14" />
+  <!-- Citrus Wheel -->
+  <circle cx="246" cy="126" r="28" fill="#F2B705" />
+  <circle cx="246" cy="126" r="23" fill="#FFF3C4" />
+  <path d="M246 105 L246 147 M225 126 L267 126 M231 111 L261 141 M261 111 L231 141" stroke="#F2B705" stroke-width="2" />
+  <!-- Highball Glass -->
+  <rect x="146" y="108" width="108" height="206" rx="14" fill="#FFFFFF" fill-opacity="0.7" stroke="#C8D5DA" stroke-width="2.5" />
+  <rect x="152" y="138" width="96" height="170" rx="10" fill="url(#tonic-grad)" />
+  <!-- Ice Cubes -->
+  <rect x="164" y="156" width="32" height="32" rx="6" transform="rotate(-10 164 156)" fill="#FFFFFF" fill-opacity="0.38" stroke="#FFFFFF" stroke-opacity="0.65" />
+  <rect x="202" y="168" width="30" height="30" rx="6" transform="rotate(12 202 168)" fill="#FFFFFF" fill-opacity="0.35" stroke="#FFFFFF" stroke-opacity="0.6" />
+  <!-- Fizz Bubbles -->
+  <circle cx="176" cy="252" r="3" fill="#02EFF0" fill-opacity="0.6" />
+  <circle cx="218" cy="236" r="2.5" fill="#FFFFFF" fill-opacity="0.75" />
+  <circle cx="195" cy="272" r="3.5" fill="#FFFFFF" fill-opacity="0.65" />
+  <circle cx="208" cy="284" r="2" fill="#02EFF0" fill-opacity="0.65" />
+  <!-- Straw -->
+  <path d="M182 72 L198 158" stroke="#0F282F" stroke-width="6" stroke-linecap="round" />
+</svg>

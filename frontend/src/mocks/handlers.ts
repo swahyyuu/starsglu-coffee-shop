@@ -5,6 +5,7 @@ import {
   createStaffRequestSchema,
   loginRequestSchema,
   SGC_CODE_REGEX,
+  TABLE_CODE_REGEX,
   stockValidationRequestSchema,
   updateOrderItemsRequestSchema,
   updateOrderStatusRequestSchema,
@@ -160,7 +161,9 @@ export const handlers = [
     return HttpResponse.json({
       categories: db.categories.filter((c) => c.is_active),
       products,
-      tables: db.tables.filter((t) => t.is_active && t.table_code !== 'COUNTER'),
+      tables: db.tables.filter(
+        (t) => t.is_active && t.table_code !== 'COUNTER' && t.table_code !== 'TAKE_AWAY',
+      ),
     });
   }),
 
@@ -301,14 +304,14 @@ export const handlers = [
 
   // === Cashier POS Endpoints ===
   http.get('/api/v1/cashier/orders', () => {
-    const auth = requireStaff(['CASHIER', 'ADMIN']);
+    const auth = requireStaff(['CASHIER', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const db = getMockDb();
     return HttpResponse.json(formatWibTodayFilter(db.orders));
   }),
 
   http.get('/api/v1/cashier/orders/stream', () => {
-    const auth = requireStaff(['CASHIER', 'ADMIN']);
+    const auth = requireStaff(['CASHIER', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
 
     const encoder = new TextEncoder();
@@ -358,7 +361,7 @@ export const handlers = [
   }),
 
   http.post('/api/v1/cashier/orders/walk-in', async ({ request }) => {
-    const auth = requireStaff(['CASHIER', 'ADMIN']);
+    const auth = requireStaff(['CASHIER', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
 
     const body = await request.json().catch(() => null);
@@ -381,7 +384,7 @@ export const handlers = [
   }),
 
   http.put('/api/v1/cashier/orders/:orderId/items', async ({ params, request }) => {
-    const auth = requireStaff(['CASHIER', 'ADMIN']);
+    const auth = requireStaff(['CASHIER', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
 
     const body = await request.json().catch(() => null);
@@ -404,7 +407,7 @@ export const handlers = [
   }),
 
   http.post('/api/v1/cashier/orders/:orderId/verify-payment', async ({ params, request }) => {
-    const auth = requireStaff(['CASHIER', 'ADMIN']);
+    const auth = requireStaff(['CASHIER', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
 
     const body = await request.json().catch(() => null);
@@ -432,7 +435,7 @@ export const handlers = [
   }),
 
   http.patch('/api/v1/cashier/orders/:orderId/status', async ({ params, request }) => {
-    const auth = requireStaff(['CASHIER', 'ADMIN']);
+    const auth = requireStaff(['CASHIER', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
 
     const body = await request.json().catch(() => null);
@@ -456,7 +459,7 @@ export const handlers = [
   }),
 
   http.patch('/api/v1/cashier/products/:productId/availability', async ({ params, request }) => {
-    const auth = requireStaff(['CASHIER', 'ADMIN']);
+    const auth = requireStaff(['CASHIER', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
 
     const body = (await request.json().catch(() => ({}))) as { is_available?: boolean };
@@ -479,7 +482,7 @@ export const handlers = [
 
   // === Admin Back-Office Endpoints (Strictly ADMIN Role) ===
   http.get('/api/v1/admin/dashboard', ({ request }) => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const url = new URL(request.url);
     const range = (url.searchParams.get('range') ?? '30d') as DashboardRange;
@@ -487,7 +490,7 @@ export const handlers = [
   }),
 
   http.get('/api/v1/admin/products', () => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const db = getMockDb();
     return HttpResponse.json({
@@ -497,7 +500,7 @@ export const handlers = [
   }),
 
   http.post('/api/v1/admin/categories', async ({ request }) => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const db = getMockDb();
     const body = (await request.json().catch(() => ({}))) as { name?: string };
@@ -524,7 +527,7 @@ export const handlers = [
   }),
 
   http.post('/api/v1/admin/products', async ({ request }) => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const db = getMockDb();
     const body = (await request.json().catch(() => ({}))) as Partial<ProductDto>;
@@ -562,7 +565,7 @@ export const handlers = [
   }),
 
   http.put('/api/v1/admin/products/:id', async ({ params, request }) => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const db = getMockDb();
     const product = db.products.find((p) => p.id === String(params.id) && p.archived_at === null);
@@ -608,7 +611,7 @@ export const handlers = [
   }),
 
   http.delete('/api/v1/admin/products/:id', ({ params }) => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const db = getMockDb();
     const product = db.products.find((p) => p.id === String(params.id) && p.archived_at === null);
@@ -630,7 +633,7 @@ export const handlers = [
   }),
 
   http.post('/api/v1/admin/products/:id/image', async ({ params }) => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const db = getMockDb();
     const product = db.products.find((p) => p.id === String(params.id));
@@ -642,20 +645,20 @@ export const handlers = [
   }),
 
   http.get('/api/v1/admin/products/:id/audit', ({ params }) => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const db = getMockDb();
     return HttpResponse.json(db.productAuditLogs.filter((l) => l.product_id === String(params.id)));
   }),
 
   http.get('/api/v1/admin/coupons', () => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     return HttpResponse.json(getMockDb().coupons);
   }),
 
   http.post('/api/v1/admin/coupons', async ({ request }) => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const body = await request.json().catch(() => null);
     const parsed = createCouponRequestSchema.safeParse(body);
@@ -667,7 +670,7 @@ export const handlers = [
   }),
 
   http.patch('/api/v1/admin/coupons/:id', async ({ params, request }) => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const db = getMockDb();
     const coupon = db.coupons.find((c) => c.id === String(params.id));
@@ -678,7 +681,7 @@ export const handlers = [
   }),
 
   http.put('/api/v1/admin/coupons/:id', async ({ params, request }) => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const db = getMockDb();
     const coupon = db.coupons.find((c) => c.id === String(params.id));
@@ -701,7 +704,7 @@ export const handlers = [
   }),
 
   http.get('/api/v1/admin/orders', ({ request }) => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const db = getMockDb();
     const url = new URL(request.url);
@@ -739,14 +742,14 @@ export const handlers = [
   }),
 
   http.get('/api/v1/admin/orders/:id/audit', ({ params }) => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const db = getMockDb();
     return HttpResponse.json(db.orderAuditLogs.filter((l) => l.order_id === String(params.id)));
   }),
 
   http.get('/api/v1/admin/sales', ({ request }) => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const url = new URL(request.url);
     const period = (url.searchParams.get('period') ?? 'TODAY') as SalesPeriod;
@@ -756,7 +759,7 @@ export const handlers = [
   }),
 
   http.post('/api/v1/admin/sales/export-pdf', async ({ request }) => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const db = getMockDb();
     const body = (await request.json().catch(() => ({}))) as {
@@ -794,13 +797,13 @@ export const handlers = [
   }),
 
   http.get('/api/v1/admin/sales/export-history', () => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     return HttpResponse.json(getMockDb().salesExportLogs);
   }),
 
   http.get('/api/v1/admin/tables', () => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     return HttpResponse.json({
       tables: getMockDb().tables,
@@ -809,7 +812,7 @@ export const handlers = [
   }),
 
   http.post('/api/v1/admin/tables', async ({ request }) => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const db = getMockDb();
     const body = (await request.json().catch(() => ({}))) as {
@@ -817,7 +820,7 @@ export const handlers = [
       is_active?: boolean;
     };
     const code = (body.table_code ?? '').trim().toUpperCase();
-    if (!/^[A-Z0-9-]{2,10}$/.test(code)) {
+    if (!TABLE_CODE_REGEX.test(code)) {
       return jsonError(400, 'INVALID_TABLE_CODE', 'Table code must be 2–10 uppercase letters, digits, or hyphens.');
     }
     if (db.tables.some((t) => t.table_code === code)) {
@@ -833,7 +836,7 @@ export const handlers = [
   }),
 
   http.put('/api/v1/admin/tables/:id', async ({ params, request }) => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const db = getMockDb();
     const table = db.tables.find((t) => t.id === String(params.id));
@@ -844,7 +847,7 @@ export const handlers = [
     };
     if (body.table_code !== undefined) {
       const code = body.table_code.trim().toUpperCase();
-      if (!/^[A-Z0-9-]{2,10}$/.test(code)) {
+      if (!TABLE_CODE_REGEX.test(code)) {
         return jsonError(400, 'INVALID_TABLE_CODE', 'Invalid table code format.');
       }
       if (db.tables.some((t) => t.id !== table.id && t.table_code === code)) {
@@ -857,7 +860,7 @@ export const handlers = [
   }),
 
   http.patch('/api/v1/admin/tables/:id', async ({ params, request }) => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const table = getMockDb().tables.find((t) => t.id === String(params.id));
     if (!table) return jsonError(404, 'TABLE_NOT_FOUND', 'Table not found');
@@ -867,19 +870,19 @@ export const handlers = [
   }),
 
   http.get('/api/v1/admin/staff', () => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     return HttpResponse.json(getMockDb().staffUsers);
   }),
 
   http.get('/api/v1/admin/staff/audit', () => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     return HttpResponse.json(getMockDb().staffAuditLogs);
   }),
 
   http.post('/api/v1/admin/staff', async ({ request }) => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const body = await request.json().catch(() => null);
     const parsed = createStaffRequestSchema.safeParse(body);
@@ -890,6 +893,10 @@ export const handlers = [
         'VALIDATION_ERROR',
         firstIssue?.message ?? 'Invalid staff onboarding details.',
       );
+    }
+
+    if (parsed.data.role === 'DEVELOPER' && auth.user.role !== 'DEVELOPER') {
+      return jsonError(403, 'FORBIDDEN', 'Only DEVELOPER accounts can create DEVELOPER accounts.');
     }
 
     const result = createMockStaffUser(parsed.data);
@@ -911,11 +918,14 @@ export const handlers = [
   }),
 
   http.post('/api/v1/admin/staff/:id/verify-otp', async ({ params, request }) => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const db = getMockDb();
     const staff = db.staffUsers.find((u) => u.id === String(params.id));
     if (!staff) return jsonError(404, 'STAFF_NOT_FOUND', 'Staff user not found');
+    if (staff.role === 'DEVELOPER' && auth.user.role !== 'DEVELOPER') {
+      return jsonError(403, 'FORBIDDEN', 'ADMIN accounts cannot modify DEVELOPER accounts.');
+    }
 
     const body = await request.json().catch(() => null);
     const parsed = verifyOtpRequestSchema.safeParse(body);
@@ -960,11 +970,14 @@ export const handlers = [
   }),
 
   http.post('/api/v1/admin/staff/:id/resend-otp', ({ params }) => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const db = getMockDb();
     const staff = db.staffUsers.find((u) => u.id === String(params.id));
     if (!staff) return jsonError(404, 'STAFF_NOT_FOUND', 'Staff user not found');
+    if (staff.role === 'DEVELOPER' && auth.user.role !== 'DEVELOPER') {
+      return jsonError(403, 'FORBIDDEN', 'ADMIN accounts cannot modify DEVELOPER accounts.');
+    }
 
     db.staffOtps[staff.id] = {
       code: MOCK_DEFAULT_OTP,
@@ -987,11 +1000,14 @@ export const handlers = [
   }),
 
   http.post('/api/v1/admin/staff/:id/reset-password', async ({ params, request }) => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const db = getMockDb();
     const staff = db.staffUsers.find((u) => u.id === String(params.id));
     if (!staff) return jsonError(404, 'STAFF_NOT_FOUND', 'Staff user not found');
+    if (staff.role === 'DEVELOPER' && auth.user.role !== 'DEVELOPER') {
+      return jsonError(403, 'FORBIDDEN', 'ADMIN accounts cannot modify DEVELOPER accounts.');
+    }
 
     const body = (await request.json().catch(() => ({}))) as {
       password?: string;
@@ -1038,7 +1054,7 @@ export const handlers = [
   }),
 
   http.patch('/api/v1/admin/staff/:id/role', async ({ params, request }) => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const db = getMockDb();
     const targetId = String(params.id);
@@ -1051,10 +1067,16 @@ export const handlers = [
     }
     const staff = db.staffUsers.find((u) => u.id === targetId);
     if (!staff) return jsonError(404, 'STAFF_NOT_FOUND', 'Staff user not found');
+    if (staff.role === 'DEVELOPER' && auth.user.role !== 'DEVELOPER') {
+      return jsonError(403, 'FORBIDDEN', 'ADMIN accounts cannot modify DEVELOPER accounts.');
+    }
 
     const body = (await request.json().catch(() => ({}))) as { role?: StaffRole };
-    if (body.role !== 'ADMIN' && body.role !== 'CASHIER') {
+    if (body.role !== 'DEVELOPER' && body.role !== 'ADMIN' && body.role !== 'CASHIER') {
       return jsonError(400, 'VALIDATION_ERROR', 'Invalid staff role.');
+    }
+    if (body.role === 'DEVELOPER' && auth.user.role !== 'DEVELOPER') {
+      return jsonError(403, 'FORBIDDEN', 'Only DEVELOPER accounts can assign the DEVELOPER role.');
     }
     const prevRole = staff.role;
     staff.role = body.role;
@@ -1073,7 +1095,7 @@ export const handlers = [
   }),
 
   http.patch('/api/v1/admin/staff/:id/status', async ({ params, request }) => {
-    const auth = requireStaff(['ADMIN']);
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const db = getMockDb();
     const targetId = String(params.id);
@@ -1087,6 +1109,9 @@ export const handlers = [
 
     const staff = db.staffUsers.find((u) => u.id === targetId);
     if (!staff) return jsonError(404, 'STAFF_NOT_FOUND', 'Staff user not found');
+    if (staff.role === 'DEVELOPER' && auth.user.role !== 'DEVELOPER') {
+      return jsonError(403, 'FORBIDDEN', 'ADMIN accounts cannot modify DEVELOPER accounts.');
+    }
 
     const body = await request.json().catch(() => null);
     const parsed = updateStaffStatusRequestSchema.safeParse(body);

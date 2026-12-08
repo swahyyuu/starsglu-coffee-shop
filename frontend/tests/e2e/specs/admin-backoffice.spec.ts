@@ -35,23 +35,20 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await expect(page.getByTestId('kpi-rounding-nominal')).toContainText('Rp');
     await expect(page.getByTestId('dashboard-revenue-by-category')).toContainText('Rounding Nominal');
 
-    // Verify CASHIER role remains blocked with 403 Forbidden on /admin/*
+    // Verify CASHIER role redirects away from /admin/* -> /cashier/orders and /api/v1/admin/* returns 403
     await page.getByRole('button', { name: 'Logout', exact: true }).click();
     await expect(page).toHaveURL(/\/login/);
     const login = new StaffLoginPagePom(page);
     await login.login('cashier', 'StarsGlu#2026');
     await expect(page).toHaveURL(/\/cashier\/orders/);
     await page.goto('/admin/dashboard');
-    await expect(page.getByText('403 FORBIDDEN')).toBeVisible();
-    await expect(page.getByRole('link', { name: /Go to Cashier POS/i })).toHaveAttribute(
-      'href',
-      '/cashier/orders',
-    );
+    await expect(page).toHaveURL(/\/cashier\/orders/);
     await page.evaluate(async () => {
       await fetch('/api/v1/auth/logout', { method: 'POST' });
     });
     await loginAsAdmin(page);
     await admin.expectDashboardLoaded();
+    await expect(page.getByTestId('surface-switcher-to-cashier')).toHaveCount(0);
 
     // Navigate to Products, toggle stock, create a product, and inspect Audit History drawer
     await admin.navigateSidebar('Products');
@@ -141,8 +138,11 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await admin.navigateSidebar('Staff');
     await expect(page).toHaveURL(/\/admin\/staff/);
 
-    // Self-deactivation button for current admin is disabled/guarded
+    // Self-deactivation button for current admin and DEVELOPER controls are disabled/protected
     await expect(page.getByTestId('staff-toggle-status-admin')).toBeDisabled();
+    await expect(page.getByTestId('staff-toggle-status-developer')).toBeDisabled();
+    await expect(page.getByTestId('staff-reset-password-developer')).toBeDisabled();
+    await expect(page.getByLabel('Role for developer')).toBeDisabled();
 
     await admin.openAddStaffModal();
     // Weak password blocked by live checklist

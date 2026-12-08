@@ -603,7 +603,7 @@ export async function createCustomerOrder(
          FROM cafe_tables
          WHERE table_code = $1
            AND is_active = TRUE
-           AND table_code <> 'COUNTER'`,
+           AND table_code NOT IN ('COUNTER', 'TAKE_AWAY')`,
         [payload.table_code],
       );
       if (tableRes.rowCount === 0) {

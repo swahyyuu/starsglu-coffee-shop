@@ -1050,3 +1050,40 @@ Run: `npm --prefix frontend run typecheck && npm --prefix frontend run lint && n
 git add backend/ devops/observability/ devops/runbooks/ devops/scripts/ frontend/tests/e2e/specs/smoke.spec.ts
 git commit -m "feat(sre): add OTel/Prometheus/Grafana/Loki observability, backup-restore drill, and @smoke cutover"
 ```
+
+---
+
+## Stage 2.5 — V1.1 Stabilization & Delta (`Batches 2.5A–2.5D`)
+
+Locked V1.1 business rules shared across all Stage 2.5 batches:
+- **A1 (Unified 6-Char Code):** Single `SGC-XXXXXX` (excluding `0/O/1/I`) generated at order creation, usable immediately on `/check-order` (`WAITING_PAYMENT`–`COMPLETED`). *(Batch 2.5C)*
+- **B1 (Service Charge + Tax Separation):** Admin-editable `service_charge_idr` (default `Rp 2.000` on Table/Counter/`TAKE_AWAY`). `11%` PB1 Tax on `(Discounted Subtotal + Service Charge)` tracked separately as Government Tax Payable — NOT included in Net Shop Revenue (`Net Product Sales + Service Charge + Cash Rounding`). *(Batch 2.5B)*
+- **C1 (3-Tier RBAC):** `CASHIER` (`/cashier/*` only), `ADMIN` (`/admin/*` only; blocked from `/cashier/*` and editing `DEVELOPER`), `DEVELOPER` (full access + surface switcher). *(Batch 2.5A)*
+- **D1 (Strict URL/Param Canonicalization):** Strip invalid/custom query params via `replace` navigation back to canonical route (keeping allowlisted `?table=T01..T20`), reset search/filters on refresh. *(Batch 2.5C)*
+- **E1 (15-Min Inactivity Auto-Logout):** `900s` (`STAFF_IDLE_TIMEOUT_SECONDS`) sliding idle timeout in Redis + frontend 60s countdown modal -> `/login?reason=timeout`. *(Batch 2.5A)*
+
+### Batch 2.5A — Foundation, Schema, 3-Tier RBAC, Idle Timeout & Rich Seed Data
+- [x] **1.** Graphify baseline & `.gitignore` hygiene (`graphify-out/` ignored)
+- [x] **2.** Lock V1.1 delta specs (`A1`–`E1`) in `PRD.md`, `Architecture.md`, `stories.md`, `PLAN.md`
+- [x] **3.** Upgrade `zod` to `>= 4.6.7` (`0` high/critical prod vulnerabilities)
+- [x] **4.** Additive migration `002_stage25_delta.sql` (`DEVELOPER` role, `store_settings`, `service_charge_idr`, `TAKE_AWAY`, `coupons` T&C fields, 6/8-char `SGC-` code support)
+- [x] **5.** Implement 3-Tier RBAC (`C1`) across `@starsglu/contracts`, backend, MSW mocks, and frontend
+- [x] **6.** Implement 15-min idle auto-logout (`E1`) + rich idempotent seed data (3 staff users, 10 products + SVGs, 4 coupons, 10 dummy orders/invoices)
+
+### Batch 2.5B — Service Charge, Tax Separation & Coupon T&C Engine *(Pending)*
+- [ ] **7.** Apply `service_charge_idr` across Table, Counter & Take Away orders (`B1`)
+- [ ] **8.** Calculate `11%` PB1 Tax on `(Discounted Subtotal + Service Charge)` & separate Government Tax Payable (`B1`)
+- [ ] **9.** Admin Store Settings API & UI for `service_charge_idr`
+- [ ] **10.** Structured Coupon T&C Engine (`terms_description` & `conditions_json` min-qty rules)
+
+### Batch 2.5C — Unified 6-Char Code, URL Canonicalization & Customer/POS UX *(Pending)*
+- [ ] **11.** Unified 6-char `SGC-XXXXXX` generated on order creation & live on `/check-order` (`A1`)
+- [ ] **12.** Strict URL/param canonicalization & filter reset on refresh (`D1`)
+- [ ] **13.** Customer `TAKE_AWAY` / table & unified tracker UX polish
+- [ ] **14.** Cashier POS & thermal receipt Service Charge, Tax Payable & `SGC-XXXXXX` updates
+
+### Batch 2.5D — Admin Financial Reports, Audit Polish & Regression Gate *(Pending)*
+- [ ] **15.** Admin Dashboard & Sales Net Shop Revenue vs Government Tax Payable reconciliation
+- [ ] **16.** Admin Sales PDF export reconciliation updates
+- [ ] **17.** `DEVELOPER` audit/system view polish & staff edit audit coverage
+- [ ] **18.** Full Stage 2.5 Playwright `@live` + `@mock` + `axe-core` + Graphify regression gate

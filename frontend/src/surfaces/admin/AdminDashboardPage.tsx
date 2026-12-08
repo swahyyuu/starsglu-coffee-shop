@@ -151,6 +151,7 @@ export function AdminDashboardPage() {
       pageTitle="Dashboard Overview"
       headerActions={rangeToolbar}
       staffName={user?.full_name ?? user?.username ?? 'Admin'}
+      staffRole={user?.role}
       onLogout={() => void logout()}
     >
       <div className="space-y-5">

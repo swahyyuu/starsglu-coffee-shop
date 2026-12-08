@@ -42,6 +42,7 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
   });
 
   let baseUrl = '';
+  let devCookie = '';
   let adminCookie = '';
   let cashierCookie = '';
 
@@ -49,6 +50,14 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
     await runMigrations(pool);
     await seedDatabase(pool);
     baseUrl = await app.listen({ port: 0, host: '127.0.0.1' });
+
+    const devLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'developer', password: 'StarsGluDev#2026' }),
+    });
+    expect(devLoginRes.status).toBe(200);
+    devCookie = extractSetCookieHeader(devLoginRes);
 
     const adminLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
       method: 'POST',
@@ -329,16 +338,88 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
     expect(meAfterDeactivate.status).toBe(401);
   });
 
-  it('enforces two-role RBAC: CASHIER gets 403 on /api/v1/admin/* and ADMIN cannot self-deactivate (409)', async () => {
+  it('enforces 3-tier RBAC (C1), protects DEVELOPER accounts from ADMIN, and blocks self-deactivation (409)', async () => {
     const unauthRes = await fetch(`${baseUrl}/api/v1/auth/me`);
     expect(unauthRes.status).toBe(401);
 
+    // CASHIER: 403 on /admin/*, 200 on /cashier/*
     const cashierAdminRes = await fetch(`${baseUrl}/api/v1/admin/staff`, {
       headers: { cookie: cashierCookie },
     });
     expect(cashierAdminRes.status).toBe(403);
-    const errBody = (await cashierAdminRes.json()) as { error: { code: string } };
-    expect(errBody.error.code).toBe('FORBIDDEN');
+    expect(((await cashierAdminRes.json()) as { error: { code: string } }).error.code).toBe(
+      'FORBIDDEN',
+    );
+
+    const cashierOrdersRes = await fetch(`${baseUrl}/api/v1/cashier/orders`, {
+      headers: { cookie: cashierCookie },
+    });
+    expect(cashierOrdersRes.status).toBe(200);
+
+    // ADMIN: 200 on /admin/*, 403 on /cashier/*
+    const adminCashierRes = await fetch(`${baseUrl}/api/v1/cashier/orders`, {
+      headers: { cookie: adminCookie },
+    });
+    expect(adminCashierRes.status).toBe(403);
+    expect(((await adminCashierRes.json()) as { error: { code: string } }).error.code).toBe(
+      'FORBIDDEN',
+    );
+
+    // DEVELOPER: 200 on BOTH /admin/* and /cashier/*
+    const devAdminRes = await fetch(`${baseUrl}/api/v1/admin/staff`, {
+      headers: { cookie: devCookie },
+    });
+    expect(devAdminRes.status).toBe(200);
+    const staffList = (await devAdminRes.json()) as Array<{ id: string; username: string; role: string }>;
+    const devAccount = staffList.find((s) => s.role === 'DEVELOPER');
+    assert.ok(devAccount, 'Expected seeded DEVELOPER account');
+
+    const devCashierRes = await fetch(`${baseUrl}/api/v1/cashier/orders`, {
+      headers: { cookie: devCookie },
+    });
+    expect(devCashierRes.status).toBe(200);
+
+    // ADMIN cannot create, reset password, change role, or deactivate a DEVELOPER account (403 FORBIDDEN)
+    const adminCreateDevRes = await fetch(`${baseUrl}/api/v1/admin/staff`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({
+        email: 'rogue_dev@starsglu.id',
+        phone_number: '081234567899',
+        username: 'rogue_dev',
+        role: 'DEVELOPER',
+        password: 'StarsGlu#2026',
+        retype_password: 'StarsGlu#2026',
+      }),
+    });
+    expect(adminCreateDevRes.status).toBe(403);
+
+    const adminResetDevRes = await fetch(
+      `${baseUrl}/api/v1/admin/staff/${devAccount.id}/reset-password`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: adminCookie },
+        body: JSON.stringify({ password: 'NewValid#2026', retype_password: 'NewValid#2026' }),
+      },
+    );
+    expect(adminResetDevRes.status).toBe(403);
+
+    const adminDeactivateDevRes = await fetch(
+      `${baseUrl}/api/v1/admin/staff/${devAccount.id}/status`,
+      {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json', cookie: adminCookie },
+        body: JSON.stringify({ status: 'DEACTIVATED' }),
+      },
+    );
+    expect(adminDeactivateDevRes.status).toBe(403);
+
+    const adminRoleDevRes = await fetch(`${baseUrl}/api/v1/admin/staff/${devAccount.id}/role`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({ role: 'CASHIER' }),
+    });
+    expect(adminRoleDevRes.status).toBe(403);
 
     const meRes = await fetch(`${baseUrl}/api/v1/auth/me`, {
       headers: { cookie: adminCookie },
@@ -361,6 +442,48 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
     expect(selfDeactivateRes.status).toBe(409);
     const selfBody = (await selfDeactivateRes.json()) as { error: { code: string } };
     expect(selfBody.error.code).toBe('CANNOT_SELF_DEACTIVATE');
+  });
+
+  it('enforces Redis sliding idle timeout (SESSION_IDLE_TIMEOUT) on authenticated requests (E1)', async () => {
+    const prevIdleEnv = process.env.STAFF_IDLE_TIMEOUT_SECONDS;
+    process.env.STAFF_IDLE_TIMEOUT_SECONDS = '2';
+
+    try {
+      const loginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ username: 'cashier', password: 'StarsGluCashier#2026' }),
+      });
+      expect(loginRes.status).toBe(200);
+      const idleCookie = extractSetCookieHeader(loginRes);
+      const sid = idleCookie.split('=')[1]!;
+
+      const initialTtl = await redis.client.ttl(`staff:session:idle:${sid}`);
+      expect(initialTtl).toBeGreaterThan(0);
+      expect(initialTtl).toBeLessThanOrEqual(2);
+
+      // Authenticated non-SSE request succeeds before timeout and refreshes TTL
+      const okMe = await fetch(`${baseUrl}/api/v1/auth/me`, {
+        headers: { cookie: idleCookie },
+      });
+      expect(okMe.status).toBe(200);
+
+      // Wait past 2s idle TTL -> Redis idle key expires -> 401 SESSION_IDLE_TIMEOUT
+      await new Promise((r) => setTimeout(r, 2_200));
+
+      const timedOutMe = await fetch(`${baseUrl}/api/v1/auth/me`, {
+        headers: { cookie: idleCookie },
+      });
+      expect(timedOutMe.status).toBe(401);
+      const errBody = (await timedOutMe.json()) as { error: { code: string } };
+      expect(errBody.error.code).toBe('SESSION_IDLE_TIMEOUT');
+    } finally {
+      if (prevIdleEnv === undefined) {
+        delete process.env.STAFF_IDLE_TIMEOUT_SECONDS;
+      } else {
+        process.env.STAFF_IDLE_TIMEOUT_SECONDS = prevIdleEnv;
+      }
+    }
   });
 
   it('logs in by email, logs out to revoke Redis session, and dispatches real SMTP OTP to Mailpit', async () => {

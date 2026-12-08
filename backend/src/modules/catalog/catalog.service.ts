@@ -361,7 +361,7 @@ export async function getPublicMenu(pool: Pool, filters: MenuQueryFilters): Prom
     pool.query<TableDto>(
       `SELECT id, table_code, is_active
        FROM cafe_tables
-       WHERE is_active = TRUE AND table_code <> 'COUNTER'
+       WHERE is_active = TRUE AND table_code NOT IN ('COUNTER', 'TAKE_AWAY')
        ORDER BY table_code ASC`,
     ),
   ]);

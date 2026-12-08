@@ -36,14 +36,64 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     await loginPage.login('cashier', 'StarsGlu#2026');
     await pos.expectLoaded();
 
-    // CASHIER visiting /admin/dashboard sees 403 RBAC banner with /cashier/orders link
+    // CASHIER visiting /admin/dashboard redirects cleanly to /cashier/orders and /api/v1/admin/* returns 403
     await page.goto('/admin/dashboard');
-    await expect(page.getByText('403 FORBIDDEN')).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Admin Access Required' })).toBeVisible();
-    const backLink = page.getByRole('link', { name: /Go to Cashier POS/i });
-    await expect(backLink).toHaveAttribute('href', '/cashier/orders');
-    await backLink.click();
+    await expect(page).toHaveURL(/\/cashier\/orders/);
     await pos.expectLoaded();
+
+    // Logout -> ADMIN sign-in lands on /admin/dashboard, hides Cashier POS link, and redirects /cashier/* -> /admin/dashboard
+    await page.getByRole('button', { name: 'Logout', exact: true }).click();
+    await expect(page).toHaveURL(/\/login/);
+    await loginPage.login('admin', 'StarsGlu#2026');
+    await expect(page).toHaveURL(/\/admin\/dashboard/);
+    await expect(page.getByTestId('surface-switcher-to-cashier')).toHaveCount(0);
+    await page.goto('/cashier/orders');
+    await expect(page).toHaveURL(/\/admin\/dashboard/);
+
+    // DEVELOPER sign-in can switch seamlessly between Admin Back-Office and Cashier POS
+    await page.getByRole('button', { name: 'Logout', exact: true }).click();
+    await expect(page).toHaveURL(/\/login/);
+    await loginPage.login('developer', 'StarsGlu#2026');
+    await expect(page).toHaveURL(/\/admin\/dashboard/);
+    await page.getByTestId('surface-switcher-to-cashier').click();
+    await pos.expectLoaded();
+    await page.getByTestId('surface-switcher-to-admin').click();
+    await expect(page).toHaveURL(/\/admin\/dashboard/);
+
+    // Timeout reason query param displays clear inactivity timeout banner on /login
+    await page.getByRole('button', { name: 'Logout', exact: true }).click();
+    await page.goto('/login?reason=timeout');
+    await expect(page.getByTestId('session-timeout-banner')).toContainText(
+      'You were signed out after 15 minutes of inactivity',
+    );
+  });
+
+  test('@mock 15-min inactivity timer shows warning modal at T-60s, refreshes on Stay Signed In, and auto-logouts on timeout', async ({
+    page,
+  }) => {
+    await page.clock.install();
+    const loginPage = new StaffLoginPagePom(page);
+    const pos = new CashierOrdersPagePom(page);
+
+    await loginPage.goto();
+    await resetMockState(page);
+    await loginPage.goto();
+    await loginPage.login('cashier', 'StarsGlu#2026');
+    await pos.expectLoaded();
+
+    // Advance 14m05s -> T-55s warning modal appears
+    await page.clock.runFor(845_000);
+    await expect(page.getByTestId('idle-timeout-modal')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Session Expiring Soon' })).toBeVisible();
+
+    // Clicking Stay Signed In pings /api/v1/auth/me and dismisses modal
+    await page.getByRole('button', { name: 'Stay Signed In' }).click();
+    await expect(page.getByTestId('idle-timeout-modal')).toBeHidden();
+
+    // Advance full 15m01s -> auto-logout redirects to /login?reason=timeout
+    await page.clock.runFor(901_000);
+    await expect(page).toHaveURL(/\/login\?reason=timeout/);
+    await expect(page.getByTestId('session-timeout-banner')).toBeVisible();
   });
 
   test('@mock Unpaid order edit with coupon revalidation, Dibuletin rounding, Cash Denominations & Thermal Receipt', async ({

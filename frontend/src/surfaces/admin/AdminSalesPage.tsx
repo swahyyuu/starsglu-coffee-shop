@@ -90,6 +90,7 @@ export function AdminSalesPage() {
     <AdminShell
       pageTitle="Sales Summary & PDF Reporting"
       staffName={user?.full_name ?? user?.username ?? 'Admin'}
+      staffRole={user?.role}
       onLogout={() => void logout()}
       headerActions={
         <Button

@@ -16,6 +16,7 @@ export interface StaffOnboardingModalProps {
   onClose: () => void;
   /** When provided, jumps straight to Step 2 Email-OTP verification for this pending user */
   pendingStaff?: StaffUserDto | null;
+  canCreateDeveloper?: boolean;
   onCompleted: () => Promise<void> | void;
 }
 
@@ -30,6 +31,7 @@ export function StaffOnboardingModal({
   open,
   onClose,
   pendingStaff = null,
+  canCreateDeveloper = false,
   onCompleted,
 }: StaffOnboardingModalProps) {
   const [step, setStep] = useState<'form' | 'otp'>('form');
@@ -321,6 +323,7 @@ export function StaffOnboardingModal({
               >
                 <option value="CASHIER">CASHIER</option>
                 <option value="ADMIN">ADMIN</option>
+                {canCreateDeveloper ? <option value="DEVELOPER">DEVELOPER</option> : null}
               </select>
             </div>
 

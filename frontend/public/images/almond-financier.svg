@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none">
+  <defs>
+    <radialGradient id="bg-fin" cx="50%" cy="42%" r="60%">
+      <stop offset="0%" stop-color="#F8FAFB" />
+      <stop offset="100%" stop-color="#E7ECEE" />
+    </radialGradient>
+    <linearGradient id="cake-fin" x1="120" y1="175" x2="280" y2="275" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E8B76D" />
+      <stop offset="100%" stop-color="#B97B35" />
+    </linearGradient>
+  </defs>
+  <rect width="400" height="400" fill="url(#bg-fin)" />
+  <ellipse cx="200" cy="296" rx="112" ry="28" fill="#0F282F" fill-opacity="0.14" />
+  <ellipse cx="200" cy="284" rx="116" ry="32" fill="#FFFFFF" stroke="#DCE4E7" stroke-width="2" />
+  <!-- Financier Cake -->
+  <path d="M118 210 L262 178 L286 218 L142 254 Z" fill="#F2C882" />
+  <path d="M118 210 L142 254 L142 276 L118 232 Z" fill="#A96A29" />
+  <path d="M142 254 L286 218 L286 242 L142 276 Z" fill="url(#cake-fin)" />
+  <!-- Sliced Almonds -->
+  <ellipse cx="182" cy="212" rx="12" ry="6" transform="rotate(-15 182 212)" fill="#FFF7E6" stroke="#C9985A" stroke-width="1.2" />
+  <ellipse cx="216" cy="204" rx="13" ry="6" transform="rotate(10 216 204)" fill="#FFF7E6" stroke="#C9985A" stroke-width="1.2" />
+  <ellipse cx="242" cy="198" rx="11" ry="5.5" transform="rotate(-22 242 198)" fill="#FFF7E6" stroke="#C9985A" stroke-width="1.2" />
+</svg>

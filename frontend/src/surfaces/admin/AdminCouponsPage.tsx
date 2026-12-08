@@ -153,6 +153,7 @@ export function AdminCouponsPage() {
     <AdminShell
       pageTitle="Discount Coupons"
       staffName={user?.full_name ?? user?.username ?? 'Admin'}
+      staffRole={user?.role}
       onLogout={() => void logout()}
       headerActions={
         <Button
