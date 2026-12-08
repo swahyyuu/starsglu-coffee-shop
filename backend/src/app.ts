@@ -20,6 +20,7 @@ import { adminOrdersRoutes } from './modules/orders/adminOrders.routes.js';
 import { cashierOrdersRoutes } from './modules/orders/cashierOrders.routes.js';
 import { customerOrdersRoutes } from './modules/orders/customerOrders.routes.js';
 import { salesRoutes } from './modules/sales/sales.routes.js';
+import { settingsRoutes } from './modules/settings/settings.routes.js';
 import { tablesRoutes } from './modules/tables/tables.routes.js';
 
 export interface BuildAppOptions {
@@ -111,6 +112,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   app.register(cashierOrdersRoutes);
   app.register(adminOrdersRoutes);
   app.register(salesRoutes);
+  app.register(settingsRoutes);
   app.register(tablesRoutes);
 
   return app;

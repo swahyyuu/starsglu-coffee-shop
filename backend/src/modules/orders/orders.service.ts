@@ -19,6 +19,7 @@ import {
 import { withTransaction } from '../../infra/db.js';
 import { AppError } from '../../infra/errors.js';
 import { lockAndConsumeCoupon } from '../coupons/coupons.service.js';
+import { getServiceChargeIdr } from '../settings/settings.service.js';
 import { generateSlipCode } from './identifiers.js';
 import { publishOrderEvent } from './orderEvents.js';
 
@@ -41,6 +42,7 @@ interface OrderRow {
   coupon_code_snapshot: string | null;
   subtotal_idr: number;
   discount_idr: number;
+  service_charge_idr: number;
   taxable_idr: number;
   tax_idr: number;
   pre_rounding_total_idr: number;
@@ -77,6 +79,7 @@ export interface InvoiceRow {
   payment_method: 'QR' | 'CASH';
   subtotal_idr: number;
   discount_idr: number;
+  service_charge_idr: number;
   net_product_sales_idr: number;
   tax_11_idr: number;
   rounding_nominal_idr: number;
@@ -92,6 +95,7 @@ export interface InvoiceRow {
 
 interface ProductStockRow {
   id: string;
+  category_id: string;
   name: string;
   category_name: string;
   price_idr: number;
@@ -142,6 +146,7 @@ export function mapInvoiceRow(row: InvoiceRow): InvoiceDto {
     payment_method: row.payment_method,
     subtotal_idr: row.subtotal_idr,
     discount_idr: row.discount_idr,
+    service_charge_idr: row.service_charge_idr,
     net_product_sales_idr: row.net_product_sales_idr,
     tax_11_idr: row.tax_11_idr,
     rounding_nominal_idr: row.rounding_nominal_idr,
@@ -165,7 +170,7 @@ export async function loadOrdersByIds(
   const ordersRes = await db.query<OrderRow>(
     `SELECT id, slip_code, receipt_lookup_code, source, table_code, customer_name,
             order_status, payment_status, payment_method, coupon_id, coupon_code_snapshot,
-            subtotal_idr, discount_idr, taxable_idr, tax_idr, pre_rounding_total_idr,
+            subtotal_idr, discount_idr, service_charge_idr, taxable_idr, tax_idr, pre_rounding_total_idr,
             rounding_adjustment_idr, final_total_idr, cancel_reason,
             expires_at, paid_at, created_at, updated_at
      FROM orders
@@ -183,7 +188,7 @@ export async function loadOrdersByIds(
   );
   const invoicesRes = await db.query<InvoiceRow>(
     `SELECT i.id, i.order_id, i.invoice_number, i.receipt_lookup_code, i.customer_name,
-            i.table_code, i.payment_method, i.subtotal_idr, i.discount_idr,
+            i.table_code, i.payment_method, i.subtotal_idr, i.discount_idr, i.service_charge_idr,
             i.net_product_sales_idr, i.tax_11_idr, i.rounding_nominal_idr,
             i.final_total_idr, i.cash_received_idr, i.cash_change_idr,
             i.payment_reference, i.cashier_user_id, su.username AS cashier_username,
@@ -222,6 +227,7 @@ export async function loadOrdersByIds(
       coupon_code_snapshot: row.coupon_code_snapshot,
       subtotal_idr: row.subtotal_idr,
       discount_idr: row.discount_idr,
+      service_charge_idr: row.service_charge_idr,
       taxable_idr: row.taxable_idr,
       tax_idr: row.tax_idr,
       pre_rounding_total_idr: row.pre_rounding_total_idr,
@@ -252,7 +258,7 @@ async function fetchProductAndOptionStock(
   }
 
   const productsRes = await db.query<ProductStockRow>(
-    `SELECT p.id, p.name, c.name AS category_name, p.price_idr,
+    `SELECT p.id, p.category_id, p.name, c.name AS category_name, p.price_idr,
             (p.is_available AND c.is_active) AS is_available
      FROM products p
      JOIN categories c ON c.id = p.category_id
@@ -354,6 +360,7 @@ export async function validateCartStock(
 
 export interface ResolvedOrderLine {
   product_id: string;
+  category_id: string;
   category_name_snapshot: string;
   product_name_snapshot: string;
   unit_base_price_idr: number;
@@ -423,6 +430,7 @@ export async function resolveAndValidateOrderItems(
 
     lines.push({
       product_id: product.id,
+      category_id: product.category_id,
       category_name_snapshot: product.category_name,
       product_name_snapshot: product.name,
       unit_base_price_idr: product.price_idr,
@@ -512,15 +520,15 @@ export async function insertOrderWithUniqueSlip(
         `INSERT INTO orders (
            id, slip_code, receipt_lookup_code, source, table_code, customer_name,
            order_status, payment_status, payment_method, coupon_id, coupon_code_snapshot,
-           subtotal_idr, discount_idr, taxable_idr, tax_idr, pre_rounding_total_idr,
+           subtotal_idr, discount_idr, service_charge_idr, taxable_idr, tax_idr, pre_rounding_total_idr,
            rounding_adjustment_idr, final_total_idr, idempotency_key, guest_session_id,
            expires_at, created_at, updated_at
          ) VALUES (
            $1, $2, NULL, $3, $4, $5,
            'WAITING_PAYMENT', 'UNPAID', $6, $7, $8,
-           $9, $10, $11, $12, $13,
-           $14, $15, $16, $17,
-           $18, $19, $19
+           $9, $10, $11, $12, $13, $14,
+           $15, $16, $17, $18,
+           $19, $20, $20
          )`,
         [
           params.orderId,
@@ -533,6 +541,7 @@ export async function insertOrderWithUniqueSlip(
           params.couponCodeSnapshot,
           params.totals.subtotal_idr,
           params.totals.discount_idr,
+          params.totals.service_charge_idr,
           params.totals.taxable_idr,
           params.totals.tax_idr,
           params.totals.pre_rounding_total_idr,
@@ -611,19 +620,37 @@ export async function createCustomerOrder(
       }
 
       const { lines, subtotalIdr } = await resolveAndValidateOrderItems(client, payload.items);
+      const serviceChargeIdr = await getServiceChargeIdr(client);
+      const cartItemsForCoupon = lines.map((line) => ({
+        product_id: line.product_id,
+        category_id: line.category_id,
+        category_name: line.category_name_snapshot,
+        quantity: line.quantity,
+      }));
 
       let couponId: string | null = null;
       let couponCodeSnapshot: string | null = null;
       let discountIdr = 0;
 
       if (payload.coupon_code) {
-        const coupon = await lockAndConsumeCoupon(client, payload.coupon_code, subtotalIdr);
+        const coupon = await lockAndConsumeCoupon(
+          client,
+          payload.coupon_code,
+          subtotalIdr,
+          cartItemsForCoupon,
+        );
         couponId = coupon.id;
         couponCodeSnapshot = coupon.code;
         discountIdr = calculateCouponDiscountIdr(subtotalIdr, coupon);
       }
 
-      const totals = calculateOrderTotals(subtotalIdr, discountIdr, payload.payment_method, false);
+      const totals = calculateOrderTotals(
+        subtotalIdr,
+        discountIdr,
+        payload.payment_method,
+        false,
+        serviceChargeIdr,
+      );
       const orderId = crypto.randomUUID();
       const createdAt = new Date();
       const expiresAt = new Date(createdAt.getTime() + UNPAID_ORDER_EXPIRY_MS);

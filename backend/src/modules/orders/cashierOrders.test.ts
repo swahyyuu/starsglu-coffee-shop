@@ -36,7 +36,9 @@ describe('Cashier POS SSE Stream, Unpaid Edit, Availability Guard, Dibuletin & I
   const CAT_COFFEE_ID = '11111111-1111-4111-8111-111111111101';
   const PROD_CAPPUCCINO_ID = '22222222-2222-4222-8222-222222222201'; // Rp 32.000
   const PROD_SIGNATURE_ID = '22222222-2222-4222-8222-222222222202'; // Rp 30.000
+  const PROD_CROISSANT_ID = '22222222-2222-4222-8222-222222222205'; // Rp 24.000
   const COUPON_STARS20_ID = '33333333-3333-4333-8333-333333333301';
+  const COUPON_PASTRYCOMBO_ID = '33333333-3333-4333-8333-333333333303';
 
   beforeAll(async () => {
     await runMigrations(pool);
@@ -164,7 +166,7 @@ describe('Cashier POS SSE Stream, Unpaid Edit, Availability Guard, Dibuletin & I
     const emptyErr = (await emptyRes.json()) as { error: { code: string } };
     expect(emptyErr.error.code).toBe('EMPTY_ORDER_ITEMS');
 
-    // 2. Edit down to 1x Cappuccino Latte (Rp 32.000 < 50.000 min spend) -> detaches STARS20, restores quota, recalculates 11% tax (3.520)
+    // 2. Edit down to 1x Cappuccino Latte (Rp 32.000 < 50.000 min spend) -> detaches STARS20, restores quota, recalculates 11% tax on (32.000 + 2.000 service = 34.000 -> tax 3.740)
     const editRes = await fetch(`${baseUrl}/api/v1/cashier/orders/${order.id}/items`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json', cookie: cashierCookie },
@@ -179,8 +181,10 @@ describe('Cashier POS SSE Stream, Unpaid Edit, Availability Guard, Dibuletin & I
     expect(edited.coupon_code_snapshot).toBeNull();
     expect(edited.subtotal_idr).toBe(32_000);
     expect(edited.discount_idr).toBe(0);
-    expect(edited.tax_idr).toBe(3_520);
-    expect(edited.pre_rounding_total_idr).toBe(35_520);
+    expect(edited.service_charge_idr).toBe(2_000);
+    expect(edited.taxable_idr).toBe(34_000);
+    expect(edited.tax_idr).toBe(3_740);
+    expect(edited.pre_rounding_total_idr).toBe(37_740);
     expect(edited.coupon_detached_reason).toBeTruthy();
 
     const couponAfterDetach = await pool.query<{ used_count: number }>(
@@ -292,7 +296,7 @@ describe('Cashier POS SSE Stream, Unpaid Edit, Availability Guard, Dibuletin & I
   });
 
   it('verifies payment with availability guard, Dibuletin rounding, denominations, WIB invoice, and /check-order lookup (Review Focus #1 & #4)', async () => {
-    // Create an isolated product priced at Rp 61.742 -> 11% tax = 6.792 -> pre_rounding_total_idr = 68.534
+    // Create an isolated product priced at Rp 61.742 + Rp 2.000 service charge = Rp 63.742 -> 11% tax = 7.012 -> pre_rounding_total_idr = 70.754
     const prodRes = await fetch(`${baseUrl}/api/v1/admin/products`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', cookie: adminCookie },
@@ -322,7 +326,8 @@ describe('Cashier POS SSE Stream, Unpaid Edit, Availability Guard, Dibuletin & I
     expect(createOrderRes.status).toBe(201);
     const order = (await createOrderRes.json()) as OrderDto;
     createdOrderIds.push(order.id);
-    expect(order.pre_rounding_total_idr).toBe(68_534);
+    expect(order.service_charge_idr).toBe(2_000);
+    expect(order.pre_rounding_total_idr).toBe(70_754);
 
     // 1. availability_confirmed: false -> 400 AVAILABILITY_CONFIRMATION_REQUIRED
     const noConfirmRes = await fetch(
@@ -350,14 +355,14 @@ describe('Cashier POS SSE Stream, Unpaid Edit, Availability Guard, Dibuletin & I
         availability_confirmed: true,
         confirmed_payment_method: 'CASH',
         apply_cash_rounding: true,
-        cash_received_idr: 68_000,
+        cash_received_idr: 70_000,
       }),
     });
     expect(lowCashRes.status).toBe(400);
     const lowCashErr = (await lowCashRes.json()) as { error: { code: string } };
     expect(lowCashErr.error.code).toBe('INSUFFICIENT_CASH');
 
-    // 3. Valid CASH + Dibuletin: Yes with 100.000 -> +466 -> 69.000 -> change 31.000 -> [20k, 10k, 1k]
+    // 3. Valid CASH + Dibuletin: Yes with 100.000 -> +246 -> 71.000 -> change 29.000 -> [20k:1, 5k:1, 2k:2]
     const verifyRes = await fetch(`${baseUrl}/api/v1/cashier/orders/${order.id}/verify-payment`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', cookie: cashierCookie },
@@ -373,16 +378,19 @@ describe('Cashier POS SSE Stream, Unpaid Edit, Availability Guard, Dibuletin & I
     const verified = (await verifyRes.json()) as VerifyPaymentResponse;
     expect(verified.order.order_status).toBe('PAID');
     expect(verified.order.payment_status).toBe('PAID');
-    expect(verified.order.rounding_adjustment_idr).toBe(466);
-    expect(verified.order.final_total_idr).toBe(69_000);
-    expect(verified.invoice.rounding_nominal_idr).toBe(466);
-    expect(verified.invoice.final_total_idr).toBe(69_000);
+    expect(verified.order.service_charge_idr).toBe(2_000);
+    expect(verified.order.rounding_adjustment_idr).toBe(246);
+    expect(verified.order.final_total_idr).toBe(71_000);
+    expect(verified.invoice.service_charge_idr).toBe(2_000);
+    expect(verified.invoice.net_product_sales_idr).toBe(61_742);
+    expect(verified.invoice.rounding_nominal_idr).toBe(246);
+    expect(verified.invoice.final_total_idr).toBe(71_000);
     expect(verified.invoice.cash_received_idr).toBe(100_000);
-    expect(verified.invoice.cash_change_idr).toBe(31_000);
+    expect(verified.invoice.cash_change_idr).toBe(29_000);
     expect(verified.denominations).toEqual([
       { denomination: 20_000, count: 1 },
-      { denomination: 10_000, count: 1 },
-      { denomination: 1_000, count: 1 },
+      { denomination: 5_000, count: 1 },
+      { denomination: 2_000, count: 2 },
     ]);
     expect(verified.unbreakable_remainder_idr).toBe(0);
     expect(SGC_CODE_REGEX.test(verified.invoice.receipt_lookup_code)).toBe(true);
@@ -428,18 +436,18 @@ describe('Cashier POS SSE Stream, Unpaid Edit, Availability Guard, Dibuletin & I
     expect(qrVerifyRes.status).toBe(200);
     const qrVerified = (await qrVerifyRes.json()) as VerifyPaymentResponse;
     expect(qrVerified.order.rounding_adjustment_idr).toBe(0);
-    expect(qrVerified.order.final_total_idr).toBe(68_534);
+    expect(qrVerified.order.final_total_idr).toBe(70_754);
     expect(qrVerified.invoice.rounding_nominal_idr).toBe(0);
 
-    // 5. Exact Rp 500 multiple (50.000 -> 55.500) with apply_cash_rounding: true produces rounding_adjustment_idr: 0
+    // 5. Exact Rp 500 multiple (48.000 + 2.000 service = 50.000 -> 55.500) with apply_cash_rounding: true produces rounding_adjustment_idr: 0
     const exactProdRes = await fetch(`${baseUrl}/api/v1/admin/products`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', cookie: adminCookie },
       body: JSON.stringify({
         category_id: CAT_COFFEE_ID,
         name: `Exact 500 Multiple ${Date.now()}`,
-        description: '55.500 after 11% tax',
-        price_idr: 50_000,
+        description: '55.500 after service charge and 11% tax',
+        price_idr: 48_000,
         is_available: true,
         option_groups: [],
       }),
@@ -628,6 +636,85 @@ describe('Cashier POS SSE Stream, Unpaid Edit, Availability Guard, Dibuletin & I
     } finally {
       sseAbort.abort();
       await pump;
+    }
+  });
+
+  it('enforces store settings RBAC (401/403/200), TAKE_AWAY service charge, and PASTRYCOMBO auto-detach on unpaid edit', async () => {
+    // 1. Settings RBAC & update
+    const unauthSettings = await fetch(`${baseUrl}/api/v1/admin/settings`);
+    expect(unauthSettings.status).toBe(401);
+
+    const cashierSettings = await fetch(`${baseUrl}/api/v1/admin/settings`, {
+      headers: { cookie: cashierCookie },
+    });
+    expect(cashierSettings.status).toBe(403);
+
+    const publicSettings = await fetch(`${baseUrl}/api/v1/settings/public`);
+    expect(publicSettings.status).toBe(200);
+    expect((await publicSettings.json()) as { service_charge_idr: number }).toEqual({
+      service_charge_idr: 2_000,
+    });
+
+    try {
+      const updateRes = await fetch(`${baseUrl}/api/v1/admin/settings`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', cookie: adminCookie },
+        body: JSON.stringify({ service_charge_idr: 3_000 }),
+      });
+      expect(updateRes.status).toBe(200);
+      expect(((await updateRes.json()) as { service_charge_idr: number }).service_charge_idr).toBe(
+        3_000,
+      );
+
+      // TAKE_AWAY walk-in picks up updated 3.000 service charge
+      const takeAwayRes = await fetch(`${baseUrl}/api/v1/cashier/orders/walk-in`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: cashierCookie },
+        body: JSON.stringify({
+          table_code: 'TAKE_AWAY',
+          customer_name: 'Take Away Guest',
+          payment_method: 'QR',
+          coupon_code: 'PASTRYCOMBO',
+          items: [
+            { product_id: PROD_CAPPUCCINO_ID, option_ids: [], quantity: 1 },
+            { product_id: PROD_CROISSANT_ID, option_ids: [], quantity: 1 },
+          ],
+        }),
+      });
+      expect(takeAwayRes.status).toBe(201);
+      const takeAwayOrder = (await takeAwayRes.json()) as OrderDto;
+      createdOrderIds.push(takeAwayOrder.id);
+      expect(takeAwayOrder.table_code).toBe('TAKE_AWAY');
+      expect(takeAwayOrder.service_charge_idr).toBe(3_000);
+      expect(takeAwayOrder.discount_idr).toBe(8_400);
+
+      // Removing Butter Croissant breaks PASTRYCOMBO T&C -> auto-detaches coupon & restores quota
+      const detachRes = await fetch(`${baseUrl}/api/v1/cashier/orders/${takeAwayOrder.id}/items`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', cookie: cashierCookie },
+        body: JSON.stringify({
+          coupon_code: 'PASTRYCOMBO',
+          items: [{ product_id: PROD_CAPPUCCINO_ID, option_ids: [], quantity: 1 }],
+        }),
+      });
+      expect(detachRes.status).toBe(200);
+      const detached = (await detachRes.json()) as OrderDto;
+      expect(detached.coupon_id).toBeNull();
+      expect(detached.coupon_code_snapshot).toBeNull();
+      expect(detached.service_charge_idr).toBe(3_000);
+      expect(detached.coupon_detached_reason).toContain('Pastries');
+
+      const comboAfter = await pool.query<{ used_count: number }>(
+        `SELECT used_count FROM coupons WHERE id = $1`,
+        [COUPON_PASTRYCOMBO_ID],
+      );
+      expect(comboAfter.rows[0]?.used_count).toBe(0);
+    } finally {
+      await fetch(`${baseUrl}/api/v1/admin/settings`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', cookie: devCookie },
+        body: JSON.stringify({ service_charge_idr: 2_000 }),
+      });
     }
   });
 });

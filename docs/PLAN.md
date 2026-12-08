@@ -1070,11 +1070,11 @@ Locked V1.1 business rules shared across all Stage 2.5 batches:
 - [x] **5.** Implement 3-Tier RBAC (`C1`) across `@starsglu/contracts`, backend, MSW mocks, and frontend
 - [x] **6.** Implement 15-min idle auto-logout (`E1`) + rich idempotent seed data (3 staff users, 10 products + SVGs, 4 coupons, 10 dummy orders/invoices)
 
-### Batch 2.5B — Service Charge, Tax Separation & Coupon T&C Engine *(Pending)*
-- [ ] **7.** Apply `service_charge_idr` across Table, Counter & Take Away orders (`B1`)
-- [ ] **8.** Calculate `11%` PB1 Tax on `(Discounted Subtotal + Service Charge)` & separate Government Tax Payable (`B1`)
-- [ ] **9.** Admin Store Settings API & UI for `service_charge_idr`
-- [ ] **10.** Structured Coupon T&C Engine (`terms_description` & `conditions_json` min-qty rules)
+### Batch 2.5B — Service Charge, Tax Separation & Coupon T&C Engine *(Complete)*
+- [x] **7.** Apply `service_charge_idr` across Table, Counter & Take Away orders (`B1`)
+- [x] **8.** Calculate `11%` PB1 Tax on `(Discounted Subtotal + Service Charge)` & separate Government Tax Payable (`B1`)
+- [x] **9.** Admin Store Settings API & UI for `service_charge_idr`
+- [x] **10.** Structured Coupon T&C Engine (`terms_description` & `conditions_json` min-qty rules)
 
 ### Batch 2.5C — Unified 6-Char Code, URL Canonicalization & Customer/POS UX *(Pending)*
 - [ ] **11.** Unified 6-char `SGC-XXXXXX` generated on order creation & live on `/check-order` (`A1`)

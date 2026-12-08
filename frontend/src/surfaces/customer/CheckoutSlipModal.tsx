@@ -110,6 +110,13 @@ export function CheckoutSlipModal({ order, open, onClose }: CheckoutSlipModalPro
             <span className="font-semibold text-text-primary">{paymentLabel}</span>
           </div>
 
+          <div className="flex items-center justify-between text-xs text-text-secondary tabular-nums">
+            <span>Service Charge</span>
+            <span className="font-semibold text-text-primary">
+              {formatIdr(order.service_charge_idr)}
+            </span>
+          </div>
+
           <div className="flex items-center justify-between text-sm">
             <span className="text-text-secondary">Total Due</span>
             <span className="font-sans text-lg font-bold text-text-primary tabular-nums">

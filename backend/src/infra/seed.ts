@@ -5,6 +5,7 @@ import type { Pool } from 'pg';
 import {
   calculateCouponDiscountIdr,
   calculateOrderTotals,
+  DEFAULT_SERVICE_CHARGE_IDR,
   formatWibDateKey,
   type OrderItemOptionSnapshot,
   type OrderSource,
@@ -821,8 +822,18 @@ export async function seedDatabase(pool: Pool): Promise<void> {
 
     // 5. Seed coupons (STARS20, FLASH10 + 2 T&C-ready coupons)
     const pastryComboConditions = JSON.stringify([
-      { type: 'MIN_CATEGORY_QTY', category_name: 'Pastries', min_qty: 1 },
-      { type: 'MIN_PRODUCT_QTY', product_id: PROD_CAPPUCCINO_ID, product_name: 'Cappuccino Latte', min_qty: 1 },
+      {
+        target_type: 'CATEGORY',
+        target_id: CAT_PASTRIES_ID,
+        target_label: 'Pastries',
+        min_qty: 1,
+      },
+      {
+        target_type: 'PRODUCT',
+        target_id: PROD_CAPPUCCINO_ID,
+        target_label: 'Cappuccino Latte',
+        min_qty: 1,
+      },
     ]);
 
     await client.query(
@@ -834,7 +845,10 @@ export async function seedDatabase(pool: Pool): Promise<void> {
          ($2, 'FLASH10', 'FIXED', 10000, 0, NULL, 1, 0, '2026-01-01T00:00:00Z', '2027-12-31T23:59:59Z', TRUE, 'Flash Rp 10.000 discount (1 total redemption).', '[]'::jsonb),
          ($3, 'PASTRYCOMBO', 'PERCENT', 15, 0, 25000, 200, 0, '2026-01-01T00:00:00Z', '2027-12-31T23:59:59Z', TRUE, 'Buy min 1 Pastry + 1 Cappuccino Latte for 15% off (max Rp 25.000).', $5::jsonb),
          ($4, 'WEEKEND10K', 'FIXED', 10000, 60000, NULL, 150, 0, '2026-01-01T00:00:00Z', '2027-12-31T23:59:59Z', TRUE, 'Fixed Rp 10.000 off orders with minimum subtotal Rp 60.000.', '[]'::jsonb)
-       ON CONFLICT (code) DO NOTHING`,
+       ON CONFLICT (code) DO UPDATE
+       SET terms_description = EXCLUDED.terms_description,
+           conditions_json = EXCLUDED.conditions_json
+       WHERE coupons.id = $3`,
       [
         COUPON_STARS20_ID,
         COUPON_FLASH10_ID,
@@ -876,20 +890,22 @@ export async function seedDatabase(pool: Pool): Promise<void> {
         discountIdr,
         orderSpec.paymentMethod,
         orderSpec.applyCashRounding,
+        DEFAULT_SERVICE_CHARGE_IDR,
       );
+      const netProductSalesIdr = totals.subtotal_idr - totals.discount_idr;
       const isPaid = orderSpec.orderStatus !== 'WAITING_PAYMENT';
 
       const orderInsert = await client.query<{ id: string }>(
         `INSERT INTO orders (
            id, slip_code, receipt_lookup_code, source, table_code, customer_name,
            order_status, payment_status, payment_method, coupon_id, coupon_code_snapshot,
-           subtotal_idr, discount_idr, taxable_idr, tax_idr, pre_rounding_total_idr,
+           subtotal_idr, discount_idr, service_charge_idr, taxable_idr, tax_idr, pre_rounding_total_idr,
            rounding_adjustment_idr, final_total_idr, expires_at, paid_at, created_at, updated_at
          ) VALUES (
            $1, $2, $3, $4, $5, $6,
            $7, $8, $9, $10, $11,
-           $12, $13, $14, $15, $16,
-           $17, $18, $19, $20, $21, $21
+           $12, $13, $14, $15, $16, $17,
+           $18, $19, $20, $21, $22, $22
          )
          ON CONFLICT (id) DO NOTHING
          RETURNING id`,
@@ -907,6 +923,7 @@ export async function seedDatabase(pool: Pool): Promise<void> {
           orderSpec.couponCode,
           totals.subtotal_idr,
           totals.discount_idr,
+          totals.service_charge_idr,
           totals.taxable_idr,
           totals.tax_idr,
           totals.pre_rounding_total_idr,
@@ -919,6 +936,51 @@ export async function seedDatabase(pool: Pool): Promise<void> {
       );
 
       if (orderInsert.rowCount === 0) {
+        // Idempotent backfill for Stage 2.5A seeded orders that had service_charge_idr = 0
+        await client.query(
+          `UPDATE orders
+           SET service_charge_idr = $2,
+               taxable_idr = $3,
+               tax_idr = $4,
+               pre_rounding_total_idr = $5,
+               rounding_adjustment_idr = $6,
+               final_total_idr = $7
+           WHERE id = $1 AND service_charge_idr = 0`,
+          [
+            orderSpec.id,
+            totals.service_charge_idr,
+            totals.taxable_idr,
+            totals.tax_idr,
+            totals.pre_rounding_total_idr,
+            totals.rounding_adjustment_idr,
+            totals.final_total_idr,
+          ],
+        );
+        if (isPaid && orderSpec.invoiceId) {
+          const cashChange =
+            orderSpec.cashReceivedIdr !== null
+              ? orderSpec.cashReceivedIdr - totals.final_total_idr
+              : null;
+          await client.query(
+            `UPDATE invoices
+             SET service_charge_idr = $2,
+                 net_product_sales_idr = $3,
+                 tax_11_idr = $4,
+                 rounding_nominal_idr = $5,
+                 final_total_idr = $6,
+                 cash_change_idr = $7
+             WHERE id = $1 AND service_charge_idr = 0`,
+            [
+              orderSpec.invoiceId,
+              totals.service_charge_idr,
+              netProductSalesIdr,
+              totals.tax_idr,
+              totals.rounding_adjustment_idr,
+              totals.final_total_idr,
+              cashChange,
+            ],
+          );
+        }
         continue;
       }
 
@@ -971,14 +1033,14 @@ export async function seedDatabase(pool: Pool): Promise<void> {
         await client.query(
           `INSERT INTO invoices (
              id, order_id, invoice_number, receipt_lookup_code, customer_name, table_code,
-             payment_method, subtotal_idr, discount_idr, net_product_sales_idr,
+             payment_method, subtotal_idr, discount_idr, service_charge_idr, net_product_sales_idr,
              tax_11_idr, rounding_nominal_idr, final_total_idr, cash_received_idr,
              cash_change_idr, payment_reference, cashier_user_id, items_snapshot_json, issued_at
            ) VALUES (
              $1, $2, $3, $4, $5, $6,
-             $7, $8, $9, $10,
-             $11, $12, $13, $14,
-             $15, $16, $17, $18::jsonb, $19
+             $7, $8, $9, $10, $11,
+             $12, $13, $14, $15,
+             $16, $17, $18, $19::jsonb, $20
            )
            ON CONFLICT (id) DO NOTHING`,
           [
@@ -991,7 +1053,8 @@ export async function seedDatabase(pool: Pool): Promise<void> {
             orderSpec.paymentMethod,
             totals.subtotal_idr,
             totals.discount_idr,
-            totals.taxable_idr,
+            totals.service_charge_idr,
+            netProductSalesIdr,
             totals.tax_idr,
             totals.rounding_adjustment_idr,
             totals.final_total_idr,

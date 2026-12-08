@@ -7,6 +7,7 @@ import {
   calculateCouponDiscountIdr,
   calculateOrderTotals,
   createOrderRequestSchema,
+  evaluateCouponConditions,
   updateOrderItemsRequestSchema,
   updateOrderStatusRequestSchema,
   uuidSchema,
@@ -25,6 +26,7 @@ import {
   restoreCouponQuota,
   type CouponRow,
 } from '../coupons/coupons.service.js';
+import { getServiceChargeIdr } from '../settings/settings.service.js';
 import { generateInvoiceNumber, generateReceiptLookupCode } from './identifiers.js';
 import { publishOrderEvent } from './orderEvents.js';
 import {
@@ -48,6 +50,7 @@ interface LockedOrderRow {
   coupon_code_snapshot: string | null;
   subtotal_idr: number;
   discount_idr: number;
+  service_charge_idr: number;
   taxable_idr: number;
   tax_idr: number;
   pre_rounding_total_idr: number;
@@ -91,7 +94,7 @@ async function lockOrderForUpdate(client: PoolClient, orderId: string): Promise<
   const res = await client.query<LockedOrderRow>(
     `SELECT id, slip_code, receipt_lookup_code, source, table_code, customer_name,
             order_status, payment_status, payment_method, coupon_id, coupon_code_snapshot,
-            subtotal_idr, discount_idr, taxable_idr, tax_idr, pre_rounding_total_idr,
+            subtotal_idr, discount_idr, service_charge_idr, taxable_idr, tax_idr, pre_rounding_total_idr,
             rounding_adjustment_idr, final_total_idr
      FROM orders
      WHERE id = $1
@@ -167,19 +170,37 @@ export async function createWalkInOrder(
   const createdOrder = await withTransaction(pool, async (client) => {
     await assertActiveTableCode(client, payload.table_code);
     const { lines, subtotalIdr } = await resolveAndValidateOrderItems(client, payload.items);
+    const serviceChargeIdr = await getServiceChargeIdr(client);
+    const cartItemsForCoupon = lines.map((line) => ({
+      product_id: line.product_id,
+      category_id: line.category_id,
+      category_name: line.category_name_snapshot,
+      quantity: line.quantity,
+    }));
 
     let couponId: string | null = null;
     let couponCodeSnapshot: string | null = null;
     let discountIdr = 0;
 
     if (payload.coupon_code) {
-      const coupon = await lockAndConsumeCoupon(client, payload.coupon_code, subtotalIdr);
+      const coupon = await lockAndConsumeCoupon(
+        client,
+        payload.coupon_code,
+        subtotalIdr,
+        cartItemsForCoupon,
+      );
       couponId = coupon.id;
       couponCodeSnapshot = coupon.code;
       discountIdr = calculateCouponDiscountIdr(subtotalIdr, coupon);
     }
 
-    const totals = calculateOrderTotals(subtotalIdr, discountIdr, payload.payment_method, false);
+    const totals = calculateOrderTotals(
+      subtotalIdr,
+      discountIdr,
+      payload.payment_method,
+      false,
+      serviceChargeIdr,
+    );
     const orderId = crypto.randomUUID();
     const createdAt = new Date();
     const expiresAt = new Date(createdAt.getTime() + UNPAID_ORDER_EXPIRY_MS);
@@ -318,6 +339,12 @@ export async function updateUnpaidOrderItems(
     };
 
     const { lines, subtotalIdr } = await resolveAndValidateOrderItems(client, payload.items);
+    const cartItemsForCoupon = lines.map((line) => ({
+      product_id: line.product_id,
+      category_id: line.category_id,
+      category_name: line.category_name_snapshot,
+      quantity: line.quantity,
+    }));
 
     let activeCoupon: CouponDto | null = null;
     let couponDetachedReason: string | null = null;
@@ -337,11 +364,12 @@ export async function updateUnpaidOrderItems(
       requestedCoupon === undefined ||
       (order.coupon_code_snapshot && requestedCoupon === order.coupon_code_snapshot)
     ) {
-      // Keeping existing coupon (if any): lock and auto-revalidate min subtotal & validity
+      // Keeping existing coupon (if any): lock and auto-revalidate min subtotal, T&C rules & validity
       if (order.coupon_id) {
         const couponRes = await client.query<CouponRow>(
           `SELECT id, code, discount_type, discount_value, min_subtotal_idr, max_discount_idr,
-                  max_uses, used_count, starts_at, expires_at, is_active
+                  max_uses, used_count, starts_at, expires_at, is_active,
+                  terms_description, conditions_json
            FROM coupons
            WHERE id = $1
            FOR UPDATE`,
@@ -354,6 +382,10 @@ export async function updateUnpaidOrderItems(
           const nowMs = Date.now();
           const startsMs = new Date(existingCoupon.starts_at).getTime();
           const expiresMs = new Date(existingCoupon.expires_at).getTime();
+          const conditions = Array.isArray(existingCoupon.conditions_json)
+            ? existingCoupon.conditions_json
+            : [];
+          const condEval = evaluateCouponConditions(conditions, cartItemsForCoupon);
 
           if (!existingCoupon.is_active || nowMs < startsMs || nowMs > expiresMs) {
             await restoreCouponQuota(client, existingCoupon.id);
@@ -361,6 +393,12 @@ export async function updateUnpaidOrderItems(
           } else if (subtotalIdr < existingCoupon.min_subtotal_idr) {
             await restoreCouponQuota(client, existingCoupon.id);
             couponDetachedReason = `Coupon ${existingCoupon.code} detached: edited subtotal fell below minimum spend (${existingCoupon.min_subtotal_idr} IDR).`;
+          } else if (!condEval.eligible) {
+            await restoreCouponQuota(client, existingCoupon.id);
+            const missingLabels = condEval.unmet_conditions
+              .map((u) => `min ${u.required_qty}x ${u.target_label}`)
+              .join(', ');
+            couponDetachedReason = `Coupon ${existingCoupon.code} detached: order no longer meets requirements (${missingLabels}).`;
           } else {
             activeCoupon = mapCouponRow(existingCoupon);
           }
@@ -371,11 +409,22 @@ export async function updateUnpaidOrderItems(
       if (order.coupon_id) {
         await restoreCouponQuota(client, order.coupon_id);
       }
-      activeCoupon = await lockAndConsumeCoupon(client, requestedCoupon, subtotalIdr);
+      activeCoupon = await lockAndConsumeCoupon(
+        client,
+        requestedCoupon,
+        subtotalIdr,
+        cartItemsForCoupon,
+      );
     }
 
     const discountIdr = calculateCouponDiscountIdr(subtotalIdr, activeCoupon);
-    const totals = calculateOrderTotals(subtotalIdr, discountIdr, order.payment_method, false);
+    const totals = calculateOrderTotals(
+      subtotalIdr,
+      discountIdr,
+      order.payment_method,
+      false,
+      order.service_charge_idr,
+    );
 
     await client.query(
       `UPDATE orders
@@ -385,11 +434,12 @@ export async function updateUnpaidOrderItems(
            coupon_code_snapshot = $5,
            subtotal_idr = $6,
            discount_idr = $7,
-           taxable_idr = $8,
-           tax_idr = $9,
-           pre_rounding_total_idr = $10,
+           service_charge_idr = $8,
+           taxable_idr = $9,
+           tax_idr = $10,
+           pre_rounding_total_idr = $11,
            rounding_adjustment_idr = 0,
-           final_total_idr = $11,
+           final_total_idr = $12,
            updated_at = NOW()
        WHERE id = $1`,
       [
@@ -400,6 +450,7 @@ export async function updateUnpaidOrderItems(
         activeCoupon?.code ?? null,
         totals.subtotal_idr,
         totals.discount_idr,
+        totals.service_charge_idr,
         totals.taxable_idr,
         totals.tax_idr,
         totals.pre_rounding_total_idr,
@@ -531,7 +582,9 @@ export async function verifyOrderPayment(
       order.discount_idr,
       payload.confirmed_payment_method,
       effectiveApplyRounding,
+      order.service_charge_idr,
     );
+    const netProductSalesIdr = totals.subtotal_idr - totals.discount_idr;
 
     let cashReceivedIdr: number | null = null;
     let cashChangeIdr: number | null = null;
@@ -595,14 +648,14 @@ export async function verifyOrderPayment(
         await client.query(
           `INSERT INTO invoices (
              order_id, invoice_number, receipt_lookup_code, customer_name, table_code,
-             payment_method, subtotal_idr, discount_idr, net_product_sales_idr, tax_11_idr,
-             rounding_nominal_idr, final_total_idr, cash_received_idr, cash_change_idr,
+             payment_method, subtotal_idr, discount_idr, service_charge_idr, net_product_sales_idr,
+             tax_11_idr, rounding_nominal_idr, final_total_idr, cash_received_idr, cash_change_idr,
              payment_reference, cashier_user_id, items_snapshot_json, issued_at
            ) VALUES (
              $1, $2, $3, $4, $5,
              $6, $7, $8, $9, $10,
-             $11, $12, $13, $14,
-             $15, $16, $17::jsonb, $18
+             $11, $12, $13, $14, $15,
+             $16, $17, $18::jsonb, $19
            )`,
           [
             orderId,
@@ -613,7 +666,8 @@ export async function verifyOrderPayment(
             payload.confirmed_payment_method,
             totals.subtotal_idr,
             totals.discount_idr,
-            totals.taxable_idr,
+            totals.service_charge_idr,
+            netProductSalesIdr,
             totals.tax_idr,
             totals.rounding_adjustment_idr,
             totals.final_total_idr,

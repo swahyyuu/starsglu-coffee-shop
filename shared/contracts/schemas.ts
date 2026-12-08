@@ -144,10 +144,35 @@ export const menuResponseSchema = z.object({
   categories: z.array(categoryDtoSchema),
   products: z.array(productDtoSchema),
   tables: z.array(tableDtoSchema),
+  service_charge_idr: nonNegativeIntIdrSchema.default(2000),
 });
 export type MenuResponse = z.infer<typeof menuResponseSchema>;
 
+// === Store Settings ===
+export const storeSettingsDtoSchema = z.object({
+  service_charge_idr: nonNegativeIntIdrSchema,
+  updated_by: uuidSchema.nullable(),
+  updated_at: z.string(),
+});
+export type StoreSettingsDto = z.infer<typeof storeSettingsDtoSchema>;
+
+export const updateStoreSettingsRequestSchema = z.object({
+  service_charge_idr: nonNegativeIntIdrSchema,
+});
+export type UpdateStoreSettingsRequest = z.infer<typeof updateStoreSettingsRequestSchema>;
+
 // === Coupons ===
+export const couponConditionTargetTypeSchema = z.enum(['CATEGORY', 'PRODUCT']);
+export type CouponConditionTargetType = z.infer<typeof couponConditionTargetTypeSchema>;
+
+export const couponConditionRuleSchema = z.object({
+  target_type: couponConditionTargetTypeSchema,
+  target_id: uuidSchema,
+  target_label: z.string().trim().min(1).max(120),
+  min_qty: z.number().int().min(1).max(100),
+});
+export type CouponConditionRule = z.infer<typeof couponConditionRuleSchema>;
+
 export const couponDtoSchema = z.object({
   id: uuidSchema,
   code: z.string().regex(COUPON_CODE_REGEX),
@@ -160,6 +185,8 @@ export const couponDtoSchema = z.object({
   starts_at: z.string(),
   expires_at: z.string(),
   is_active: z.boolean(),
+  terms_description: z.string().nullable().default(null),
+  conditions_json: z.array(couponConditionRuleSchema).default([]),
 });
 export type CouponDto = z.infer<typeof couponDtoSchema>;
 
@@ -174,6 +201,8 @@ export const createCouponRequestSchema = z
     starts_at: z.string().min(1),
     expires_at: z.string().min(1),
     is_active: z.boolean().default(true),
+    terms_description: z.string().trim().max(300).nullable().optional().default(null),
+    conditions_json: z.array(couponConditionRuleSchema).max(10).optional().default([]),
   })
   .superRefine((val, ctx) => {
     if (val.discount_type === 'PERCENT' && val.discount_value > 100) {
@@ -269,6 +298,7 @@ export const invoiceDtoSchema = z.object({
   payment_method: paymentMethodSchema,
   subtotal_idr: nonNegativeIntIdrSchema,
   discount_idr: nonNegativeIntIdrSchema,
+  service_charge_idr: nonNegativeIntIdrSchema,
   net_product_sales_idr: nonNegativeIntIdrSchema,
   tax_11_idr: nonNegativeIntIdrSchema,
   rounding_nominal_idr: nonNegativeIntIdrSchema,
@@ -297,6 +327,7 @@ export const orderDtoSchema = z.object({
   coupon_code_snapshot: z.string().nullable(),
   subtotal_idr: nonNegativeIntIdrSchema,
   discount_idr: nonNegativeIntIdrSchema,
+  service_charge_idr: nonNegativeIntIdrSchema,
   taxable_idr: nonNegativeIntIdrSchema,
   tax_idr: nonNegativeIntIdrSchema,
   pre_rounding_total_idr: nonNegativeIntIdrSchema,
@@ -447,7 +478,12 @@ export type TopProductSales = z.infer<typeof topProductSalesSchema>;
 export const dashboardResponseSchema = z.object({
   range: dashboardRangeSchema,
   total_revenue_idr: nonNegativeIntIdrSchema,
+  net_shop_revenue_idr: nonNegativeIntIdrSchema,
+  total_service_charge_idr: nonNegativeIntIdrSchema,
+  total_tax_11_idr: nonNegativeIntIdrSchema,
   total_rounding_nominal_idr: nonNegativeIntIdrSchema,
+  gross_collected_idr: nonNegativeIntIdrSchema,
+  service_charge_idr: nonNegativeIntIdrSchema,
   total_products: z.number().int().min(0),
   all_time_completed_orders: z.number().int().min(0),
   revenue_series: z.array(revenueSeriesPointSchema),
@@ -465,8 +501,11 @@ export const salesSummaryResponseSchema = z.object({
   gross_subtotal_idr: nonNegativeIntIdrSchema,
   total_discount_idr: nonNegativeIntIdrSchema,
   net_product_sales_idr: nonNegativeIntIdrSchema,
-  total_tax_11_idr: nonNegativeIntIdrSchema,
+  total_service_charge_idr: nonNegativeIntIdrSchema,
   total_rounding_nominal_idr: nonNegativeIntIdrSchema,
+  net_shop_revenue_idr: nonNegativeIntIdrSchema,
+  total_tax_11_idr: nonNegativeIntIdrSchema,
+  gross_collected_idr: nonNegativeIntIdrSchema,
   total_revenue_idr: nonNegativeIntIdrSchema,
   payment_split: z.object({
     qr_total_idr: nonNegativeIntIdrSchema,

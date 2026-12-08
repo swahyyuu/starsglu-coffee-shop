@@ -34,14 +34,45 @@ export interface CouponPricingRule {
   max_discount_idr: number | null;
 }
 
+export const DEFAULT_SERVICE_CHARGE_IDR = 2_000;
+
 export interface OrderTotalsBreakdown {
   subtotal_idr: number;
   discount_idr: number;
+  service_charge_idr: number;
   taxable_idr: number;
   tax_idr: number;
   pre_rounding_total_idr: number;
   rounding_adjustment_idr: number;
   final_total_idr: number;
+}
+
+export interface CouponConditionRuleLike {
+  target_type: 'CATEGORY' | 'PRODUCT';
+  target_id: string;
+  target_label: string;
+  min_qty: number;
+}
+
+export interface CouponConditionCartItem {
+  product_id: string;
+  category_id?: string | null;
+  category_name?: string | null;
+  quantity: number;
+}
+
+export interface UnmetCouponCondition {
+  target_type: 'CATEGORY' | 'PRODUCT';
+  target_id: string;
+  target_label: string;
+  required_qty: number;
+  current_qty: number;
+  missing_qty: number;
+}
+
+export interface CouponConditionsEvaluation {
+  eligible: boolean;
+  unmet_conditions: UnmetCouponCondition[];
 }
 
 const WIB_TIME_ZONE = 'Asia/Jakarta';
@@ -150,20 +181,24 @@ export function calculateDibuletinAdjustmentIdr(
 }
 
 /**
- * Computes complete integer IDR order totals:
- * post-discount 11% tax (`Math.round(taxable * 0.11)`) + Cash-only Dibuletin round-up.
+ * Computes complete integer IDR order totals per Rule B1:
+ * `taxable_idr = max(0, subtotal - discount) + serviceChargeIdr`,
+ * 11% PB1 tax (`Math.round(taxable * 0.11)`), plus Cash-only Dibuletin round-up.
  */
 export function calculateOrderTotals(
   subtotalIdr: number,
   discountIdr: number,
   paymentMethod: PricingPaymentMethod,
   applyCashRounding: boolean,
+  serviceChargeIdr: number = 0,
 ): OrderTotalsBreakdown {
   assertNonNegativeSafeInteger(subtotalIdr, 'subtotalIdr');
   assertNonNegativeSafeInteger(discountIdr, 'discountIdr');
+  assertNonNegativeSafeInteger(serviceChargeIdr, 'serviceChargeIdr');
 
   const clampedDiscount = Math.min(subtotalIdr, discountIdr);
-  const taxable_idr = subtotalIdr - clampedDiscount;
+  const discountedSubtotal = subtotalIdr - clampedDiscount;
+  const taxable_idr = discountedSubtotal + serviceChargeIdr;
   const tax_idr = Math.round((taxable_idr * TAX_RATE_PERCENT) / 100);
   const pre_rounding_total_idr = taxable_idr + tax_idr;
   const rounding_adjustment_idr = calculateDibuletinAdjustmentIdr(
@@ -176,11 +211,71 @@ export function calculateOrderTotals(
   return {
     subtotal_idr: subtotalIdr,
     discount_idr: clampedDiscount,
+    service_charge_idr: serviceChargeIdr,
     taxable_idr,
     tax_idr,
     pre_rounding_total_idr,
     rounding_adjustment_idr,
     final_total_idr,
+  };
+}
+
+/**
+ * Evaluates structured coupon T&C combo rules (AND logic across all rules).
+ * Each rule requires at least `min_qty` items matching a specific product or category.
+ */
+export function evaluateCouponConditions(
+  conditions: ReadonlyArray<CouponConditionRuleLike> | null | undefined,
+  cartItems: ReadonlyArray<CouponConditionCartItem>,
+): CouponConditionsEvaluation {
+  if (!conditions || conditions.length === 0) {
+    return { eligible: true, unmet_conditions: [] };
+  }
+
+  const productQty = new Map<string, number>();
+  const categoryQtyById = new Map<string, number>();
+  const categoryQtyByName = new Map<string, number>();
+
+  for (const item of cartItems) {
+    assertNonNegativeSafeInteger(item.quantity, 'item.quantity');
+    productQty.set(item.product_id, (productQty.get(item.product_id) ?? 0) + item.quantity);
+    if (item.category_id) {
+      categoryQtyById.set(
+        item.category_id,
+        (categoryQtyById.get(item.category_id) ?? 0) + item.quantity,
+      );
+    }
+    if (item.category_name) {
+      const key = item.category_name.trim().toLowerCase();
+      categoryQtyByName.set(key, (categoryQtyByName.get(key) ?? 0) + item.quantity);
+    }
+  }
+
+  const unmet_conditions: UnmetCouponCondition[] = [];
+  for (const rule of conditions) {
+    const requiredQty = Math.max(1, Math.trunc(rule.min_qty));
+    const currentQty =
+      rule.target_type === 'PRODUCT'
+        ? (productQty.get(rule.target_id) ?? 0)
+        : (categoryQtyById.get(rule.target_id) ??
+          categoryQtyByName.get(rule.target_label.trim().toLowerCase()) ??
+          0);
+
+    if (currentQty < requiredQty) {
+      unmet_conditions.push({
+        target_type: rule.target_type,
+        target_id: rule.target_id,
+        target_label: rule.target_label,
+        required_qty: requiredQty,
+        current_qty: currentQty,
+        missing_qty: requiredQty - currentQty,
+      });
+    }
+  }
+
+  return {
+    eligible: unmet_conditions.length === 0,
+    unmet_conditions,
   };
 }
 

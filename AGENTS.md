@@ -35,3 +35,12 @@
 - **Stage 2:** Build Fastify API, PostgreSQL migrations, MinIO, Mailpit OTP, and 30-min auto-cancel worker; pass Playwright `@live` against `compose.local.yaml` + `/graphify` zero-cycle check.
 - **Stage 3:** Pass non-root Docker builds, Trivy scan (`0 CRITICAL` CVEs), capsulated `/playwright-ci` (`compose.ci.yaml`), and `helm lint`.
 - **Stage 4:** Production cutover, OpenTelemetry/Prometheus/Grafana/Loki/Alertmanager dashboards, and verified `pg_dump` restore drill.
+
+## 5. Codebase Navigation (Graphify)
+- Always check and read `graphify-out/GRAPH_REPORT.md` first (when present) before broad file searches across `shared/`, `backend/`, or `frontend/`.
+- Do **NOT** rebuild `graphify-out/` on routine tasks; keep `graphify-out/` ignored in `.gitignore` and `.dockerignore`.
+
+## 6. Minimal-Diff Engineering (Ponytail)
+- Make the smallest working change: reuse existing `@starsglu/contracts`, DB, auth, and UI helpers; avoid speculative wrappers or drive-by refactors.
+- **NEVER** strip input validation, RBAC guards, PostgreSQL transactions/row locks, integer-only IDR math, error handling, accessibility, or immutable audit logs.
+- End each task summary with 1–2 lines noting anything skipped/not checked plus any risk to watch.

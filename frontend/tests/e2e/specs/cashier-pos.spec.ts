@@ -108,13 +108,15 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     await loginPage.login('cashier', 'StarsGlu#2026');
     await pos.expectLoaded();
 
-    // Select seeded WAITING_PAYMENT order Maya (SLIP-5C9W, T05, 2x Cappuccino Latte + STARS20)
+    // Select seeded WAITING_PAYMENT order Maya (SLIP-5C9W, T05, 2x Cappuccino Latte + STARS20 + Rp 2.000 service charge)
+    // 64.000 - 12.800 + 2.000 = 53.200 -> 11% tax = 5.852 -> total = 59.052
     await pos.selectOrderByCustomer('Maya');
     await expect(page.getByTestId('panel-order-code')).toHaveText('SLIP-5C9W');
     await expect(page.getByTestId('receipt-subtotal')).toHaveText('Rp 64.000');
     await expect(page.getByTestId('receipt-discount')).toHaveText('-Rp 12.800');
-    await expect(page.getByTestId('receipt-tax')).toHaveText('Rp 5.632');
-    await expect(page.getByTestId('receipt-grand-total')).toHaveText('Rp 56.832');
+    await expect(page.getByTestId('receipt-service-charge')).toHaveText('Rp 2.000');
+    await expect(page.getByTestId('receipt-tax')).toHaveText('Rp 5.852');
+    await expect(page.getByTestId('receipt-grand-total')).toHaveText('Rp 59.052');
 
     // Verify settlement button is disabled initially and cash input starts empty
     const verifyBtn = page.getByRole('button', { name: /Verify Payment & Print Receipt/i });
@@ -122,41 +124,42 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     await expect(page.getByLabel('Cash Received (IDR)')).toHaveValue('');
 
     // Reduce Cappuccino Latte qty from 2 to 1 -> subtotal Rp 32.000 < Rp 50.000 detaches STARS20
+    // 32.000 + 2.000 = 34.000 -> tax 3.740 -> total 37.740
     await page.getByRole('button', { name: 'Decrease quantity of Cappuccino Latte' }).click();
     await expect(page.getByRole('alert')).toContainText(
       'Coupon STARS20 detached: edited subtotal fell below minimum spend.',
     );
     await expect(page.getByTestId('receipt-subtotal')).toHaveText('Rp 32.000');
     await expect(page.getByTestId('receipt-discount')).toHaveCount(0);
-    await expect(page.getByTestId('receipt-tax')).toHaveText('Rp 3.520');
-    await expect(page.getByTestId('receipt-grand-total')).toHaveText('Rp 35.520');
+    await expect(page.getByTestId('receipt-service-charge')).toHaveText('Rp 2.000');
+    await expect(page.getByTestId('receipt-tax')).toHaveText('Rp 3.740');
+    await expect(page.getByTestId('receipt-grand-total')).toHaveText('Rp 37.740');
 
     // Increase Cappuccino Latte qty back to 2 and re-apply STARS20
     await page.getByRole('button', { name: 'Increase quantity of Cappuccino Latte' }).click();
     await expect(page.getByTestId('receipt-subtotal')).toHaveText('Rp 64.000');
     await page.getByLabel('Coupon Code').selectOption('STARS20');
     await expect(page.getByTestId('receipt-discount')).toHaveText('-Rp 12.800');
-    await expect(page.getByTestId('receipt-grand-total')).toHaveText('Rp 56.832');
+    await expect(page.getByTestId('receipt-grand-total')).toHaveText('Rp 59.052');
 
-    // Confirm availability face-to-face + Cash + Dibuletin: Yes (+Rp 168 -> Rp 57.000)
+    // Confirm availability face-to-face + Cash + Dibuletin: Yes (+Rp 448 -> Rp 59.500)
     await pos.toggleAvailabilityConfirmed();
     await pos.selectPaymentMethod('CASH');
     await pos.setDibuletin(true);
-    await expect(page.getByTestId('receipt-rounding')).toHaveText('+Rp 168');
-    await expect(page.getByTestId('receipt-grand-total')).toHaveText('Rp 57.000');
+    await expect(page.getByTestId('receipt-rounding')).toHaveText('+Rp 448');
+    await expect(page.getByTestId('receipt-grand-total')).toHaveText('Rp 59.500');
 
-    // Enter Rp 100.000 -> Change Due Rp 43.000 + exact Rupiah denominations
+    // Enter Rp 100.000 -> Change Due Rp 40.500 + exact Rupiah denominations
     await pos.typeCashReceived(100_000);
-    await expect(page.getByTestId('cash-change-due')).toHaveText('Rp 43.000');
+    await expect(page.getByTestId('cash-change-due')).toHaveText('Rp 40.500');
     const denoms = page.getByTestId('change-denominations');
     await expect(denoms).toContainText('2× Rp 20.000');
-    await expect(denoms).toContainText('1× Rp 2.000');
-    await expect(denoms).toContainText('1× Rp 1.000');
+    await expect(denoms).toContainText('1× Rp 500');
 
-    // Toggle Dibuletin: No -> Change Due Rp 43.168 + Remainder < Rp 100: Rp 68 (Review Focus #4)
+    // Toggle Dibuletin: No -> Change Due Rp 40.948 + Remainder < Rp 100: Rp 48 (Review Focus #4)
     await pos.setDibuletin(false);
-    await expect(page.getByTestId('cash-change-due')).toHaveText('Rp 43.168');
-    await expect(page.getByTestId('unbreakable-remainder')).toContainText('Remainder < Rp 100: Rp 68');
+    await expect(page.getByTestId('cash-change-due')).toHaveText('Rp 40.948');
+    await expect(page.getByTestId('unbreakable-remainder')).toContainText('Remainder < Rp 100: Rp 48');
 
     // Toggle back to Dibuletin: Yes and verify payment -> Thermal Receipt Print View
     await pos.setDibuletin(true);
@@ -165,11 +168,12 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
 
     await pos.expectThermalReceiptVisible();
     const thermal = page.getByTestId('thermal-receipt');
+    await expect(thermal).toContainText('Service Charge');
     await expect(thermal).toContainText('Pembulatan (Dibuletin)');
-    await expect(thermal).toContainText('Rp 57.000');
+    await expect(thermal).toContainText('Rp 59.500');
     await expect(thermal).toContainText('Cash Tendered');
     await expect(thermal).toContainText('Rp 100.000');
-    await expect(thermal).toContainText('Rp 43.000');
+    await expect(thermal).toContainText('Rp 40.500');
 
     // Verify 58mm paper toggle updates data-paper-width attribute cleanly
     await page.getByRole('button', { name: '58mm', exact: true }).click();

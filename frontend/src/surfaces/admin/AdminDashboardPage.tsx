@@ -25,9 +25,10 @@ import {
   formatWibDateTime,
   type DashboardRange,
   type DashboardResponse,
+  type StoreSettingsDto,
 } from '@starsglu/contracts';
 import { apiFetch } from '../../shared/apiClient';
-import { ErrorBanner, Skeleton, StatusPill } from '../../shared/components';
+import { Button, ErrorBanner, Skeleton, StatusPill } from '../../shared/components';
 import { AdminShell } from '../../shared/shells';
 import { useAuth } from '../auth/authContext';
 
@@ -70,7 +71,7 @@ function RevenueTooltip({
     <div className="rounded-md bg-elevated border border-border-subtle shadow-[var(--shadow-modal)] px-3 py-2.5 text-xs space-y-1">
       <p className="font-mono font-semibold text-text-primary tabular-nums">{point.date_wib} (WIB)</p>
       <div className="flex items-center justify-between gap-4">
-        <span className="text-text-secondary">Total Revenue</span>
+        <span className="text-text-secondary">Net Shop Revenue</span>
         <span className="font-semibold text-text-primary tabular-nums">
           {formatIdr(point.total_revenue_idr)}
         </span>
@@ -91,6 +92,9 @@ export function AdminDashboardPage() {
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [serviceChargeInput, setServiceChargeInput] = useState('2000');
+  const [savingServiceCharge, setSavingServiceCharge] = useState(false);
+  const [serviceChargeFeedback, setServiceChargeFeedback] = useState<string | null>(null);
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -98,12 +102,39 @@ export function AdminDashboardPage() {
     try {
       const res = await apiFetch<DashboardResponse>(`/api/v1/admin/dashboard?range=${range}`);
       setData(res);
+      setServiceChargeInput(String(res.service_charge_idr));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load dashboard analytics.');
     } finally {
       setLoading(false);
     }
   }, [range]);
+
+  const handleSaveServiceCharge = async () => {
+    const parsed = Number.parseInt(serviceChargeInput, 10);
+    if (!Number.isSafeInteger(parsed) || parsed < 0) {
+      setError('Service charge must be a non-negative integer IDR.');
+      return;
+    }
+    setSavingServiceCharge(true);
+    setServiceChargeFeedback(null);
+    setError(null);
+    try {
+      const updated = await apiFetch<StoreSettingsDto>('/api/v1/admin/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ service_charge_idr: parsed }),
+      });
+      setServiceChargeInput(String(updated.service_charge_idr));
+      setData((prev) =>
+        prev ? { ...prev, service_charge_idr: updated.service_charge_idr } : prev,
+      );
+      setServiceChargeFeedback(`Saved Service Charge: ${formatIdr(updated.service_charge_idr)}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update service charge.');
+    } finally {
+      setSavingServiceCharge(false);
+    }
+  };
 
   useEffect(() => {
     void loadDashboard();
@@ -169,16 +200,20 @@ export function AdminDashboardPage() {
               className="min-h-[104px] rounded-md bg-surface border border-border-subtle p-4 flex flex-col justify-between"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-text-secondary">Total Revenue</span>
+                <span className="text-xs font-semibold text-text-secondary">
+                  Net Shop Revenue
+                </span>
                 <span className="w-8 h-8 rounded-full bg-surface-subtle text-storm-green flex items-center justify-center">
                   <TrendingUp className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                 </span>
               </div>
               <div>
                 <p className="kpi-value font-display text-[26px] font-bold tracking-tight text-text-primary leading-tight">
-                  {formatIdr(data.total_revenue_idr)}
+                  {formatIdr(data.net_shop_revenue_idr)}
                 </p>
-                <p className="mt-1 text-xs text-text-muted">Net sales + 11% tax + Rounding</p>
+                <p className="mt-1 text-xs text-text-muted tabular-nums">
+                  Excl. {formatIdr(data.total_tax_11_idr)} 11% PB1 Tax Payable
+                </p>
               </div>
             </article>
 
@@ -240,6 +275,83 @@ export function AdminDashboardPage() {
           </section>
         )}
 
+        {/* Store Service Charge Setting + Separated PB1 Tax Summary Strip */}
+        {loading || !data ? (
+          <div
+            className="min-h-[76px] rounded-lg bg-surface border border-border-subtle p-4 animate-pulse"
+            aria-hidden="true"
+          />
+        ) : (
+          <section
+            data-testid="service-charge-setting-card"
+            aria-label="Store Service Charge and Tax Payable"
+            className="min-h-[76px] rounded-lg bg-surface border border-border-subtle p-4 flex flex-wrap items-center justify-between gap-4"
+          >
+            <div className="flex flex-wrap items-center gap-4 text-xs tabular-nums">
+              <div>
+                <p className="font-semibold text-text-secondary">Government Tax Payable (11% PB1)</p>
+                <p
+                  data-testid="dashboard-tax-payable"
+                  className="font-display text-base font-bold text-text-primary"
+                >
+                  {formatIdr(data.total_tax_11_idr)}
+                </p>
+              </div>
+              <div className="h-7 w-px bg-border-subtle hidden sm:block" aria-hidden="true" />
+              <div>
+                <p className="font-semibold text-text-secondary">Service Charge Collected</p>
+                <p className="font-display text-base font-bold text-text-primary">
+                  {formatIdr(data.total_service_charge_idr)}
+                </p>
+              </div>
+              <div className="h-7 w-px bg-border-subtle hidden sm:block" aria-hidden="true" />
+              <div>
+                <p className="font-semibold text-text-secondary">Gross Collected (Drawer)</p>
+                <p className="font-display text-base font-bold text-text-primary">
+                  {formatIdr(data.gross_collected_idr)}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <label
+                htmlFor="dashboard-service-charge-input"
+                className="text-xs font-semibold text-text-primary"
+              >
+                Service Charge (IDR)
+              </label>
+              <input
+                id="dashboard-service-charge-input"
+                type="number"
+                min={0}
+                step={500}
+                value={serviceChargeInput}
+                onChange={(e) => {
+                  setServiceChargeInput(e.target.value);
+                  setServiceChargeFeedback(null);
+                }}
+                className="h-9 w-28 px-2.5 rounded-sm border border-border-strong bg-surface font-mono text-xs font-semibold text-text-primary tabular-nums"
+              />
+              <Button
+                variant="primary"
+                size="sm"
+                loading={savingServiceCharge}
+                onClick={() => void handleSaveServiceCharge()}
+              >
+                Save Service Charge
+              </Button>
+              {serviceChargeFeedback ? (
+                <span
+                  data-testid="service-charge-feedback"
+                  className="text-xs font-semibold text-status-success-text tabular-nums"
+                >
+                  {serviceChargeFeedback}
+                </span>
+              ) : null}
+            </div>
+          </section>
+        )}
+
         {/* Charts Row: Sales Revenue Bar Chart + Category Breakdown Donut & Table */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <section className="lg:col-span-7 rounded-lg bg-surface border border-border-subtle p-5">
@@ -255,7 +367,7 @@ export function AdminDashboardPage() {
               <div className="flex items-center gap-4 text-xs text-text-secondary">
                 <span className="inline-flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-full bg-storm-green" aria-hidden="true" />
-                  <span>Total Revenue</span>
+                  <span>Net Shop Revenue</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-full bg-accent-text" aria-hidden="true" />

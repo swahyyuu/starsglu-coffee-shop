@@ -14,11 +14,15 @@ import {
 import {
   calculateCouponDiscountIdr,
   calculateOrderTotals,
+  DEFAULT_SERVICE_CHARGE_IDR,
+  evaluateCouponConditions,
   formatIdr,
+  type CouponConditionCartItem,
   type CouponDto,
   type MenuResponse,
   type OrderDto,
   type PaymentMethod,
+  type ProductDto,
   type TableDto,
   type UnavailableItem,
 } from '@starsglu/contracts';
@@ -58,6 +62,8 @@ export function CheckoutPage() {
   } = useGuestCart();
 
   const [tables, setTables] = useState<TableDto[]>(FALLBACK_TABLES);
+  const [menuProducts, setMenuProducts] = useState<ProductDto[]>([]);
+  const [serviceChargeIdr, setServiceChargeIdr] = useState<number>(DEFAULT_SERVICE_CHARGE_IDR);
   const [activeCoupons, setActiveCoupons] = useState<CouponDto[]>([]);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('QR');
 
@@ -81,11 +87,13 @@ export function CheckoutPage() {
         apiFetch<CouponDto[]>('/api/v1/coupons/active'),
       ]);
       const activeTables = menuRes.tables.filter(
-        (t) => t.is_active && t.table_code !== 'COUNTER',
+        (t) => t.is_active && t.table_code !== 'COUNTER' && t.table_code !== 'TAKE_AWAY',
       );
       if (activeTables.length > 0) {
         setTables(activeTables);
       }
+      setMenuProducts(menuRes.products);
+      setServiceChargeIdr(menuRes.service_charge_idr ?? DEFAULT_SERVICE_CHARGE_IDR);
       setActiveCoupons(couponsRes);
     } catch {
       // Keep fallback table list and allow retry on submit
@@ -96,19 +104,43 @@ export function CheckoutPage() {
     void loadCheckoutMetadata();
   }, [loadCheckoutMetadata]);
 
+  const productCategoryIdMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const product of menuProducts) {
+      map.set(product.id, product.category_id);
+    }
+    return map;
+  }, [menuProducts]);
+
+  const cartItemsForCoupon: CouponConditionCartItem[] = useMemo(
+    () =>
+      items.map((item) => ({
+        product_id: item.productId,
+        category_id: productCategoryIdMap.get(item.productId) ?? null,
+        category_name: item.categoryName,
+        quantity: item.quantity,
+      })),
+    [items, productCategoryIdMap],
+  );
+
   const appliedCoupon = useMemo(() => {
     if (!couponCode) return null;
     return activeCoupons.find((c) => c.code === couponCode) ?? null;
   }, [activeCoupons, couponCode]);
 
-  const discountIdr = useMemo(
-    () => calculateCouponDiscountIdr(subtotalIdr, appliedCoupon),
-    [subtotalIdr, appliedCoupon],
+  const appliedCouponConditionsEval = useMemo(
+    () => evaluateCouponConditions(appliedCoupon?.conditions_json, cartItemsForCoupon),
+    [appliedCoupon, cartItemsForCoupon],
   );
 
+  const discountIdr = useMemo(() => {
+    if (!appliedCouponConditionsEval.eligible) return 0;
+    return calculateCouponDiscountIdr(subtotalIdr, appliedCoupon);
+  }, [subtotalIdr, appliedCoupon, appliedCouponConditionsEval.eligible]);
+
   const totals = useMemo(
-    () => calculateOrderTotals(subtotalIdr, discountIdr, paymentMethod, false),
-    [subtotalIdr, discountIdr, paymentMethod],
+    () => calculateOrderTotals(subtotalIdr, discountIdr, paymentMethod, false, serviceChargeIdr),
+    [subtotalIdr, discountIdr, paymentMethod, serviceChargeIdr],
   );
 
   const couponBelowMin =
@@ -508,6 +540,23 @@ export function CheckoutPage() {
                   {formatIdr(appliedCoupon.min_subtotal_idr)}. Discount currently Rp 0.
                 </p>
               ) : null}
+
+              {appliedCoupon && !appliedCouponConditionsEval.eligible ? (
+                <p
+                  data-testid="active-coupon-condition-warning"
+                  className="text-xs font-medium text-status-warning-text tabular-nums"
+                >
+                  {appliedCoupon.code} requires:{' '}
+                  {appliedCouponConditionsEval.unmet_conditions
+                    .map((u) => `min ${u.required_qty}× ${u.target_label} (have ${u.current_qty})`)
+                    .join(', ')}
+                  .
+                </p>
+              ) : null}
+
+              {appliedCoupon?.terms_description ? (
+                <p className="text-xs text-text-secondary">{appliedCoupon.terms_description}</p>
+              ) : null}
             </div>
           ) : (
             <p className="text-sm text-text-muted">No coupon applied.</p>
@@ -629,6 +678,16 @@ export function CheckoutPage() {
             </div>
 
             <div className="flex items-center justify-between gap-2">
+              <dt className="text-text-secondary">Service Charge</dt>
+              <dd
+                data-testid="checkout-service-charge"
+                className="font-semibold text-text-primary tabular-nums"
+              >
+                {formatIdr(totals.service_charge_idr)}
+              </dd>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
               <dt className="text-text-secondary">Tax 11%</dt>
               <dd
                 data-testid="checkout-tax"
@@ -666,6 +725,7 @@ export function CheckoutPage() {
         open={couponModalOpen}
         onClose={() => setCouponModalOpen(false)}
         subtotalIdr={subtotalIdr}
+        cartItems={cartItemsForCoupon}
         appliedCouponCode={couponCode}
         onApplyCoupon={handleApplyCoupon}
         onRemoveCoupon={handleRemoveCoupon}

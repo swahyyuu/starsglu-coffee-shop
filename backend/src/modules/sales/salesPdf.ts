@@ -78,21 +78,21 @@ export function generateSalesReportPdf(
     doc.moveDown(0.6);
     drawDivider();
 
-    // KPI Summary
+    // KPI Summary — Net Shop Revenue (Excl. 11% PB1 Tax)
     doc
       .fillColor('#0F282F')
       .font('Helvetica-Bold')
       .fontSize(12)
-      .text('Financial Summary (Integer IDR)');
+      .text('Net Shop Revenue Summary (Integer IDR, Excl. 11% PB1 Tax)');
     doc.moveDown(0.35);
 
     const kpiRows: Array<[string, string, boolean?]> = [
       ['Gross Product Subtotal', formatIdr(summary.gross_subtotal_idr)],
       ['Discounts Applied', `-${formatIdr(summary.total_discount_idr)}`],
       ['Net Product Sales', formatIdr(summary.net_product_sales_idr)],
-      ['Tax 11%', formatIdr(summary.total_tax_11_idr)],
+      ['Service Charge', formatIdr(summary.total_service_charge_idr)],
       ['Rounding Nominal (Dibuletin)', formatIdr(summary.total_rounding_nominal_idr)],
-      ['Reconciled Total Revenue', formatIdr(summary.total_revenue_idr), true],
+      ['Net Shop Revenue', formatIdr(summary.net_shop_revenue_idr), true],
     ];
 
     for (const [label, value, bold] of kpiRows) {
@@ -101,6 +101,30 @@ export function generateSalesReportPdf(
         .fillColor('#0F282F')
         .font(bold ? 'Helvetica-Bold' : 'Helvetica')
         .fontSize(bold ? 11 : 10)
+        .text(label, left, y, { width: width * 0.6 })
+        .text(value, left + width * 0.6, y, { width: width * 0.4, align: 'right' });
+      doc.moveDown(0.3);
+    }
+
+    doc.moveDown(0.35);
+    doc
+      .fillColor('#0F282F')
+      .font('Helvetica-Bold')
+      .fontSize(11)
+      .text('Government Tax Payable (11% PB1) & Drawer Reconciliation');
+    doc.moveDown(0.25);
+
+    const taxRows: Array<[string, string, boolean?]> = [
+      ['Government Tax Payable — 11% PB1', formatIdr(summary.total_tax_11_idr)],
+      ['Gross Collected (Cash + QRIS Drawer)', formatIdr(summary.gross_collected_idr), true],
+    ];
+
+    for (const [label, value, bold] of taxRows) {
+      const y = doc.y;
+      doc
+        .fillColor('#0F282F')
+        .font(bold ? 'Helvetica-Bold' : 'Helvetica')
+        .fontSize(bold ? 10.5 : 10)
         .text(label, left, y, { width: width * 0.6 })
         .text(value, left + width * 0.6, y, { width: width * 0.4, align: 'right' });
       doc.moveDown(0.3);
@@ -115,16 +139,17 @@ export function generateSalesReportPdf(
       .fillColor('#0F282F')
       .font('Helvetica-Bold')
       .fontSize(12)
-      .text('Revenue Category Breakdown (incl. Rounding Nominal)');
+      .text('Revenue Category Breakdown (incl. Service Charge & Rounding Nominal)');
     doc.moveDown(0.35);
 
     for (const cat of summary.revenue_by_category) {
       ensureSpace(20);
       const y = doc.y;
-      const isRounding = cat.category_name === 'Rounding Nominal';
+      const isSpecial =
+        cat.category_name === 'Rounding Nominal' || cat.category_name === 'Service Charge';
       doc
         .fillColor('#0F282F')
-        .font(isRounding ? 'Helvetica-Bold' : 'Helvetica')
+        .font(isSpecial ? 'Helvetica-Bold' : 'Helvetica')
         .fontSize(10)
         .text(cat.category_name, left, y, { width: width * 0.65 })
         .text(formatIdr(cat.amount_idr), left + width * 0.65, y, {

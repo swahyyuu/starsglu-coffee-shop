@@ -46,17 +46,23 @@ describe('Coupons, Customer Ordering, Stock Check, /check-order & 30m Auto-Cance
   const receivedEvents: SseOrderEvent[] = [];
 
   const CAT_COFFEE_ID = '11111111-1111-4111-8111-111111111101';
+  const PROD_CAPPUCCINO_ID = '22222222-2222-4222-8222-222222222201'; // Rp 32.000
   const PROD_SIGNATURE_ID = '22222222-2222-4222-8222-222222222202'; // Rp 30.000
+  const PROD_CROISSANT_ID = '22222222-2222-4222-8222-222222222205'; // Rp 24.000
   const PROD_SIGNATURE_SIZE_LARGE_OPT = '66666666-6666-4666-8666-000002000202'; // +Rp 6.000
   const PROD_SIGNATURE_TEMP_ICED_OPT = '66666666-6666-4666-8666-000002000102'; // +Rp 0
   const COUPON_FLASH10_ID = '33333333-3333-4333-8333-333333333302';
+  const COUPON_PASTRYCOMBO_ID = '33333333-3333-4333-8333-333333333303';
 
   beforeAll(async () => {
     await runMigrations(pool);
     await seedDatabase(pool);
 
     // Ensure clean starting state for FLASH10 and rate limit keys
-    await pool.query(`UPDATE coupons SET used_count = 0 WHERE id = $1`, [COUPON_FLASH10_ID]);
+    await pool.query(`UPDATE coupons SET used_count = 0 WHERE id IN ($1, $2)`, [
+      COUPON_FLASH10_ID,
+      COUPON_PASTRYCOMBO_ID,
+    ]);
     await redis.client.del('ratelimit:unpaid-ip:127.0.0.1', 'ratelimit:lookup-fail:127.0.0.1');
     await redis.client.del('lock:unpaid-auto-cancel');
 
@@ -98,7 +104,10 @@ describe('Coupons, Customer Ordering, Stock Check, /check-order & 30m Auto-Cance
     if (createdCouponIds.length > 0) {
       await pool.query(`DELETE FROM coupons WHERE id = ANY($1::uuid[])`, [createdCouponIds]);
     }
-    await pool.query(`UPDATE coupons SET used_count = 0 WHERE id = $1`, [COUPON_FLASH10_ID]);
+    await pool.query(`UPDATE coupons SET used_count = 0 WHERE id IN ($1, $2)`, [
+      COUPON_FLASH10_ID,
+      COUPON_PASTRYCOMBO_ID,
+    ]);
     await redis.client.del('ratelimit:unpaid-ip:127.0.0.1', 'ratelimit:lookup-fail:127.0.0.1');
     await redis.client.del('lock:unpaid-auto-cancel');
     await app.close();
@@ -260,7 +269,7 @@ describe('Coupons, Customer Ordering, Stock Check, /check-order & 30m Auto-Cance
     const eventsBefore = receivedEvents.length;
 
     // 2x StarsGlu Signature Latte (30.000) + Large (+6.000) + Iced (+0) = 2 * 36.000 = 72.000
-    // STARS20 (20% off, min 50.000) -> discount 14.400 -> taxable 57.600 -> tax 11% = 6.336 -> total 63.936
+    // STARS20 (20% off, min 50.000) -> discount 14.400 -> discounted 57.600 + service 2.000 = taxable 59.600 -> tax 11% = 6.556 -> total 66.156
     const payload = {
       table_code: 't04',
       customer_name: 'Budi',
@@ -296,11 +305,12 @@ describe('Coupons, Customer Ordering, Stock Check, /check-order & 30m Auto-Cance
     expect(order1.table_code).toBe('T04');
     expect(order1.subtotal_idr).toBe(72_000);
     expect(order1.discount_idr).toBe(14_400);
-    expect(order1.taxable_idr).toBe(57_600);
-    expect(order1.tax_idr).toBe(6_336);
-    expect(order1.pre_rounding_total_idr).toBe(63_936);
+    expect(order1.service_charge_idr).toBe(2_000);
+    expect(order1.taxable_idr).toBe(59_600);
+    expect(order1.tax_idr).toBe(6_556);
+    expect(order1.pre_rounding_total_idr).toBe(66_156);
     expect(order1.rounding_adjustment_idr).toBe(0);
-    expect(order1.final_total_idr).toBe(63_936);
+    expect(order1.final_total_idr).toBe(66_156);
     expect(order1.items).toHaveLength(1);
     expect(order1.items[0]?.unit_total_idr).toBe(36_000);
     expect(order1.items[0]?.optional_request).toBe('Less ice please');
@@ -335,8 +345,63 @@ describe('Coupons, Customer Ordering, Stock Check, /check-order & 30m Auto-Cance
     await redis.client.del('ratelimit:unpaid-ip:127.0.0.1');
   });
 
+  it('enforces structured Coupon T&C combo rules (PASTRYCOMBO) on POST /api/v1/orders', async () => {
+    await redis.client.del('ratelimit:unpaid-ip:127.0.0.1');
+
+    // Missing Pastries category -> 400 COUPON_CONDITIONS_NOT_MET
+    const failRes = await fetch(`${baseUrl}/api/v1/orders`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+      body: JSON.stringify({
+        table_code: 'T02',
+        customer_name: 'Combo Fail Guest',
+        payment_method: 'QR',
+        coupon_code: 'PASTRYCOMBO',
+        items: [{ product_id: PROD_CAPPUCCINO_ID, option_ids: [], quantity: 1 }],
+      }),
+    });
+    expect(failRes.status).toBe(400);
+    const failErr = (await failRes.json()) as {
+      error: { code: string; details?: { unmet_conditions?: Array<{ target_label: string }> } };
+    };
+    expect(failErr.error.code).toBe('COUPON_CONDITIONS_NOT_MET');
+    expect(failErr.error.details?.unmet_conditions?.[0]?.target_label).toBe('Pastries');
+
+    // Qualifying combo: 1x Cappuccino Latte (32.000) + 1x Butter Croissant (24.000) = 56.000
+    // 15% off = 8.400 -> discounted 47.600 + 2.000 service = 49.600 -> 11% tax = 5.456 -> total 55.056
+    const okRes = await fetch(`${baseUrl}/api/v1/orders`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+      body: JSON.stringify({
+        table_code: 'T02',
+        customer_name: 'Combo Pass Guest',
+        payment_method: 'QR',
+        coupon_code: 'PASTRYCOMBO',
+        items: [
+          { product_id: PROD_CAPPUCCINO_ID, option_ids: [], quantity: 1 },
+          { product_id: PROD_CROISSANT_ID, option_ids: [], quantity: 1 },
+        ],
+      }),
+    });
+    expect(okRes.status).toBe(201);
+    const okOrder = (await okRes.json()) as OrderDto;
+    expect(okOrder.subtotal_idr).toBe(56_000);
+    expect(okOrder.discount_idr).toBe(8_400);
+    expect(okOrder.service_charge_idr).toBe(2_000);
+    expect(okOrder.taxable_idr).toBe(49_600);
+    expect(okOrder.tax_idr).toBe(5_456);
+    expect(okOrder.final_total_idr).toBe(55_056);
+
+    await pool.query(`DELETE FROM orders WHERE id = $1`, [okOrder.id]);
+    await pool.query(`UPDATE coupons SET used_count = 0 WHERE id = $1`, [COUPON_PASTRYCOMBO_ID]);
+    await redis.client.del('ratelimit:unpaid-ip:127.0.0.1');
+  });
+
   it('enforces atomic coupon quota under concurrency (1x 201, 1x 409 COUPON_QUOTA_EXHAUSTED) and 2 active unpaid cap (429)', async () => {
-    await pool.query(`UPDATE coupons SET used_count = 0 WHERE id = $1`, [COUPON_FLASH10_ID]);
+    await pool.query(`UPDATE coupons SET used_count = 0 WHERE id IN ($1, $2)`, [
+      COUPON_FLASH10_ID,
+      COUPON_PASTRYCOMBO_ID,
+    ]);
     await redis.client.del('ratelimit:unpaid-ip:127.0.0.1');
 
     const makePayload = (name: string) => ({
@@ -458,7 +523,10 @@ describe('Coupons, Customer Ordering, Stock Check, /check-order & 30m Auto-Cance
 
   it('30-min auto-cancel worker acquires Redis lock once across concurrent pods, cancels expired order, restores coupon quota, and emits SSE', async () => {
     await redis.client.del('ratelimit:unpaid-ip:127.0.0.1', 'lock:unpaid-auto-cancel');
-    await pool.query(`UPDATE coupons SET used_count = 0 WHERE id = $1`, [COUPON_FLASH10_ID]);
+    await pool.query(`UPDATE coupons SET used_count = 0 WHERE id IN ($1, $2)`, [
+      COUPON_FLASH10_ID,
+      COUPON_PASTRYCOMBO_ID,
+    ]);
 
     // Cancel any existing WAITING_PAYMENT orders from earlier tests first
     await pool.query(

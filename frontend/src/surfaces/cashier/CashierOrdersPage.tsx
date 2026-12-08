@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  DEFAULT_SERVICE_CHARGE_IDR,
   type CategoryDto,
   type CouponDto,
   type InvoiceDto,
@@ -70,6 +71,7 @@ export function CashierOrdersPage() {
   const [products, setProducts] = useState<ProductDto[]>([]);
   const [tables, setTables] = useState<TableDto[]>([]);
   const [activeCoupons, setActiveCoupons] = useState<CouponDto[]>([]);
+  const [serviceChargeIdr, setServiceChargeIdr] = useState<number>(DEFAULT_SERVICE_CHARGE_IDR);
 
   const [loadingOrders, setLoadingOrders] = useState(true);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
@@ -136,6 +138,7 @@ export function CashierOrdersPage() {
       setProducts(menuRes.products);
       setTables(menuRes.tables);
       setActiveCoupons(couponsRes);
+      setServiceChargeIdr(menuRes.service_charge_idr ?? DEFAULT_SERVICE_CHARGE_IDR);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Unable to load POS catalog.');
     } finally {
@@ -558,6 +561,7 @@ export function CashierOrdersPage() {
             tables={tables}
             products={products}
             activeCoupons={activeCoupons}
+            serviceChargeIdr={serviceChargeIdr}
             submitting={submitting}
             panelError={panelError}
             onDismissError={() => setPanelError(null)}

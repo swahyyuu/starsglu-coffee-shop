@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Pencil, Plus, TicketPercent } from 'lucide-react';
+import { Pencil, Plus, TicketPercent, Trash2 } from 'lucide-react';
 import {
   COUPON_CODE_REGEX,
   formatIdr,
   formatWibDateTime,
+  type CategoryDto,
+  type CouponConditionRule,
+  type CouponConditionTargetType,
   type CouponDiscountType,
   type CouponDto,
+  type ProductDto,
 } from '@starsglu/contracts';
 import { apiFetch } from '../../shared/apiClient';
 import { Button, EmptyState, ErrorBanner, Modal, Skeleton, StatusPill } from '../../shared/components';
@@ -15,6 +19,8 @@ import { useAuth } from '../auth/authContext';
 export function AdminCouponsPage() {
   const { user, logout } = useAuth();
   const [coupons, setCoupons] = useState<CouponDto[]>([]);
+  const [categories, setCategories] = useState<CategoryDto[]>([]);
+  const [products, setProducts] = useState<ProductDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,13 +38,20 @@ export function AdminCouponsPage() {
   const [startsAt, setStartsAt] = useState('2026-01-01');
   const [expiresAt, setExpiresAt] = useState('2027-12-31');
   const [isActive, setIsActive] = useState(true);
+  const [termsDescription, setTermsDescription] = useState('');
+  const [conditions, setConditions] = useState<CouponConditionRule[]>([]);
 
   const loadCoupons = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const data = await apiFetch<CouponDto[]>('/api/v1/admin/coupons');
-      setCoupons(data);
+      const [couponsData, catalogData] = await Promise.all([
+        apiFetch<CouponDto[]>('/api/v1/admin/coupons'),
+        apiFetch<{ categories: CategoryDto[]; products: ProductDto[] }>('/api/v1/admin/products'),
+      ]);
+      setCoupons(couponsData);
+      setCategories(catalogData.categories.filter((c) => c.is_active));
+      setProducts(catalogData.products.filter((p) => p.archived_at === null));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load discount coupons.');
     } finally {
@@ -61,6 +74,8 @@ export function AdminCouponsPage() {
     setStartsAt('2026-01-01');
     setExpiresAt('2027-12-31');
     setIsActive(true);
+    setTermsDescription('');
+    setConditions([]);
     setFormError(null);
     setModalOpen(true);
   };
@@ -76,8 +91,77 @@ export function AdminCouponsPage() {
     setStartsAt(coupon.starts_at.slice(0, 10));
     setExpiresAt(coupon.expires_at.slice(0, 10));
     setIsActive(coupon.is_active);
+    setTermsDescription(coupon.terms_description ?? '');
+    setConditions(Array.isArray(coupon.conditions_json) ? coupon.conditions_json : []);
     setFormError(null);
     setModalOpen(true);
+  };
+
+  const handleAddConditionRule = () => {
+    const firstCat = categories[0];
+    const firstProd = products[0];
+    if (firstCat) {
+      setConditions((prev) => [
+        ...prev,
+        {
+          target_type: 'CATEGORY',
+          target_id: firstCat.id,
+          target_label: firstCat.name,
+          min_qty: 1,
+        },
+      ]);
+    } else if (firstProd) {
+      setConditions((prev) => [
+        ...prev,
+        {
+          target_type: 'PRODUCT',
+          target_id: firstProd.id,
+          target_label: firstProd.name,
+          min_qty: 1,
+        },
+      ]);
+    }
+  };
+
+  const handleUpdateConditionRule = (
+    idx: number,
+    patch: Partial<{ target_type: CouponConditionTargetType; target_id: string; min_qty: number }>,
+  ) => {
+    setConditions((prev) =>
+      prev.map((rule, i) => {
+        if (i !== idx) return rule;
+        const nextType = patch.target_type ?? rule.target_type;
+        let nextTargetId = patch.target_id ?? rule.target_id;
+        let nextLabel = rule.target_label;
+
+        if (patch.target_type && patch.target_type !== rule.target_type) {
+          if (nextType === 'CATEGORY' && categories[0]) {
+            nextTargetId = categories[0].id;
+            nextLabel = categories[0].name;
+          } else if (nextType === 'PRODUCT' && products[0]) {
+            nextTargetId = products[0].id;
+            nextLabel = products[0].name;
+          }
+        } else if (patch.target_id) {
+          if (nextType === 'CATEGORY') {
+            nextLabel = categories.find((c) => c.id === nextTargetId)?.name ?? nextLabel;
+          } else {
+            nextLabel = products.find((p) => p.id === nextTargetId)?.name ?? nextLabel;
+          }
+        }
+
+        return {
+          target_type: nextType,
+          target_id: nextTargetId,
+          target_label: nextLabel,
+          min_qty: patch.min_qty ?? rule.min_qty,
+        };
+      }),
+    );
+  };
+
+  const handleRemoveConditionRule = (idx: number) => {
+    setConditions((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const handleToggleActive = async (coupon: CouponDto) => {
@@ -128,6 +212,8 @@ export function AdminCouponsPage() {
         starts_at: `${startsAt}T00:00:00Z`,
         expires_at: `${expiresAt}T23:59:59Z`,
         is_active: isActive,
+        terms_description: termsDescription.trim() || null,
+        conditions_json: conditions,
       };
       if (editingCoupon) {
         await apiFetch<CouponDto>(`/api/v1/admin/coupons/${editingCoupon.id}`, {
@@ -223,14 +309,33 @@ export function AdminCouponsPage() {
                             {coupon.code}
                           </span>
                         </td>
-                        <td className="py-3 px-4 font-semibold text-text-primary tabular-nums whitespace-nowrap">
-                          {coupon.discount_type === 'PERCENT'
-                            ? `${coupon.discount_value}% OFF`
-                            : `${formatIdr(coupon.discount_value)} OFF`}
-                          {coupon.max_discount_idr ? (
-                            <span className="ml-1.5 text-xs font-normal text-text-muted">
-                              (cap {formatIdr(coupon.max_discount_idr)})
-                            </span>
+                        <td className="py-3 px-4 font-semibold text-text-primary tabular-nums">
+                          <div>
+                            {coupon.discount_type === 'PERCENT'
+                              ? `${coupon.discount_value}% OFF`
+                              : `${formatIdr(coupon.discount_value)} OFF`}
+                            {coupon.max_discount_idr ? (
+                              <span className="ml-1.5 text-xs font-normal text-text-muted">
+                                (cap {formatIdr(coupon.max_discount_idr)})
+                              </span>
+                            ) : null}
+                          </div>
+                          {coupon.terms_description ? (
+                            <p className="mt-0.5 text-xs font-normal text-text-secondary">
+                              {coupon.terms_description}
+                            </p>
+                          ) : null}
+                          {coupon.conditions_json.length > 0 ? (
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {coupon.conditions_json.map((rule) => (
+                                <span
+                                  key={`${rule.target_type}:${rule.target_id}`}
+                                  className="inline-flex items-center rounded-full bg-surface-subtle border border-border-subtle px-2 py-0.5 text-[11px] font-medium text-text-secondary"
+                                >
+                                  Min {rule.min_qty}× {rule.target_label}
+                                </span>
+                              ))}
+                            </div>
                           ) : null}
                         </td>
                         <td className="py-3 px-4 text-right text-text-secondary tabular-nums whitespace-nowrap">
@@ -439,6 +544,116 @@ export function AdminCouponsPage() {
                 onChange={(e) => setExpiresAt(e.target.value)}
                 className="w-full h-[44px] px-3 rounded-sm border border-border-strong text-sm tabular-nums"
               />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label htmlFor="coupon-terms" className="block text-xs font-semibold text-text-primary mb-1">
+                Terms &amp; Conditions Description
+              </label>
+              <input
+                id="coupon-terms"
+                type="text"
+                maxLength={300}
+                value={termsDescription}
+                onChange={(e) => setTermsDescription(e.target.value)}
+                placeholder="e.g. Buy min 1 Pastry + 1 Cappuccino Latte for 15% off"
+                className="w-full h-[44px] px-3 rounded-sm border border-border-strong text-sm"
+              />
+            </div>
+
+            <div className="sm:col-span-2 space-y-2.5 rounded-md border border-border-subtle bg-surface-subtle/50 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold text-text-primary">
+                    Combo Condition Builder (AND Rules)
+                  </p>
+                  <p className="text-[11px] text-text-muted">
+                    Require minimum quantities by Category or Product.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={categories.length === 0 && products.length === 0}
+                  leftIcon={<Plus className="w-3.5 h-3.5" aria-hidden="true" />}
+                  onClick={handleAddConditionRule}
+                >
+                  Add Rule
+                </Button>
+              </div>
+
+              {conditions.length === 0 ? (
+                <p className="text-xs text-text-muted">No combo item requirements (subtotal rule only).</p>
+              ) : (
+                <div className="space-y-2">
+                  {conditions.map((rule, idx) => (
+                    <div
+                      key={`${idx}-${rule.target_type}-${rule.target_id}`}
+                      data-testid={`coupon-condition-row-${idx}`}
+                      className="grid grid-cols-1 sm:grid-cols-[110px_1fr_76px_36px] gap-2 items-center"
+                    >
+                      <select
+                        aria-label={`Rule ${idx + 1} target type`}
+                        value={rule.target_type}
+                        onChange={(e) =>
+                          handleUpdateConditionRule(idx, {
+                            target_type: e.target.value as CouponConditionTargetType,
+                          })
+                        }
+                        className="h-9 px-2 rounded-sm border border-border-strong bg-surface text-xs font-semibold text-text-primary"
+                      >
+                        <option value="CATEGORY">Category</option>
+                        <option value="PRODUCT">Product</option>
+                      </select>
+
+                      <select
+                        aria-label={`Rule ${idx + 1} target item`}
+                        value={rule.target_id}
+                        onChange={(e) =>
+                          handleUpdateConditionRule(idx, { target_id: e.target.value })
+                        }
+                        className="h-9 px-2 rounded-sm border border-border-strong bg-surface text-xs text-text-primary"
+                      >
+                        {rule.target_type === 'CATEGORY'
+                          ? categories.map((cat) => (
+                              <option key={cat.id} value={cat.id}>
+                                {cat.name}
+                              </option>
+                            ))
+                          : products.map((prod) => (
+                              <option key={prod.id} value={prod.id}>
+                                {prod.name}
+                              </option>
+                            ))}
+                      </select>
+
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        aria-label={`Rule ${idx + 1} min qty`}
+                        value={rule.min_qty}
+                        onChange={(e) =>
+                          handleUpdateConditionRule(idx, {
+                            min_qty: Math.max(1, Number.parseInt(e.target.value || '1', 10) || 1),
+                          })
+                        }
+                        className="h-9 px-2 rounded-sm border border-border-strong bg-surface text-xs text-center font-semibold tabular-nums"
+                      />
+
+                      <button
+                        type="button"
+                        aria-label={`Remove rule ${idx + 1}`}
+                        onClick={() => handleRemoveConditionRule(idx)}
+                        className="w-9 h-9 inline-flex items-center justify-center rounded-sm text-status-danger-text hover:bg-status-danger-bg cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </form>

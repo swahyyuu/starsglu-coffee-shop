@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Check, Tag, X } from 'lucide-react';
-import { formatIdr, type CouponDto } from '@starsglu/contracts';
+import {
+  evaluateCouponConditions,
+  formatIdr,
+  type CouponConditionCartItem,
+  type CouponDto,
+} from '@starsglu/contracts';
 import { apiFetch } from '../../shared/apiClient';
 import { Button, EmptyState, ErrorBanner, Modal, Skeleton } from '../../shared/components';
 
@@ -8,6 +13,7 @@ export interface CouponPickerModalProps {
   open: boolean;
   onClose: () => void;
   subtotalIdr: number;
+  cartItems: CouponConditionCartItem[];
   appliedCouponCode: string | null;
   onApplyCoupon: (coupon: CouponDto) => void;
   onRemoveCoupon: () => void;
@@ -26,6 +32,7 @@ export function CouponPickerModal({
   open,
   onClose,
   subtotalIdr,
+  cartItems,
   appliedCouponCode,
   onApplyCoupon,
   onRemoveCoupon,
@@ -102,7 +109,9 @@ export function CouponPickerModal({
           <ul className="space-y-3" aria-label="Active discount coupons">
             {coupons.map((coupon) => {
               const isApplied = appliedCouponCode === coupon.code;
-              const isEligible = subtotalIdr >= coupon.min_subtotal_idr;
+              const minSpendMet = subtotalIdr >= coupon.min_subtotal_idr;
+              const condEval = evaluateCouponConditions(coupon.conditions_json, cartItems);
+              const isEligible = minSpendMet && condEval.eligible;
               const remainingUses =
                 coupon.max_uses !== null ? Math.max(0, coupon.max_uses - coupon.used_count) : null;
               const shortfallIdr = Math.max(0, coupon.min_subtotal_idr - subtotalIdr);
@@ -138,7 +147,7 @@ export function CouponPickerModal({
                           </span>
                         ) : (
                           <span className="inline-flex items-center rounded-full bg-status-warning-bg border border-status-warning-border px-2.5 py-0.5 text-xs font-semibold text-status-warning-text">
-                            Min. spend not met
+                            {!minSpendMet ? 'Min. spend not met' : 'Combo requirements not met'}
                           </span>
                         )}
                       </div>
@@ -146,6 +155,35 @@ export function CouponPickerModal({
                       <p className="text-sm font-semibold text-text-primary tabular-nums">
                         {formatDiscountRule(coupon)}
                       </p>
+
+                      {coupon.terms_description ? (
+                        <p className="text-xs text-text-secondary leading-snug">
+                          {coupon.terms_description}
+                        </p>
+                      ) : null}
+
+                      {coupon.conditions_json.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                          {coupon.conditions_json.map((rule) => {
+                            const unmet = condEval.unmet_conditions.find(
+                              (u) =>
+                                u.target_type === rule.target_type && u.target_id === rule.target_id,
+                            );
+                            return (
+                              <span
+                                key={`${rule.target_type}:${rule.target_id}`}
+                                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                                  unmet
+                                    ? 'bg-status-warning-bg border-status-warning-border text-status-warning-text'
+                                    : 'bg-status-success-bg border-status-success-border text-status-success-text'
+                                }`}
+                              >
+                                Min {rule.min_qty}× {rule.target_label}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      ) : null}
 
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary tabular-nums">
                         <span>
@@ -160,9 +198,17 @@ export function CouponPickerModal({
                         ) : null}
                       </div>
 
-                      {!isEligible ? (
+                      {!minSpendMet ? (
                         <p className="text-xs font-medium text-status-warning-text tabular-nums">
                           Add {formatIdr(shortfallIdr)} more to unlock this coupon.
+                        </p>
+                      ) : !condEval.eligible ? (
+                        <p className="text-xs font-medium text-status-warning-text tabular-nums">
+                          Missing:{' '}
+                          {condEval.unmet_conditions
+                            .map((u) => `${u.missing_qty}× ${u.target_label}`)
+                            .join(', ')}
+                          .
                         </p>
                       ) : null}
                     </div>

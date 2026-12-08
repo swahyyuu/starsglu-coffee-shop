@@ -17,7 +17,9 @@ import {
   calculateCashChangeDenominations,
   calculateCouponDiscountIdr,
   calculateOrderTotals,
+  evaluateCouponConditions,
   formatIdr,
+  type CouponConditionCartItem,
   type CouponDto,
   type OrderDto,
   type OrderItemInput,
@@ -59,6 +61,7 @@ export interface ReceiptPaymentPanelProps {
   tables: TableDto[];
   products: ProductDto[];
   activeCoupons: CouponDto[];
+  serviceChargeIdr: number;
   submitting: boolean;
   panelError: string | null;
   onDismissError: () => void;
@@ -116,6 +119,7 @@ export function ReceiptPaymentPanel({
   tables,
   products,
   activeCoupons,
+  serviceChargeIdr,
   submitting,
   panelError,
   onDismissError,
@@ -176,6 +180,14 @@ export function ReceiptPaymentPanel({
     setTableCodeDraft(orderTableCode);
   }, [orderId, orderCustomerName, orderTableCode]);
 
+  const productCategoryById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of products) {
+      map.set(p.id, p.category_id);
+    }
+    return map;
+  }, [products]);
+
   const productImageById = useMemo(() => {
     const map = new Map<string, string | null>();
     for (const p of products) {
@@ -199,15 +211,25 @@ export function ReceiptPaymentPanel({
       const optionDelta = item.selectedOptions.reduce((s, o) => s + o.price_delta_idr, 0);
       return sum + (item.unitBasePriceIdr + optionDelta) * item.quantity;
     }, 0);
+    const draftCartItems: CouponConditionCartItem[] = walkInDraft.items.map((item) => ({
+      product_id: item.productId,
+      category_id: productCategoryById.get(item.productId) ?? null,
+      category_name: item.categoryName,
+      quantity: item.quantity,
+    }));
     const draftCoupon = walkInDraft.couponCode
       ? (activeCoupons.find((c) => c.code === walkInDraft.couponCode) ?? null)
       : null;
-    const draftDiscount = calculateCouponDiscountIdr(draftSubtotal, draftCoupon);
+    const draftCouponCondEval = evaluateCouponConditions(draftCoupon?.conditions_json, draftCartItems);
+    const draftDiscount = draftCouponCondEval.eligible
+      ? calculateCouponDiscountIdr(draftSubtotal, draftCoupon)
+      : 0;
     const draftTotals = calculateOrderTotals(
       draftSubtotal,
       draftDiscount,
       walkInDraft.paymentMethod,
       false,
+      serviceChargeIdr,
     );
 
     return (
@@ -420,23 +442,40 @@ export function ReceiptPaymentPanel({
             className="w-full h-10 rounded-sm border border-border-strong bg-surface px-2.5 text-xs font-medium text-text-primary cursor-pointer"
           >
             <option value="">No coupon</option>
-            {activeCoupons.map((coupon) => (
-              <option
-                key={coupon.id}
-                value={coupon.code}
-                disabled={draftSubtotal < coupon.min_subtotal_idr}
-              >
-                {coupon.code} (
-                {coupon.discount_type === 'PERCENT'
-                  ? `${coupon.discount_value}%`
-                  : formatIdr(coupon.discount_value)}
-                {coupon.min_subtotal_idr > 0
-                  ? ` · min ${formatIdr(coupon.min_subtotal_idr)}`
-                  : ''}
-                )
-              </option>
-            ))}
+            {activeCoupons.map((coupon) => {
+              const condEval = evaluateCouponConditions(coupon.conditions_json, draftCartItems);
+              const eligible = draftSubtotal >= coupon.min_subtotal_idr && condEval.eligible;
+              return (
+                <option
+                  key={coupon.id}
+                  value={coupon.code}
+                  disabled={!eligible}
+                >
+                  {coupon.code} (
+                  {coupon.discount_type === 'PERCENT'
+                    ? `${coupon.discount_value}%`
+                    : formatIdr(coupon.discount_value)}
+                  {coupon.min_subtotal_idr > 0
+                    ? ` · min ${formatIdr(coupon.min_subtotal_idr)}`
+                    : ''}
+                  {coupon.conditions_json.length > 0 ? ' · Combo T&C' : ''}
+                  {!condEval.eligible ? ' — unmet' : ''}
+                  )
+                </option>
+              );
+            })}
           </select>
+          {draftCoupon?.terms_description ? (
+            <p className="mt-1 text-[11px] text-text-secondary">{draftCoupon.terms_description}</p>
+          ) : null}
+          {draftCoupon && !draftCouponCondEval.eligible ? (
+            <p className="mt-1 text-[11px] font-medium text-status-warning-text">
+              Requires:{' '}
+              {draftCouponCondEval.unmet_conditions
+                .map((u) => `min ${u.required_qty}× ${u.target_label} (have ${u.current_qty})`)
+                .join(', ')}
+            </p>
+          ) : null}
         </div>
 
         {/* Walk-In Totals */}
@@ -451,6 +490,12 @@ export function ReceiptPaymentPanel({
               <dd className="font-semibold">-{formatIdr(draftTotals.discount_idr)}</dd>
             </div>
           ) : null}
+          <div className="flex justify-between text-text-secondary">
+            <dt>Service Charge</dt>
+            <dd data-testid="walkin-service-charge" className="font-semibold text-text-primary">
+              {formatIdr(draftTotals.service_charge_idr)}
+            </dd>
+          </div>
           <div className="flex justify-between text-text-secondary">
             <dt>Tax 11%</dt>
             <dd className="font-semibold text-text-primary">{formatIdr(draftTotals.tax_idr)}</dd>
@@ -528,10 +573,17 @@ export function ReceiptPaymentPanel({
   const nextStep = getNextFulfillmentStep(order.order_status);
 
   const previewTotals = isUnpaid
-    ? calculateOrderTotals(order.subtotal_idr, order.discount_idr, paymentMethod, dibuletin)
+    ? calculateOrderTotals(
+        order.subtotal_idr,
+        order.discount_idr,
+        paymentMethod,
+        dibuletin,
+        order.service_charge_idr,
+      )
     : {
         subtotal_idr: order.subtotal_idr,
         discount_idr: order.discount_idr,
+        service_charge_idr: order.service_charge_idr,
         taxable_idr: order.taxable_idr,
         tax_idr: order.tax_idr,
         pre_rounding_total_idr: order.pre_rounding_total_idr,
@@ -539,10 +591,22 @@ export function ReceiptPaymentPanel({
         final_total_idr: order.final_total_idr,
       };
 
+  const orderCartItemsForCoupon: CouponConditionCartItem[] = order.items.map((item) => ({
+    product_id: item.product_id,
+    category_id: productCategoryById.get(item.product_id) ?? null,
+    category_name: item.category_name_snapshot,
+    quantity: item.quantity,
+  }));
+
   const dibuletinDeltaPreview =
     paymentMethod === 'CASH'
-      ? calculateOrderTotals(order.subtotal_idr, order.discount_idr, 'CASH', true)
-          .rounding_adjustment_idr
+      ? calculateOrderTotals(
+          order.subtotal_idr,
+          order.discount_idr,
+          'CASH',
+          true,
+          order.service_charge_idr,
+        ).rounding_adjustment_idr
       : 0;
 
   const parsedCashReceived =
@@ -923,25 +987,31 @@ export function ReceiptPaymentPanel({
             className="w-full h-9 rounded-sm border border-border-strong bg-surface px-2.5 text-xs font-medium text-text-primary cursor-pointer"
           >
             <option value="">No coupon applied</option>
-            {activeCoupons.map((coupon) => (
-              <option
-                key={coupon.id}
-                value={coupon.code}
-                disabled={
-                  order.subtotal_idr < coupon.min_subtotal_idr &&
-                  order.coupon_code_snapshot !== coupon.code
-                }
-              >
-                {coupon.code} (
-                {coupon.discount_type === 'PERCENT'
-                  ? `${coupon.discount_value}%`
-                  : formatIdr(coupon.discount_value)}
-                {coupon.min_subtotal_idr > 0
-                  ? ` · min ${formatIdr(coupon.min_subtotal_idr)}`
-                  : ''}
-                )
-              </option>
-            ))}
+            {activeCoupons.map((coupon) => {
+              const condEval = evaluateCouponConditions(
+                coupon.conditions_json,
+                orderCartItemsForCoupon,
+              );
+              const eligible = order.subtotal_idr >= coupon.min_subtotal_idr && condEval.eligible;
+              return (
+                <option
+                  key={coupon.id}
+                  value={coupon.code}
+                  disabled={!eligible && order.coupon_code_snapshot !== coupon.code}
+                >
+                  {coupon.code} (
+                  {coupon.discount_type === 'PERCENT'
+                    ? `${coupon.discount_value}%`
+                    : formatIdr(coupon.discount_value)}
+                  {coupon.min_subtotal_idr > 0
+                    ? ` · min ${formatIdr(coupon.min_subtotal_idr)}`
+                    : ''}
+                  {coupon.conditions_json.length > 0 ? ' · Combo T&C' : ''}
+                  {!condEval.eligible ? ' — unmet' : ''}
+                  )
+                </option>
+              );
+            })}
           </select>
         </div>
       ) : null}
@@ -962,6 +1032,12 @@ export function ReceiptPaymentPanel({
             </dd>
           </div>
         ) : null}
+        <div className="flex justify-between text-text-secondary">
+          <dt>Service Charge</dt>
+          <dd data-testid="receipt-service-charge" className="font-semibold text-text-primary">
+            {formatIdr(previewTotals.service_charge_idr)}
+          </dd>
+        </div>
         <div className="flex justify-between text-text-secondary">
           <dt>Tax 11%</dt>
           <dd data-testid="receipt-tax" className="font-semibold text-text-primary">

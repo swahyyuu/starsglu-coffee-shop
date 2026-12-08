@@ -5,6 +5,8 @@ import {
   calculateCouponDiscountIdr,
   calculateDibuletinAdjustmentIdr,
   calculateOrderTotals,
+  DEFAULT_SERVICE_CHARGE_IDR,
+  evaluateCouponConditions,
   formatIdr,
   formatWibDateDisplay,
   formatWibDateKey,
@@ -80,12 +82,33 @@ test('post-discount 11% tax and Dibuletin round-UP math match PRD FR-04 and FR-1
   assert.deepEqual(qrTotals, {
     subtotal_idr: 100_000,
     discount_idr: 20_000,
+    service_charge_idr: 0,
     taxable_idr: 80_000,
     tax_idr: 8_800,
     pre_rounding_total_idr: 88_800,
     rounding_adjustment_idr: 0,
     final_total_idr: 88_800,
   });
+
+  // Rule B1: Rp 2.000 service charge added to discounted subtotal before 11% PB1 tax
+  const withServiceCharge = calculateOrderTotals(100_000, disc, 'QR', false, DEFAULT_SERVICE_CHARGE_IDR);
+  assert.deepEqual(withServiceCharge, {
+    subtotal_idr: 100_000,
+    discount_idr: 20_000,
+    service_charge_idr: 2_000,
+    taxable_idr: 82_000,
+    tax_idr: 9_020,
+    pre_rounding_total_idr: 91_020,
+    rounding_adjustment_idr: 0,
+    final_total_idr: 91_020,
+  });
+
+  // Rule B1 + Dibuletin: 62.000 + 2.000 = 64.000 -> 11% tax 7.040 -> 71.040 -> +460 -> 71.500
+  const serviceCashRounded = calculateOrderTotals(62_000, 0, 'CASH', true, 2_000);
+  assert.equal(serviceCashRounded.taxable_idr, 64_000);
+  assert.equal(serviceCashRounded.tax_idr, 7_040);
+  assert.equal(serviceCashRounded.rounding_adjustment_idr, 460);
+  assert.equal(serviceCashRounded.final_total_idr, 71_500);
 
   // PRD FR-10: 68534 -> 69000 (+466) when Cash + Dibuletin Yes
   const cashRounded = calculateOrderTotals(61_742, 0, 'CASH', true);
@@ -109,6 +132,47 @@ test('post-discount 11% tax and Dibuletin round-UP math match PRD FR-04 and FR-1
   assert.equal(calculateDibuletinAdjustmentIdr(68_534, 'CASH', true), 466);
   assert.equal(calculateDibuletinAdjustmentIdr(69_000, 'CASH', true), 0);
   assert.throws(() => calculateOrderTotals(10_000.25, 0, 'CASH', false), RangeError);
+});
+
+test('evaluateCouponConditions enforces AND combo min-qty rules by category and product', () => {
+  const CAT_PASTRIES = '11111111-1111-4111-8111-111111111103';
+  const CAT_COFFEE = '11111111-1111-4111-8111-111111111101';
+  const PROD_CAPPUCCINO = '22222222-2222-4222-8222-222222222201';
+  const PROD_CROISSANT = '22222222-2222-4222-8222-222222222205';
+
+  const rules = [
+    {
+      target_type: 'CATEGORY' as const,
+      target_id: CAT_PASTRIES,
+      target_label: 'Pastries',
+      min_qty: 1,
+    },
+    {
+      target_type: 'PRODUCT' as const,
+      target_id: PROD_CAPPUCCINO,
+      target_label: 'Cappuccino Latte',
+      min_qty: 1,
+    },
+  ];
+
+  // Empty conditions are always eligible
+  assert.deepEqual(evaluateCouponConditions([], []), { eligible: true, unmet_conditions: [] });
+
+  // Missing Pastry category
+  const missingPastry = evaluateCouponConditions(rules, [
+    { product_id: PROD_CAPPUCCINO, category_id: CAT_COFFEE, quantity: 2 },
+  ]);
+  assert.equal(missingPastry.eligible, false);
+  assert.equal(missingPastry.unmet_conditions.length, 1);
+  assert.equal(missingPastry.unmet_conditions[0]?.target_label, 'Pastries');
+  assert.equal(missingPastry.unmet_conditions[0]?.missing_qty, 1);
+
+  // Qualifying combo
+  const qualified = evaluateCouponConditions(rules, [
+    { product_id: PROD_CAPPUCCINO, category_id: CAT_COFFEE, quantity: 1 },
+    { product_id: PROD_CROISSANT, category_id: CAT_PASTRIES, quantity: 1 },
+  ]);
+  assert.deepEqual(qualified, { eligible: true, unmet_conditions: [] });
 });
 
 test('pricing module exports formatIdr and Rupiah denomination recommender', () => {
@@ -240,14 +304,17 @@ test('Zod schemas enforce integer IDR, availability guard, password match, and R
     gross_subtotal_idr: 91_742,
     total_discount_idr: 0,
     net_product_sales_idr: 91_742,
-    total_tax_11_idr: 10_092,
+    total_service_charge_idr: 4_000,
     total_rounding_nominal_idr: 466,
-    total_revenue_idr: 102_300,
-    payment_split: { qr_total_idr: 33_300, cash_total_idr: 69_000 },
+    net_shop_revenue_idr: 96_208,
+    total_tax_11_idr: 10_532,
+    gross_collected_idr: 106_740,
+    total_revenue_idr: 96_208,
+    payment_split: { qr_total_idr: 35_520, cash_total_idr: 71_220 },
     revenue_by_category: [
       { category_name: 'Coffee', amount_idr: 68_000 },
       { category_name: 'Pastries', amount_idr: 23_742 },
-      { category_name: 'Tax 11%', amount_idr: 10_092 },
+      { category_name: 'Service Charge', amount_idr: 4_000 },
       { category_name: 'Rounding Nominal', amount_idr: 466 },
     ],
     invoices: [],
@@ -257,11 +324,19 @@ test('Zod schemas enforce integer IDR, availability guard, password match, and R
   const validDashboard = dashboardResponseSchema.safeParse({
     range: '30d',
     total_revenue_idr: 112_500,
+    net_shop_revenue_idr: 112_500,
+    total_service_charge_idr: 4_000,
+    total_tax_11_idr: 12_210,
     total_rounding_nominal_idr: 1_500,
+    gross_collected_idr: 124_710,
+    service_charge_idr: 2_000,
     total_products: 24,
     all_time_completed_orders: 1248,
     revenue_series: [{ date_wib: '2026-12-07', total_revenue_idr: 112_500, rounding_nominal_idr: 1_500 }],
-    revenue_by_category: [{ category_name: 'Rounding Nominal', amount_idr: 1_500 }],
+    revenue_by_category: [
+      { category_name: 'Service Charge', amount_idr: 4_000 },
+      { category_name: 'Rounding Nominal', amount_idr: 1_500 },
+    ],
     top_products: [],
     recent_orders: [],
   });

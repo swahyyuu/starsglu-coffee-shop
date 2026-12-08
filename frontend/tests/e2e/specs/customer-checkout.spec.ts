@@ -60,11 +60,13 @@ test.describe('Customer Checkout, Coupon Picker, Slip Modal & /check-order (@moc
     await checkout.applyCoupon('STARS20');
     await expect(page.getByTestId('active-coupon-pill')).toContainText('STARS20');
 
-    // Verify live post-discount 11% tax breakdown
+    // Verify live post-discount + service charge (Rp 2.000) + 11% PB1 tax breakdown
+    // 100.000 - 20.000 + 2.000 = 82.000 -> 11% tax = 9.020 -> total 91.020
     await expect(page.getByTestId('checkout-subtotal')).toHaveText('Rp 100.000');
     await expect(page.getByTestId('checkout-discount')).toHaveText('-Rp 20.000');
-    await expect(page.getByTestId('checkout-tax')).toHaveText('Rp 8.800');
-    await expect(page.getByTestId('checkout-total')).toHaveText('Rp 88.800');
+    await expect(page.getByTestId('checkout-service-charge')).toHaveText('Rp 2.000');
+    await expect(page.getByTestId('checkout-tax')).toHaveText('Rp 9.020');
+    await expect(page.getByTestId('checkout-total')).toHaveText('Rp 91.020');
 
     // Select CASH payment intent
     await checkout.selectPaymentMethod('CASH');
@@ -118,7 +120,44 @@ test.describe('Customer Checkout, Coupon Picker, Slip Modal & /check-order (@moc
 
     await expect(page.getByText('Cappuccino Latte × 1')).toBeVisible();
     await expect(page.getByText('Butter Croissant × 1')).toBeVisible();
-    await expect(page.getByTestId('lookup-final-total')).toHaveText('Rp 69.000');
+    await expect(page.getByTestId('lookup-service-charge')).toHaveText('Rp 2.000');
+    await expect(page.getByTestId('lookup-final-total')).toHaveText('Rp 71.500');
+  });
+
+  test('@mock PASTRYCOMBO T&C combo rules block ineligible cart and apply when qualified', async ({
+    page,
+  }) => {
+    const menu = new MenuPagePom(page);
+    const checkout = new CheckoutPagePom(page);
+
+    await menu.goto();
+    await resetMockState(page);
+    await menu.goto();
+
+    // Cart with only Cappuccino Latte (missing Pastries) -> PASTRYCOMBO is disabled in picker
+    await menu.openProduct('Cappuccino Latte');
+    await menu.configureAndAdd({ options: ['Hot', 'Regular'], qty: 1 });
+    await menu.proceedToPayment();
+    await expect(page).toHaveURL(/\/checkout/);
+
+    await page.getByRole('button', { name: 'Browse Coupons', exact: true }).click();
+    const comboOption = page.getByTestId('coupon-option-PASTRYCOMBO');
+    await expect(comboOption).toContainText('Combo requirements not met');
+    await expect(comboOption).toContainText('Missing: 1× Pastries');
+    await expect(comboOption.getByRole('button', { name: /Apply coupon PASTRYCOMBO/i })).toBeDisabled();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+
+    // Go back, add Butter Croissant (Pastries) -> PASTRYCOMBO becomes eligible and applies 15%
+    await page.getByRole('link', { name: 'Back to Menu' }).click();
+    await menu.quickAdd('Butter Croissant');
+    await menu.proceedToPayment();
+
+    await checkout.applyCoupon('PASTRYCOMBO');
+    await expect(page.getByTestId('active-coupon-pill')).toContainText('PASTRYCOMBO');
+    // 32.000 + 24.000 = 56.000; 15% off = 8.400; + 2.000 service = 49.600; 11% tax = 5.456; total = 55.056
+    await expect(page.getByTestId('checkout-discount')).toHaveText('-Rp 8.400');
+    await expect(page.getByTestId('checkout-service-charge')).toHaveText('Rp 2.000');
+    await expect(page.getByTestId('checkout-total')).toHaveText('Rp 55.056');
   });
 
   test('@mock WCAG 2.1 AA axe-core check on /checkout and /check-order has 0 critical/serious violations', async ({

@@ -2,9 +2,12 @@ import {
   calculateCashChangeDenominations,
   calculateCouponDiscountIdr,
   calculateOrderTotals,
+  DEFAULT_SERVICE_CHARGE_IDR,
+  evaluateCouponConditions,
   formatWibDateKey,
   validatePasswordStrength,
   type CategoryDto,
+  type CouponConditionCartItem,
   type CouponDto,
   type CreateCouponRequest,
   type CreateOrderRequest,
@@ -24,6 +27,7 @@ import {
   type SalesPeriod,
   type SalesSummaryResponse,
   type StaffUserDto,
+  type StoreSettingsDto,
   type TableDto,
   type TopProductSales,
   type UnavailableItem,
@@ -58,6 +62,7 @@ export const PROD_CROISSANT_ID = '22222222-2222-4222-8222-222222222205';
 
 const COUPON_STARS20_ID = '33333333-3333-4333-8333-333333333301';
 const COUPON_FLASH10_ID = '33333333-3333-4333-8333-333333333302';
+const COUPON_PASTRYCOMBO_ID = '33333333-3333-4333-8333-333333333303';
 
 const STAFF_DEV_ID = '44444444-4444-4444-8444-444444444400';
 const STAFF_ADMIN_ID = '44444444-4444-4444-8444-444444444401';
@@ -234,6 +239,7 @@ export interface StaffAuditLogEntry {
 }
 
 export interface MockDbState {
+  storeSettings: StoreSettingsDto;
   categories: CategoryDto[];
   products: ProductDto[];
   tables: TableDto[];
@@ -397,6 +403,8 @@ function createSeedState(): MockDbState {
       starts_at: '2026-01-01T00:00:00Z',
       expires_at: '2027-12-31T23:59:59Z',
       is_active: true,
+      terms_description: '20% off orders with minimum subtotal Rp 50.000.',
+      conditions_json: [],
     },
     {
       id: COUPON_FLASH10_ID,
@@ -410,6 +418,36 @@ function createSeedState(): MockDbState {
       starts_at: '2026-01-01T00:00:00Z',
       expires_at: '2027-12-31T23:59:59Z',
       is_active: true,
+      terms_description: 'Flash Rp 10.000 discount (1 total redemption).',
+      conditions_json: [],
+    },
+    {
+      id: COUPON_PASTRYCOMBO_ID,
+      code: 'PASTRYCOMBO',
+      discount_type: 'PERCENT',
+      discount_value: 15,
+      min_subtotal_idr: 0,
+      max_discount_idr: 25_000,
+      max_uses: 200,
+      used_count: 0,
+      starts_at: '2026-01-01T00:00:00Z',
+      expires_at: '2027-12-31T23:59:59Z',
+      is_active: true,
+      terms_description: 'Buy min 1 Pastry + 1 Cappuccino Latte for 15% off (max Rp 25.000).',
+      conditions_json: [
+        {
+          target_type: 'CATEGORY',
+          target_id: CAT_PASTRIES_ID,
+          target_label: 'Pastries',
+          min_qty: 1,
+        },
+        {
+          target_type: 'PRODUCT',
+          target_id: PROD_CAPPUCCINO_ID,
+          target_label: 'Cappuccino Latte',
+          min_qty: 1,
+        },
+      ],
     },
   ];
 
@@ -497,8 +535,7 @@ function createSeedState(): MockDbState {
     line_subtotal_idr: 24_000,
     optional_request: null,
   };
-  const paidTotals = calculateOrderTotals(62_000, 0, 'CASH', true);
-  // 62,000 + 6,820 tax = 68,820 -> +180 Dibuletin -> 69,000
+  const paidTotals = calculateOrderTotals(62_000, 0, 'CASH', true, DEFAULT_SERVICE_CHARGE_IDR);
   const paidInvoice: InvoiceDto = {
     id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01',
     order_id: paidOrderId,
@@ -509,7 +546,8 @@ function createSeedState(): MockDbState {
     payment_method: 'CASH',
     subtotal_idr: paidTotals.subtotal_idr,
     discount_idr: paidTotals.discount_idr,
-    net_product_sales_idr: paidTotals.taxable_idr,
+    service_charge_idr: paidTotals.service_charge_idr,
+    net_product_sales_idr: paidTotals.subtotal_idr - paidTotals.discount_idr,
     tax_11_idr: paidTotals.tax_idr,
     rounding_nominal_idr: paidTotals.rounding_adjustment_idr,
     final_total_idr: paidTotals.final_total_idr,
@@ -566,7 +604,7 @@ function createSeedState(): MockDbState {
     line_subtotal_idr: 34_000,
     optional_request: null,
   };
-  const completedTotals = calculateOrderTotals(34_000, 0, 'QR', false);
+  const completedTotals = calculateOrderTotals(34_000, 0, 'QR', false, DEFAULT_SERVICE_CHARGE_IDR);
   const completedInvoice: InvoiceDto = {
     id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa02',
     order_id: completedOrderId,
@@ -577,7 +615,8 @@ function createSeedState(): MockDbState {
     payment_method: 'QR',
     subtotal_idr: completedTotals.subtotal_idr,
     discount_idr: completedTotals.discount_idr,
-    net_product_sales_idr: completedTotals.taxable_idr,
+    service_charge_idr: completedTotals.service_charge_idr,
+    net_product_sales_idr: completedTotals.subtotal_idr - completedTotals.discount_idr,
     tax_11_idr: completedTotals.tax_idr,
     rounding_nominal_idr: completedTotals.rounding_adjustment_idr,
     final_total_idr: completedTotals.final_total_idr,
@@ -639,7 +678,7 @@ function createSeedState(): MockDbState {
     line_subtotal_idr: 60_000,
     optional_request: null,
   };
-  const waitingTotals = calculateOrderTotals(60_000, 0, 'CASH', false);
+  const waitingTotals = calculateOrderTotals(60_000, 0, 'CASH', false, DEFAULT_SERVICE_CHARGE_IDR);
   const waitingOrder: OrderDto = {
     id: waitingOrderId,
     slip_code: 'SLIP-7R2N',
@@ -690,8 +729,7 @@ function createSeedState(): MockDbState {
     line_subtotal_idr: 64_000,
     optional_request: 'Extra hot foam',
   };
-  // 64,000 - 20% (12,800) = 51,200 + 11% tax (5,632) = 56,832 (Dibuletin Yes -> +168 -> 57,000)
-  const waitingCouponTotals = calculateOrderTotals(64_000, 12_800, 'CASH', false);
+  const waitingCouponTotals = calculateOrderTotals(64_000, 12_800, 'CASH', false, DEFAULT_SERVICE_CHARGE_IDR);
   const waitingCouponOrder: OrderDto = {
     id: waitingCouponOrderId,
     slip_code: 'SLIP-5C9W',
@@ -734,7 +772,7 @@ function createSeedState(): MockDbState {
     line_subtotal_idr: 90_000,
     optional_request: null,
   };
-  const histTotals1 = calculateOrderTotals(90_000, 0, 'CASH', true);
+  const histTotals1 = calculateOrderTotals(90_000, 0, 'CASH', true, DEFAULT_SERVICE_CHARGE_IDR);
   const histInvoice1: InvoiceDto = {
     id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11',
     order_id: histOrder1Id,
@@ -745,7 +783,8 @@ function createSeedState(): MockDbState {
     payment_method: 'CASH',
     subtotal_idr: histTotals1.subtotal_idr,
     discount_idr: histTotals1.discount_idr,
-    net_product_sales_idr: histTotals1.taxable_idr,
+    service_charge_idr: histTotals1.service_charge_idr,
+    net_product_sales_idr: histTotals1.subtotal_idr - histTotals1.discount_idr,
     tax_11_idr: histTotals1.tax_idr,
     rounding_nominal_idr: histTotals1.rounding_adjustment_idr,
     final_total_idr: histTotals1.final_total_idr,
@@ -793,7 +832,7 @@ function createSeedState(): MockDbState {
     line_subtotal_idr: 100_000,
     optional_request: null,
   };
-  const histTotals2 = calculateOrderTotals(100_000, 20_000, 'QR', false);
+  const histTotals2 = calculateOrderTotals(100_000, 20_000, 'QR', false, DEFAULT_SERVICE_CHARGE_IDR);
   const histInvoice2: InvoiceDto = {
     id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12',
     order_id: histOrder2Id,
@@ -804,7 +843,8 @@ function createSeedState(): MockDbState {
     payment_method: 'QR',
     subtotal_idr: histTotals2.subtotal_idr,
     discount_idr: histTotals2.discount_idr,
-    net_product_sales_idr: histTotals2.taxable_idr,
+    service_charge_idr: histTotals2.service_charge_idr,
+    net_product_sales_idr: histTotals2.subtotal_idr - histTotals2.discount_idr,
     tax_11_idr: histTotals2.tax_idr,
     rounding_nominal_idr: histTotals2.rounding_adjustment_idr,
     final_total_idr: histTotals2.final_total_idr,
@@ -852,7 +892,7 @@ function createSeedState(): MockDbState {
     line_subtotal_idr: 68_000,
     optional_request: null,
   };
-  const histTotals3 = calculateOrderTotals(68_000, 0, 'CASH', true);
+  const histTotals3 = calculateOrderTotals(68_000, 0, 'CASH', true, DEFAULT_SERVICE_CHARGE_IDR);
   const histInvoice3: InvoiceDto = {
     id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa13',
     order_id: histOrder3Id,
@@ -863,7 +903,8 @@ function createSeedState(): MockDbState {
     payment_method: 'CASH',
     subtotal_idr: histTotals3.subtotal_idr,
     discount_idr: histTotals3.discount_idr,
-    net_product_sales_idr: histTotals3.taxable_idr,
+    service_charge_idr: histTotals3.service_charge_idr,
+    net_product_sales_idr: histTotals3.subtotal_idr - histTotals3.discount_idr,
     tax_11_idr: histTotals3.tax_idr,
     rounding_nominal_idr: histTotals3.rounding_adjustment_idr,
     final_total_idr: histTotals3.final_total_idr,
@@ -912,7 +953,7 @@ function createSeedState(): MockDbState {
     line_subtotal_idr: 25_000,
     optional_request: null,
   };
-  const cancelledTotals = calculateOrderTotals(25_000, 0, 'QR', false);
+  const cancelledTotals = calculateOrderTotals(25_000, 0, 'QR', false, DEFAULT_SERVICE_CHARGE_IDR);
   const cancelledOrder: OrderDto = {
     id: cancelledOrderId,
     slip_code: 'SLIP-9Z3X',
@@ -1034,6 +1075,11 @@ function createSeedState(): MockDbState {
   ];
 
   return {
+    storeSettings: {
+      service_charge_idr: DEFAULT_SERVICE_CHARGE_IDR,
+      updated_by: STAFF_ADMIN_ID,
+      updated_at: nowIso,
+    },
     categories,
     products,
     tables,
@@ -1150,8 +1196,11 @@ export function validateCartStock(
 function resolveOrderItems(
   orderId: string,
   itemInputs: OrderItemInput[],
-): { items: OrderItemDto[]; subtotalIdr: number } | { errorCode: string; message: string } {
+):
+  | { items: OrderItemDto[]; subtotalIdr: number; cartItems: CouponConditionCartItem[] }
+  | { errorCode: string; message: string } {
   const resolved: OrderItemDto[] = [];
+  const cartItems: CouponConditionCartItem[] = [];
   let subtotalIdr = 0;
 
   for (const input of itemInputs) {
@@ -1194,9 +1243,15 @@ function resolveOrderItems(
       line_subtotal_idr: lineSubtotalIdr,
       optional_request: input.optional_request?.trim() || null,
     });
+    cartItems.push({
+      product_id: product.id,
+      category_id: product.category_id,
+      category_name: product.category_name ?? 'Menu',
+      quantity: input.quantity,
+    });
   }
 
-  return { items: resolved, subtotalIdr };
+  return { items: resolved, subtotalIdr, cartItems };
 }
 
 export function createMockOrder(
@@ -1257,6 +1312,19 @@ export function createMockOrder(
         message: `Minimum subtotal for ${coupon.code} is ${coupon.min_subtotal_idr} IDR.`,
       };
     }
+    const condEval = evaluateCouponConditions(coupon.conditions_json, built.cartItems);
+    if (!condEval.eligible) {
+      const summary = condEval.unmet_conditions
+        .map((u) => `min ${u.required_qty}x ${u.target_label} (have ${u.current_qty})`)
+        .join(', ');
+      return {
+        ok: false,
+        status: 400,
+        code: 'COUPON_CONDITIONS_NOT_MET',
+        message: `Coupon ${coupon.code} requires: ${summary}.`,
+        details: { unmet_conditions: condEval.unmet_conditions },
+      };
+    }
     if (coupon.max_uses !== null && coupon.used_count >= coupon.max_uses) {
       return {
         ok: false,
@@ -1269,7 +1337,13 @@ export function createMockOrder(
   }
 
   const discountIdr = calculateCouponDiscountIdr(built.subtotalIdr, coupon);
-  const totals = calculateOrderTotals(built.subtotalIdr, discountIdr, payload.payment_method, false);
+  const totals = calculateOrderTotals(
+    built.subtotalIdr,
+    discountIdr,
+    payload.payment_method,
+    false,
+    db.storeSettings.service_charge_idr,
+  );
   const nowIso = new Date().toISOString();
   const slipCode = `SLIP-${randomFromAlphabet(4)}`;
 
@@ -1331,7 +1405,7 @@ export function updateMockUnpaidOrderItems(
   actor: StaffUserDto,
 ):
   | { ok: true; order: OrderDto }
-  | { ok: false; status: number; code: string; message: string } {
+  | { ok: false; status: number; code: string; message: string; details?: Record<string, unknown> } {
   const order = db.orders.find((o) => o.id === orderId);
   if (!order) {
     return { ok: false, status: 404, code: 'ORDER_NOT_FOUND', message: 'Order not found' };
@@ -1381,6 +1455,27 @@ export function updateMockUnpaidOrderItems(
         db.coupons.find((c) => c.code === payload.coupon_code?.toUpperCase() && c.is_active) ??
         null;
       if (candidate && candidate.id !== activeCoupon?.id) {
+        if (built.subtotalIdr < candidate.min_subtotal_idr) {
+          return {
+            ok: false,
+            status: 400,
+            code: 'COUPON_MIN_SUBTOTAL_NOT_MET',
+            message: `Minimum subtotal for ${candidate.code} is ${candidate.min_subtotal_idr} IDR.`,
+          };
+        }
+        const condEval = evaluateCouponConditions(candidate.conditions_json, built.cartItems);
+        if (!condEval.eligible) {
+          const summary = condEval.unmet_conditions
+            .map((u) => `min ${u.required_qty}x ${u.target_label} (have ${u.current_qty})`)
+            .join(', ');
+          return {
+            ok: false,
+            status: 400,
+            code: 'COUPON_CONDITIONS_NOT_MET',
+            message: `Coupon ${candidate.code} requires: ${summary}.`,
+            details: { unmet_conditions: condEval.unmet_conditions },
+          };
+        }
         if (candidate.max_uses !== null && candidate.used_count >= candidate.max_uses) {
           return {
             ok: false,
@@ -1395,14 +1490,30 @@ export function updateMockUnpaidOrderItems(
     }
   }
 
-  if (activeCoupon && built.subtotalIdr < activeCoupon.min_subtotal_idr) {
-    activeCoupon.used_count = Math.max(0, activeCoupon.used_count - 1);
-    couponDetachedReason = `Coupon ${activeCoupon.code} detached: edited subtotal fell below minimum spend.`;
-    activeCoupon = null;
+  if (activeCoupon) {
+    const condEval = evaluateCouponConditions(activeCoupon.conditions_json, built.cartItems);
+    if (built.subtotalIdr < activeCoupon.min_subtotal_idr) {
+      activeCoupon.used_count = Math.max(0, activeCoupon.used_count - 1);
+      couponDetachedReason = `Coupon ${activeCoupon.code} detached: edited subtotal fell below minimum spend.`;
+      activeCoupon = null;
+    } else if (!condEval.eligible) {
+      activeCoupon.used_count = Math.max(0, activeCoupon.used_count - 1);
+      const missingLabels = condEval.unmet_conditions
+        .map((u) => `min ${u.required_qty}x ${u.target_label}`)
+        .join(', ');
+      couponDetachedReason = `Coupon ${activeCoupon.code} detached: order no longer meets requirements (${missingLabels}).`;
+      activeCoupon = null;
+    }
   }
 
   const discountIdr = calculateCouponDiscountIdr(built.subtotalIdr, activeCoupon);
-  const totals = calculateOrderTotals(built.subtotalIdr, discountIdr, order.payment_method, false);
+  const totals = calculateOrderTotals(
+    built.subtotalIdr,
+    discountIdr,
+    order.payment_method,
+    false,
+    order.service_charge_idr,
+  );
   const nowIso = new Date().toISOString();
 
   order.table_code = payload.table_code?.trim().toUpperCase() ?? order.table_code;
@@ -1412,6 +1523,7 @@ export function updateMockUnpaidOrderItems(
   order.items = built.items;
   order.subtotal_idr = totals.subtotal_idr;
   order.discount_idr = totals.discount_idr;
+  order.service_charge_idr = totals.service_charge_idr;
   order.taxable_idr = totals.taxable_idr;
   order.tax_idr = totals.tax_idr;
   order.pre_rounding_total_idr = totals.pre_rounding_total_idr;
@@ -1486,6 +1598,7 @@ export function verifyMockOrderPayment(
     order.discount_idr,
     payload.confirmed_payment_method,
     applyRounding,
+    order.service_charge_idr,
   );
 
   let cashReceived: number | null = null;
@@ -1521,7 +1634,8 @@ export function verifyMockOrderPayment(
     payment_method: payload.confirmed_payment_method,
     subtotal_idr: totals.subtotal_idr,
     discount_idr: totals.discount_idr,
-    net_product_sales_idr: totals.taxable_idr,
+    service_charge_idr: totals.service_charge_idr,
+    net_product_sales_idr: totals.subtotal_idr - totals.discount_idr,
     tax_11_idr: totals.tax_idr,
     rounding_nominal_idr: totals.rounding_adjustment_idr,
     final_total_idr: totals.final_total_idr,
@@ -1690,19 +1804,27 @@ export function computeDashboardSummary(range: DashboardRange): DashboardRespons
     seriesMap.set(label, { total_revenue_idr: 0, rounding_nominal_idr: 0 });
   }
 
-  let totalRevenueIdr = 0;
+  let netShopRevenueIdr = 0;
+  let totalServiceChargeIdr = 0;
+  let totalTax11Idr = 0;
   let totalRoundingIdr = 0;
+  let grossCollectedIdr = 0;
 
   for (const inv of scopedInvoices) {
-    totalRevenueIdr += inv.final_total_idr;
+    const invShopRevenue =
+      inv.net_product_sales_idr + inv.service_charge_idr + inv.rounding_nominal_idr;
+    netShopRevenueIdr += invShopRevenue;
+    totalServiceChargeIdr += inv.service_charge_idr;
+    totalTax11Idr += inv.tax_11_idr;
     totalRoundingIdr += inv.rounding_nominal_idr;
+    grossCollectedIdr += inv.final_total_idr;
 
     const invDate = toWibIsoDate(inv.issued_at);
     const existingPoint = seriesMap.get(invDate) ?? {
       total_revenue_idr: 0,
       rounding_nominal_idr: 0,
     };
-    existingPoint.total_revenue_idr += inv.final_total_idr;
+    existingPoint.total_revenue_idr += invShopRevenue;
     existingPoint.rounding_nominal_idr += inv.rounding_nominal_idr;
     seriesMap.set(invDate, existingPoint);
 
@@ -1728,11 +1850,17 @@ export function computeDashboardSummary(range: DashboardRange): DashboardRespons
   const revenueByCategory: RevenueByCategoryItem[] = Array.from(categoryMap.entries()).map(
     ([category_name, amount_idr]) => ({ category_name, amount_idr }),
   );
-  // Dedicated Rounding Nominal category row per PRD FR-11
-  revenueByCategory.push({
-    category_name: 'Rounding Nominal',
-    amount_idr: totalRoundingIdr,
-  });
+  // Dedicated Service Charge & Rounding Nominal category rows
+  revenueByCategory.push(
+    {
+      category_name: 'Service Charge',
+      amount_idr: totalServiceChargeIdr,
+    },
+    {
+      category_name: 'Rounding Nominal',
+      amount_idr: totalRoundingIdr,
+    },
+  );
 
   const revenueSeries: RevenueSeriesPoint[] = Array.from(seriesMap.entries())
     .sort(([a], [b]) => a.localeCompare(b))
@@ -1748,8 +1876,13 @@ export function computeDashboardSummary(range: DashboardRange): DashboardRespons
 
   return {
     range,
-    total_revenue_idr: totalRevenueIdr,
+    total_revenue_idr: netShopRevenueIdr,
+    net_shop_revenue_idr: netShopRevenueIdr,
+    total_service_charge_idr: totalServiceChargeIdr,
+    total_tax_11_idr: totalTax11Idr,
     total_rounding_nominal_idr: totalRoundingIdr,
+    gross_collected_idr: grossCollectedIdr,
+    service_charge_idr: db.storeSettings.service_charge_idr,
     total_products: db.products.filter((p) => p.archived_at === null).length,
     all_time_completed_orders: db.orders.filter(
       (o) => o.order_status === 'COMPLETED' || o.payment_status === 'PAID',
@@ -1794,9 +1927,10 @@ export function computeSalesSummary(
   let grossSubtotalIdr = 0;
   let totalDiscountIdr = 0;
   let netProductSalesIdr = 0;
+  let totalServiceChargeIdr = 0;
   let totalTax11Idr = 0;
   let totalRoundingIdr = 0;
-  let totalRevenueIdr = 0;
+  let grossCollectedIdr = 0;
   let qrTotalIdr = 0;
   let cashTotalIdr = 0;
   const categoryMap = new Map<string, number>();
@@ -1805,9 +1939,10 @@ export function computeSalesSummary(
     grossSubtotalIdr += inv.subtotal_idr;
     totalDiscountIdr += inv.discount_idr;
     netProductSalesIdr += inv.net_product_sales_idr;
+    totalServiceChargeIdr += inv.service_charge_idr;
     totalTax11Idr += inv.tax_11_idr;
     totalRoundingIdr += inv.rounding_nominal_idr;
-    totalRevenueIdr += inv.final_total_idr;
+    grossCollectedIdr += inv.final_total_idr;
     if (inv.payment_method === 'QR') {
       qrTotalIdr += inv.final_total_idr;
     } else {
@@ -1820,11 +1955,14 @@ export function computeSalesSummary(
     }
   }
 
+  const netShopRevenueIdr = netProductSalesIdr + totalServiceChargeIdr + totalRoundingIdr;
+
   const revenueByCategory: RevenueByCategoryItem[] = [
     ...Array.from(categoryMap.entries()).map(([category_name, amount_idr]) => ({
       category_name,
       amount_idr,
     })),
+    { category_name: 'Service Charge', amount_idr: totalServiceChargeIdr },
     { category_name: 'Rounding Nominal', amount_idr: totalRoundingIdr },
   ];
 
@@ -1844,9 +1982,12 @@ export function computeSalesSummary(
     gross_subtotal_idr: grossSubtotalIdr,
     total_discount_idr: totalDiscountIdr,
     net_product_sales_idr: netProductSalesIdr,
-    total_tax_11_idr: totalTax11Idr,
+    total_service_charge_idr: totalServiceChargeIdr,
     total_rounding_nominal_idr: totalRoundingIdr,
-    total_revenue_idr: totalRevenueIdr,
+    net_shop_revenue_idr: netShopRevenueIdr,
+    total_tax_11_idr: totalTax11Idr,
+    gross_collected_idr: grossCollectedIdr,
+    total_revenue_idr: netShopRevenueIdr,
     payment_split: {
       qr_total_idr: qrTotalIdr,
       cash_total_idr: cashTotalIdr,
@@ -1869,6 +2010,8 @@ export function createMockCoupon(payload: CreateCouponRequest): CouponDto {
     starts_at: payload.starts_at,
     expires_at: payload.expires_at,
     is_active: payload.is_active ?? true,
+    terms_description: payload.terms_description?.trim() || null,
+    conditions_json: payload.conditions_json ?? [],
   };
   db.coupons.unshift(coupon);
   return coupon;

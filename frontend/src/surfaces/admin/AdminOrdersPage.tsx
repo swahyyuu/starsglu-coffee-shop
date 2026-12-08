@@ -133,6 +133,10 @@ export function AdminOrdersPage() {
           </div>
         ) : null}
         <div className="flex justify-between text-text-secondary">
+          <span>Service Charge</span>
+          <span>{formatIdr(selectedOrder.service_charge_idr)}</span>
+        </div>
+        <div className="flex justify-between text-text-secondary">
           <span>Tax 11%</span>
           <span>{formatIdr(selectedOrder.tax_idr)}</span>
         </div>

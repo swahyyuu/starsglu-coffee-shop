@@ -13,6 +13,7 @@ import {
 import { withTransaction } from '../../infra/db.js';
 import { AppError } from '../../infra/errors.js';
 import { validateImageMagicBytes, type ObjectStorage } from '../../infra/minio.js';
+import { getServiceChargeIdr } from '../settings/settings.service.js';
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 
@@ -350,7 +351,7 @@ export interface MenuQueryFilters {
 }
 
 export async function getPublicMenu(pool: Pool, filters: MenuQueryFilters): Promise<MenuResponse> {
-  const [categoriesRes, allProducts, tablesRes] = await Promise.all([
+  const [categoriesRes, allProducts, tablesRes, serviceChargeIdr] = await Promise.all([
     pool.query<CategoryRow>(
       `SELECT id, name, slug, display_order, is_active
        FROM categories
@@ -364,6 +365,7 @@ export async function getPublicMenu(pool: Pool, filters: MenuQueryFilters): Prom
        WHERE is_active = TRUE AND table_code NOT IN ('COUNTER', 'TAKE_AWAY')
        ORDER BY table_code ASC`,
     ),
+    getServiceChargeIdr(pool),
   ]);
 
   const categories = categoriesRes.rows.map(mapCategoryRow);
@@ -417,6 +419,7 @@ export async function getPublicMenu(pool: Pool, filters: MenuQueryFilters): Prom
     categories,
     products,
     tables: tablesRes.rows,
+    service_charge_idr: serviceChargeIdr,
   };
 }
 

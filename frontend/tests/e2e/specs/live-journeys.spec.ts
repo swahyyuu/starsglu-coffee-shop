@@ -92,11 +92,12 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await checkout.selectTable('T04');
     await checkout.fillCustomerName(customerName);
     await checkout.applyCoupon('STARS20');
-    // Subtotal 76.000, STARS20 20% = -15.200, taxable = 60.800, 11% tax = 6.688, total = 67.488
+    // Subtotal 76.000, STARS20 20% = -15.200, service 2.000 -> taxable = 62.800, 11% tax = 6.908, total = 69.708
     await expect(page.getByTestId('checkout-subtotal')).toHaveText('Rp 76.000');
     await expect(page.getByTestId('checkout-discount')).toHaveText('-Rp 15.200');
-    await expect(page.getByTestId('checkout-tax')).toHaveText('Rp 6.688');
-    await expect(page.getByTestId('checkout-total')).toHaveText('Rp 67.488');
+    await expect(page.getByTestId('checkout-service-charge')).toHaveText('Rp 2.000');
+    await expect(page.getByTestId('checkout-tax')).toHaveText('Rp 6.908');
+    await expect(page.getByTestId('checkout-total')).toHaveText('Rp 69.708');
 
     await checkout.selectPaymentMethod('CASH');
     await checkout.submitOrder();
@@ -117,22 +118,21 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await cashierPage.getByRole('button', { name: 'Increase quantity of Cappuccino Latte' }).click();
     await expect(cashierPage.getByTestId('receipt-subtotal')).toHaveText('Rp 76.000');
     await cashierPage.getByLabel('Coupon Code').selectOption('STARS20');
-    await expect(cashierPage.getByTestId('receipt-grand-total')).toHaveText('Rp 67.488');
+    await expect(cashierPage.getByTestId('receipt-service-charge')).toHaveText('Rp 2.000');
+    await expect(cashierPage.getByTestId('receipt-grand-total')).toHaveText('Rp 69.708');
 
-    // Availability confirmation + Cash + Dibuletin: Yes (+Rp 12 -> Rp 67.500) + manual cash 100.000
+    // Availability confirmation + Cash + Dibuletin: Yes (+Rp 292 -> Rp 70.000) + manual cash 100.000
     await pos.toggleAvailabilityConfirmed();
     await pos.selectPaymentMethod('CASH');
     await pos.setDibuletin(true);
-    await expect(cashierPage.getByTestId('receipt-rounding')).toHaveText('+Rp 12');
-    await expect(cashierPage.getByTestId('receipt-grand-total')).toHaveText('Rp 67.500');
+    await expect(cashierPage.getByTestId('receipt-rounding')).toHaveText('+Rp 292');
+    await expect(cashierPage.getByTestId('receipt-grand-total')).toHaveText('Rp 70.000');
 
     await pos.typeCashReceived(100_000);
-    await expect(cashierPage.getByTestId('cash-change-due')).toHaveText('Rp 32.500');
+    await expect(cashierPage.getByTestId('cash-change-due')).toHaveText('Rp 30.000');
     const denoms = cashierPage.getByTestId('change-denominations');
     await expect(denoms).toContainText('1× Rp 20.000');
     await expect(denoms).toContainText('1× Rp 10.000');
-    await expect(denoms).toContainText('1× Rp 2.000');
-    await expect(denoms).toContainText('1× Rp 500');
 
     await pos.verifyPaymentAndPrint();
     await pos.expectThermalReceiptVisible();
@@ -158,7 +158,8 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
 
     await checkOrder.lookupCode(sgcCode);
     await checkOrder.expectStatus('Paid');
-    await expect(lookupPage.getByTestId('lookup-final-total')).toHaveText('Rp 67.500');
+    await expect(lookupPage.getByTestId('lookup-service-charge')).toHaveText('Rp 2.000');
+    await expect(lookupPage.getByTestId('lookup-final-total')).toHaveText('Rp 70.000');
 
     await pos.advanceStatus('Start Preparing');
     await pos.advanceStatus('Mark Ready');
@@ -239,10 +240,12 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
       await expect(orderAuditDialog).toBeHidden();
     }
 
-    // === Journey 6: Admin Sales Summary + Rounding Nominal Category + Live PDF Export ===
+    // === Journey 6: Admin Sales Summary + Rounding Nominal Category + Separated 11% PB1 Tax + Live PDF Export ===
     await admin.navigateSidebar('Sales');
     await expect(page).toHaveURL(/\/admin\/sales/);
     await expect(page.getByTestId('sales-rounding-kpi')).toBeVisible();
+    await expect(page.getByTestId('sales-service-charge-kpi')).toBeVisible();
+    await expect(page.getByTestId('sales-tax-payable-card')).toContainText('Government Tax Payable (11% PB1)');
     await admin.expectRoundingCategoryRow('sales-category-breakdown');
 
     await admin.selectSalesPeriod('Monthly');

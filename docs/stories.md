@@ -184,11 +184,11 @@
 5. [x] **Item #5 (3-Tier RBAC `C1`):** Enforce `CASHIER` (`/cashier/*` only), `ADMIN` (`/admin/*` only + cannot edit `DEVELOPER`), and `DEVELOPER` (full access + surface switcher) across contracts, backend guards, MSW mocks, and frontend shells/guards.
 6. [x] **Item #6 (15-Min Idle Auto-Logout `E1` & Rich Idempotent Seed Data):** Enforce `900s` (`STAFF_IDLE_TIMEOUT_SECONDS`) Redis sliding idle timeout (`SESSION_IDLE_TIMEOUT` + 60s countdown modal -> `/login?reason=timeout`) and expand `seed.ts` with `developer`/`admin`/`cashier`, 10 products + SVGs, 4 coupons (incl. T&C-ready coupons), and 10 realistic dummy orders/invoices.
 
-### Batch 2.5B — Service Charge, Tax Separation & Coupon T&C Engine *(Pending)*
-7. [ ] **Item #7 (`B1` Service Charge Application):** Apply `store_settings.service_charge_idr` across Table, Counter, and Take Away orders.
-8. [ ] **Item #8 (`B1` Tax Payable Separation):** Compute `11%` PB1 Tax on `(Discounted Subtotal + Service Charge)` and separate Government Tax Payable from Net Shop Revenue.
-9. [ ] **Item #9 (Admin Store Settings UI & API):** Admin/Developer UI and audited endpoint to update `service_charge_idr`.
-10. [ ] **Item #10 (Coupon T&C Engine):** Enforce `coupons.terms_description` & `conditions_json` min-qty category/product rules across Checkout, Cashier, and Admin.
+### Batch 2.5B — Service Charge, Tax Separation & Coupon T&C Engine *(Complete)*
+7. [x] **Item #7 (`B1` Service Charge Application):** Apply `store_settings.service_charge_idr` across Table, Counter, and Take Away orders.
+8. [x] **Item #8 (`B1` Tax Payable Separation):** Compute `11%` PB1 Tax on `(Discounted Subtotal + Service Charge)` and separate Government Tax Payable from Net Shop Revenue.
+9. [x] **Item #9 (Admin Store Settings UI & API):** Admin/Developer UI and audited endpoint to update `service_charge_idr`.
+10. [x] **Item #10 (Coupon T&C Engine):** Enforce `coupons.terms_description` & `conditions_json` min-qty category/product rules across Checkout, Cashier, and Admin.
 
 ### Batch 2.5C — Unified 6-Char Code, URL Canonicalization & Customer/POS UX *(Pending)*
 11. [ ] **Item #11 (`A1` Unified 6-Char `SGC-XXXXXX` Code):** Generate 6-char code at order creation and enable immediate `/check-order` tracking (`WAITING_PAYMENT`–`COMPLETED`).

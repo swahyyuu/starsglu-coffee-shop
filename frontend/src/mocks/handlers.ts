@@ -10,6 +10,7 @@ import {
   updateOrderItemsRequestSchema,
   updateOrderStatusRequestSchema,
   updateStaffStatusRequestSchema,
+  updateStoreSettingsRequestSchema,
   verifyOtpRequestSchema,
   verifyPaymentRequestSchema,
   type DashboardRange,
@@ -164,6 +165,13 @@ export const handlers = [
       tables: db.tables.filter(
         (t) => t.is_active && t.table_code !== 'COUNTER' && t.table_code !== 'TAKE_AWAY',
       ),
+      service_charge_idr: db.storeSettings.service_charge_idr,
+    });
+  }),
+
+  http.get('/api/v1/settings/public', () => {
+    return HttpResponse.json({
+      service_charge_idr: getMockDb().storeSettings.service_charge_idr,
     });
   }),
 
@@ -395,7 +403,7 @@ export const handlers = [
 
     const result = updateMockUnpaidOrderItems(String(params.orderId), parsed.data, auth.user);
     if (!result.ok) {
-      return jsonError(result.status, result.code, result.message);
+      return jsonError(result.status, result.code, result.message, result.details);
     }
 
     broadcastSseEvent({
@@ -700,7 +708,32 @@ export const handlers = [
     coupon.starts_at = parsed.data.starts_at;
     coupon.expires_at = parsed.data.expires_at;
     coupon.is_active = parsed.data.is_active;
+    coupon.terms_description = parsed.data.terms_description?.trim() || null;
+    coupon.conditions_json = parsed.data.conditions_json ?? [];
     return HttpResponse.json(coupon);
+  }),
+
+  http.get('/api/v1/admin/settings', () => {
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
+    if ('response' in auth) return auth.response;
+    return HttpResponse.json(getMockDb().storeSettings);
+  }),
+
+  http.put('/api/v1/admin/settings', async ({ request }) => {
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
+    if ('response' in auth) return auth.response;
+    const body = await request.json().catch(() => null);
+    const parsed = updateStoreSettingsRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonError(400, 'VALIDATION_ERROR', 'Service charge must be a non-negative integer IDR.');
+    }
+    const db = getMockDb();
+    db.storeSettings = {
+      service_charge_idr: parsed.data.service_charge_idr,
+      updated_by: auth.user.id,
+      updated_at: new Date().toISOString(),
+    };
+    return HttpResponse.json(db.storeSettings);
   }),
 
   http.get('/api/v1/admin/orders', ({ request }) => {

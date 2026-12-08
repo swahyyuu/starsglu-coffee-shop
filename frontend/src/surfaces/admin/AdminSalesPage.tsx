@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Coins, Download, FileText, Landmark, ReceiptText } from 'lucide-react';
+import { Coins, Download, FileText, Landmark, ReceiptText, Settings2 } from 'lucide-react';
 import {
   formatIdr,
   formatWibDateTime,
   type SalesExportLogDto,
   type SalesPeriod,
   type SalesSummaryResponse,
+  type StoreSettingsDto,
 } from '@starsglu/contracts';
 import { apiFetch, apiFetchBlob } from '../../shared/apiClient';
 import { Button, EmptyState, ErrorBanner, Skeleton, StatusPill } from '../../shared/components';
@@ -29,6 +30,9 @@ export function AdminSalesPage() {
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [serviceChargeInput, setServiceChargeInput] = useState('2000');
+  const [savingSetting, setSavingSetting] = useState(false);
+  const [settingSavedMsg, setSettingSavedMsg] = useState<string | null>(null);
 
   const loadSalesAndHistory = useCallback(async () => {
     setLoading(true);
@@ -38,18 +42,43 @@ export function AdminSalesPage() {
       if (paymentMethod !== 'ALL') params.set('payment_method', paymentMethod);
       if (couponCode.trim()) params.set('coupon_code', couponCode.trim().toUpperCase());
 
-      const [salesRes, historyRes] = await Promise.all([
+      const [salesRes, historyRes, settingsRes] = await Promise.all([
         apiFetch<SalesSummaryResponse>(`/api/v1/admin/sales?${params.toString()}`),
         apiFetch<SalesExportLogDto[]>('/api/v1/admin/sales/export-history'),
+        apiFetch<StoreSettingsDto>('/api/v1/admin/settings'),
       ]);
       setSummary(salesRes);
       setExportHistory(historyRes);
+      setServiceChargeInput(String(settingsRes.service_charge_idr));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load sales summary.');
     } finally {
       setLoading(false);
     }
   }, [period, paymentMethod, couponCode]);
+
+  const handleSaveServiceCharge = async () => {
+    const parsed = Number.parseInt(serviceChargeInput, 10);
+    if (!Number.isSafeInteger(parsed) || parsed < 0) {
+      setError('Service charge must be a non-negative integer IDR.');
+      return;
+    }
+    setSavingSetting(true);
+    setSettingSavedMsg(null);
+    setError(null);
+    try {
+      const updated = await apiFetch<StoreSettingsDto>('/api/v1/admin/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ service_charge_idr: parsed }),
+      });
+      setServiceChargeInput(String(updated.service_charge_idr));
+      setSettingSavedMsg(`Active Service Charge updated to ${formatIdr(updated.service_charge_idr)}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update service charge.');
+    } finally {
+      setSavingSetting(false);
+    }
+  };
 
   useEffect(() => {
     void loadSalesAndHistory();
@@ -182,12 +211,17 @@ export function AdminSalesPage() {
 
             <article className="min-h-[104px] rounded-md bg-surface border border-border-subtle p-4 flex flex-col justify-between">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-text-secondary">Tax 11%</span>
-                <Landmark className="w-4 h-4 text-text-muted" aria-hidden="true" />
+                <span className="text-xs font-semibold text-text-secondary">
+                  Service Charge Revenue
+                </span>
+                <Settings2 className="w-4 h-4 text-text-muted" aria-hidden="true" />
               </div>
               <div>
-                <p className="font-display text-2xl font-bold text-text-primary tabular-nums">
-                  {formatIdr(summary.total_tax_11_idr)}
+                <p
+                  data-testid="sales-service-charge-kpi"
+                  className="font-display text-2xl font-bold text-text-primary tabular-nums"
+                >
+                  {formatIdr(summary.total_service_charge_idr)}
                 </p>
                 <p className="mt-1 text-xs text-text-muted tabular-nums">
                   Across {summary.invoice_count} immutable invoice(s)
@@ -218,22 +252,110 @@ export function AdminSalesPage() {
               className="min-h-[104px] rounded-md bg-surface border border-storm-green p-4 flex flex-col justify-between"
             >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-text-primary">Total Revenue</span>
+                <span className="text-xs font-semibold text-text-primary">Net Shop Revenue</span>
                 <span className="rounded-full bg-vivid-cyan px-2 py-0.5 text-[11px] font-bold text-text-on-cyan">
                   {summary.period}
                 </span>
               </div>
               <div>
                 <p className="font-display text-2xl font-bold text-text-primary tabular-nums">
-                  {formatIdr(summary.total_revenue_idr)}
+                  {formatIdr(summary.net_shop_revenue_idr)}
                 </p>
                 <p className="mt-1 text-xs text-text-muted tabular-nums">
-                  WIB {summary.date_from_wib} → {summary.date_to_wib}
+                  WIB {summary.date_from_wib} → {summary.date_to_wib} (excl. 11% PB1)
                 </p>
               </div>
             </article>
           </div>
         )}
+
+        {/* Separated Government Tax Payable (11% PB1) + Service Charge Store Setting */}
+        {!loading && summary ? (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <section
+              data-testid="sales-tax-payable-card"
+              className="lg:col-span-7 rounded-lg bg-surface border border-border-subtle p-4 flex flex-wrap items-center justify-between gap-4"
+            >
+              <div className="flex items-center gap-3">
+                <span className="w-9 h-9 rounded-full bg-surface-subtle text-storm-green flex items-center justify-center shrink-0">
+                  <Landmark className="w-4 h-4" aria-hidden="true" />
+                </span>
+                <div>
+                  <h2 className="text-xs font-semibold uppercase tracking-wide text-text-secondary">
+                    Government Tax Payable (11% PB1)
+                  </h2>
+                  <p className="text-xs text-text-muted">
+                    Tracked separately from Net Shop Revenue · 11% on (Net Sales + Service Charge)
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-5 tabular-nums">
+                <div className="text-right">
+                  <p className="text-[11px] font-medium text-text-muted">PB1 Payable</p>
+                  <p
+                    data-testid="sales-tax-payable-value"
+                    className="font-display text-xl font-bold text-text-primary"
+                  >
+                    {formatIdr(summary.total_tax_11_idr)}
+                  </p>
+                </div>
+                <div className="text-right border-l border-border-subtle pl-5">
+                  <p className="text-[11px] font-medium text-text-muted">Gross Collected (Drawer)</p>
+                  <p
+                    data-testid="sales-gross-collected-value"
+                    className="font-display text-xl font-bold text-text-primary"
+                  >
+                    {formatIdr(summary.gross_collected_idr)}
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <section
+              data-testid="sales-service-charge-setting"
+              className="lg:col-span-5 rounded-lg bg-surface border border-border-subtle p-4 flex flex-wrap items-center justify-between gap-3"
+            >
+              <div>
+                <label
+                  htmlFor="sales-service-charge-input"
+                  className="block text-xs font-semibold text-text-primary"
+                >
+                  Store Service Charge (IDR)
+                </label>
+                <p className="text-[11px] text-text-muted">
+                  Applied automatically to all new orders
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  id="sales-service-charge-input"
+                  type="number"
+                  min={0}
+                  step={500}
+                  value={serviceChargeInput}
+                  onChange={(e) => {
+                    setServiceChargeInput(e.target.value);
+                    setSettingSavedMsg(null);
+                  }}
+                  className="h-9 w-28 px-2.5 rounded-sm border border-border-strong bg-surface font-mono text-xs font-semibold text-text-primary tabular-nums"
+                />
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={savingSetting}
+                  onClick={() => void handleSaveServiceCharge()}
+                >
+                  Save
+                </Button>
+              </div>
+              {settingSavedMsg ? (
+                <p className="w-full text-xs font-semibold text-status-success-text tabular-nums">
+                  {settingSavedMsg}
+                </p>
+              ) : null}
+            </section>
+          </div>
+        ) : null}
 
         {/* Revenue Category Summary + Payment Split */}
         {loading || !summary ? (
@@ -249,7 +371,7 @@ export function AdminSalesPage() {
                   Revenue Category Summary
                 </h2>
                 <span className="text-xs text-text-muted tabular-nums">
-                  Net Sales + Tax 11% + Rounding Nominal
+                  Net Sales + Service Charge + Rounding Nominal (Excl. 11% PB1)
                 </span>
               </div>
 
@@ -299,20 +421,14 @@ export function AdminSalesPage() {
                         -{formatIdr(summary.total_discount_idr)}
                       </td>
                     </tr>
-                    <tr className="h-[48px]">
-                      <td className="px-3 font-medium text-text-secondary">Tax 11%</td>
-                      <td className="px-3 text-right font-semibold text-text-primary tabular-nums">
-                        {formatIdr(summary.total_tax_11_idr)}
-                      </td>
-                    </tr>
                   </tbody>
                   <tfoot>
                     <tr className="border-t-2 border-storm-green bg-surface-subtle/60 h-[52px]">
                       <th scope="row" className="px-3 text-sm font-bold text-text-primary">
-                        Reconciled Total Revenue
+                        Net Shop Revenue (Excl. 11% PB1 Tax)
                       </th>
                       <td className="px-3 text-right text-base font-bold text-text-primary tabular-nums">
-                        {formatIdr(summary.total_revenue_idr)}
+                        {formatIdr(summary.net_shop_revenue_idr)}
                       </td>
                     </tr>
                   </tfoot>

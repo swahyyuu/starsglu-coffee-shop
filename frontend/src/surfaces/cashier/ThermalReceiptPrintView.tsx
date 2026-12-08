@@ -158,6 +158,10 @@ export function ThermalReceiptPrintView({
                 </div>
               ) : null}
               <div className="flex justify-between gap-2">
+                <dt>Service Charge</dt>
+                <dd>{formatIdr(invoice.service_charge_idr)}</dd>
+              </div>
+              <div className="flex justify-between gap-2">
                 <dt>Tax 11%</dt>
                 <dd>{formatIdr(invoice.tax_11_idr)}</dd>
               </div>

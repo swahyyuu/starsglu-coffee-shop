@@ -442,6 +442,16 @@ export function CheckOrderPage() {
                 ) : null}
 
                 <div className="flex items-center justify-between gap-2">
+                  <dt className="text-text-secondary">Service Charge</dt>
+                  <dd
+                    data-testid="lookup-service-charge"
+                    className="font-semibold text-text-primary tabular-nums"
+                  >
+                    {formatIdr(order.service_charge_idr)}
+                  </dd>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
                   <dt className="text-text-secondary">Tax 11%</dt>
                   <dd className="font-semibold text-text-primary tabular-nums">
                     {formatIdr(order.tax_idr)}

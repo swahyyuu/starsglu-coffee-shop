@@ -31,9 +31,14 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await admin.expectDashboardChartsRendered();
     await admin.expectRoundingCategoryRow('dashboard-revenue-by-category');
 
-    // Verify Rounding Nominal appears both standalone and as its own category row
+    // Verify Rounding Nominal & Service Charge appear alongside separated 11% PB1 Tax Payable
     await expect(page.getByTestId('kpi-rounding-nominal')).toContainText('Rp');
     await expect(page.getByTestId('dashboard-revenue-by-category')).toContainText('Rounding Nominal');
+    await expect(page.getByTestId('dashboard-revenue-by-category')).toContainText('Service Charge');
+    await expect(page.getByTestId('service-charge-setting-card')).toContainText('Government Tax Payable (11% PB1)');
+    await page.getByLabel('Service Charge (IDR)').fill('2500');
+    await page.getByRole('button', { name: 'Save Service Charge', exact: true }).click();
+    await expect(page.getByTestId('service-charge-feedback')).toContainText('Rp 2.500');
 
     // Verify CASHIER role redirects away from /admin/* -> /cashier/orders and /api/v1/admin/* returns 403
     await page.getByRole('button', { name: 'Logout', exact: true }).click();
@@ -84,9 +89,13 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await couponDialog.getByLabel('Discount Value').fill('15');
     await couponDialog.getByLabel('Min Subtotal (IDR)').fill('40000');
     await couponDialog.getByLabel('Max Global Uses').fill('25');
+    await couponDialog.getByLabel('Terms & Conditions Description').fill('Min 1 Coffee item required.');
+    await couponDialog.getByRole('button', { name: 'Add Rule', exact: true }).click();
+    await expect(couponDialog.getByTestId('coupon-condition-row-0')).toBeVisible();
     await couponDialog.getByRole('button', { name: 'Save Coupon', exact: true }).click();
     await expect(couponDialog).toBeHidden();
     await expect(page.getByText('BREW15')).toBeVisible();
+    await expect(page.getByText('Min 1 Coffee item required.')).toBeVisible();
     await expect(page.getByText('0 / 25')).toBeVisible();
 
     // Navigate to Orders, filter by SGC-8K4M9P2X, and inspect Order Audit Timeline diff
@@ -116,6 +125,8 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await admin.navigateSidebar('Sales');
     await expect(page).toHaveURL(/\/admin\/sales/);
     await expect(page.getByTestId('sales-rounding-kpi')).toBeVisible();
+    await expect(page.getByTestId('sales-service-charge-kpi')).toBeVisible();
+    await expect(page.getByTestId('sales-tax-payable-card')).toContainText('Government Tax Payable (11% PB1)');
     await admin.expectRoundingCategoryRow('sales-category-breakdown');
 
     await admin.selectSalesPeriod('Weekly');

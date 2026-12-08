@@ -2,8 +2,12 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import {
   COUPON_CODE_REGEX,
+  couponConditionRuleSchema,
   createCouponRequestSchema,
+  evaluateCouponConditions,
   uuidSchema,
+  type CouponConditionCartItem,
+  type CouponConditionRule,
   type CouponDto,
 } from '@starsglu/contracts';
 import { AppError } from '../../infra/errors.js';
@@ -20,6 +24,8 @@ export interface CouponRow {
   starts_at: Date | string;
   expires_at: Date | string;
   is_active: boolean;
+  terms_description: string | null;
+  conditions_json: CouponConditionRule[];
 }
 
 const patchCouponSchema = z
@@ -33,6 +39,8 @@ const patchCouponSchema = z
     starts_at: z.string().min(1).optional(),
     expires_at: z.string().min(1).optional(),
     is_active: z.boolean().optional(),
+    terms_description: z.string().trim().max(300).nullable().optional(),
+    conditions_json: z.array(couponConditionRuleSchema).max(10).optional(),
   })
   .refine((val) => Object.keys(val).length > 0, {
     message: 'At least one coupon field must be provided.',
@@ -55,6 +63,8 @@ export function mapCouponRow(row: CouponRow): CouponDto {
     starts_at: toIsoString(row.starts_at),
     expires_at: toIsoString(row.expires_at),
     is_active: row.is_active,
+    terms_description: row.terms_description ?? null,
+    conditions_json: Array.isArray(row.conditions_json) ? row.conditions_json : [],
   };
 }
 
@@ -77,10 +87,49 @@ function assertValidDateWindow(startsAtRaw: string, expiresAtRaw: string): void 
   }
 }
 
+async function validateCouponConditionsTargets(
+  db: Pool | PoolClient,
+  conditions: ReadonlyArray<CouponConditionRule>,
+): Promise<void> {
+  if (conditions.length === 0) return;
+
+  const categoryIds = Array.from(
+    new Set(conditions.filter((c) => c.target_type === 'CATEGORY').map((c) => c.target_id)),
+  );
+  const productIds = Array.from(
+    new Set(conditions.filter((c) => c.target_type === 'PRODUCT').map((c) => c.target_id)),
+  );
+
+  if (categoryIds.length > 0) {
+    const catRes = await db.query<{ id: string }>(
+      `SELECT id FROM categories WHERE id = ANY($1::uuid[])`,
+      [categoryIds],
+    );
+    const found = new Set(catRes.rows.map((r) => r.id));
+    const missing = categoryIds.find((id) => !found.has(id));
+    if (missing) {
+      throw new AppError(400, 'INVALID_COUPON_CONDITION', 'Referenced category in coupon conditions does not exist.');
+    }
+  }
+
+  if (productIds.length > 0) {
+    const prodRes = await db.query<{ id: string }>(
+      `SELECT id FROM products WHERE id = ANY($1::uuid[]) AND archived_at IS NULL`,
+      [productIds],
+    );
+    const found = new Set(prodRes.rows.map((r) => r.id));
+    const missing = productIds.find((id) => !found.has(id));
+    if (missing) {
+      throw new AppError(400, 'INVALID_COUPON_CONDITION', 'Referenced product in coupon conditions does not exist.');
+    }
+  }
+}
+
 export async function listActiveCoupons(pool: Pool): Promise<CouponDto[]> {
   const res = await pool.query<CouponRow>(
     `SELECT id, code, discount_type, discount_value, min_subtotal_idr, max_discount_idr,
-            max_uses, used_count, starts_at, expires_at, is_active
+            max_uses, used_count, starts_at, expires_at, is_active,
+            terms_description, conditions_json
      FROM coupons
      WHERE is_active = TRUE
        AND starts_at <= NOW()
@@ -94,7 +143,8 @@ export async function listActiveCoupons(pool: Pool): Promise<CouponDto[]> {
 export async function listAllCoupons(pool: Pool): Promise<CouponDto[]> {
   const res = await pool.query<CouponRow>(
     `SELECT id, code, discount_type, discount_value, min_subtotal_idr, max_discount_idr,
-            max_uses, used_count, starts_at, expires_at, is_active
+            max_uses, used_count, starts_at, expires_at, is_active,
+            terms_description, conditions_json
      FROM coupons
      ORDER BY created_at DESC, code ASC`,
   );
@@ -104,15 +154,17 @@ export async function listAllCoupons(pool: Pool): Promise<CouponDto[]> {
 export async function createCoupon(pool: Pool, rawBody: unknown): Promise<CouponDto> {
   const data = createCouponRequestSchema.parse(rawBody);
   assertValidDateWindow(data.starts_at, data.expires_at);
+  await validateCouponConditionsTargets(pool, data.conditions_json);
 
   try {
     const res = await pool.query<CouponRow>(
       `INSERT INTO coupons (
          code, discount_type, discount_value, min_subtotal_idr, max_discount_idr,
-         max_uses, starts_at, expires_at, is_active
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz, $8::timestamptz, $9)
+         max_uses, starts_at, expires_at, is_active, terms_description, conditions_json
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz, $8::timestamptz, $9, $10, $11::jsonb)
        RETURNING id, code, discount_type, discount_value, min_subtotal_idr, max_discount_idr,
-                 max_uses, used_count, starts_at, expires_at, is_active`,
+                 max_uses, used_count, starts_at, expires_at, is_active,
+                 terms_description, conditions_json`,
       [
         data.code,
         data.discount_type,
@@ -123,6 +175,8 @@ export async function createCoupon(pool: Pool, rawBody: unknown): Promise<Coupon
         data.starts_at,
         data.expires_at,
         data.is_active,
+        data.terms_description || null,
+        JSON.stringify(data.conditions_json),
       ],
     );
     return mapCouponRow(res.rows[0]!);
@@ -143,6 +197,7 @@ export async function updateCoupon(
   const couponId = assertValidCouponId(rawId);
   const data = createCouponRequestSchema.parse(rawBody);
   assertValidDateWindow(data.starts_at, data.expires_at);
+  await validateCouponConditionsTargets(pool, data.conditions_json);
 
   try {
     const res = await pool.query<CouponRow>(
@@ -155,10 +210,13 @@ export async function updateCoupon(
            max_uses = $7,
            starts_at = $8::timestamptz,
            expires_at = $9::timestamptz,
-           is_active = $10
+           is_active = $10,
+           terms_description = $11,
+           conditions_json = $12::jsonb
        WHERE id = $1
        RETURNING id, code, discount_type, discount_value, min_subtotal_idr, max_discount_idr,
-                 max_uses, used_count, starts_at, expires_at, is_active`,
+                 max_uses, used_count, starts_at, expires_at, is_active,
+                 terms_description, conditions_json`,
       [
         couponId,
         data.code,
@@ -170,6 +228,8 @@ export async function updateCoupon(
         data.starts_at,
         data.expires_at,
         data.is_active,
+        data.terms_description || null,
+        JSON.stringify(data.conditions_json),
       ],
     );
     const row = res.rows[0];
@@ -196,7 +256,8 @@ export async function patchCoupon(
 
   const existingRes = await pool.query<CouponRow>(
     `SELECT id, code, discount_type, discount_value, min_subtotal_idr, max_discount_idr,
-            max_uses, used_count, starts_at, expires_at, is_active
+            max_uses, used_count, starts_at, expires_at, is_active,
+            terms_description, conditions_json
      FROM coupons
      WHERE id = $1`,
     [couponId],
@@ -216,11 +277,24 @@ export async function patchCoupon(
   const nextStartsAt = patch.starts_at ?? toIsoString(existing.starts_at);
   const nextExpiresAt = patch.expires_at ?? toIsoString(existing.expires_at);
   const nextIsActive = patch.is_active ?? existing.is_active;
+  const nextTerms =
+    patch.terms_description !== undefined
+      ? patch.terms_description || null
+      : existing.terms_description;
+  const nextConditions =
+    patch.conditions_json !== undefined
+      ? patch.conditions_json
+      : Array.isArray(existing.conditions_json)
+        ? existing.conditions_json
+        : [];
 
   if (nextType === 'PERCENT' && nextValue > 100) {
     throw new AppError(400, 'VALIDATION_ERROR', 'Percent discount cannot exceed 100.');
   }
   assertValidDateWindow(nextStartsAt, nextExpiresAt);
+  if (patch.conditions_json !== undefined) {
+    await validateCouponConditionsTargets(pool, nextConditions);
+  }
 
   try {
     const res = await pool.query<CouponRow>(
@@ -233,10 +307,13 @@ export async function patchCoupon(
            max_uses = $7,
            starts_at = $8::timestamptz,
            expires_at = $9::timestamptz,
-           is_active = $10
+           is_active = $10,
+           terms_description = $11,
+           conditions_json = $12::jsonb
        WHERE id = $1
        RETURNING id, code, discount_type, discount_value, min_subtotal_idr, max_discount_idr,
-                 max_uses, used_count, starts_at, expires_at, is_active`,
+                 max_uses, used_count, starts_at, expires_at, is_active,
+                 terms_description, conditions_json`,
       [
         couponId,
         nextCode,
@@ -248,6 +325,8 @@ export async function patchCoupon(
         nextStartsAt,
         nextExpiresAt,
         nextIsActive,
+        nextTerms,
+        JSON.stringify(nextConditions),
       ],
     );
     return mapCouponRow(res.rows[0]!);
@@ -287,11 +366,13 @@ export async function lockAndConsumeCoupon(
   client: PoolClient,
   couponCode: string,
   subtotalIdr: number,
+  cartItems: ReadonlyArray<CouponConditionCartItem> = [],
 ): Promise<CouponDto> {
   const normalizedCode = couponCode.trim().toUpperCase();
   const res = await client.query<CouponRow>(
     `SELECT id, code, discount_type, discount_value, min_subtotal_idr, max_discount_idr,
-            max_uses, used_count, starts_at, expires_at, is_active
+            max_uses, used_count, starts_at, expires_at, is_active,
+            terms_description, conditions_json
      FROM coupons
      WHERE code = $1
      FOR UPDATE`,
@@ -314,6 +395,20 @@ export async function lockAndConsumeCoupon(
       400,
       'COUPON_MIN_SUBTOTAL_NOT_MET',
       `Minimum subtotal for ${coupon.code} is ${coupon.min_subtotal_idr} IDR.`,
+    );
+  }
+
+  const conditions = Array.isArray(coupon.conditions_json) ? coupon.conditions_json : [];
+  const evaluation = evaluateCouponConditions(conditions, cartItems);
+  if (!evaluation.eligible) {
+    const summary = evaluation.unmet_conditions
+      .map((u) => `min ${u.required_qty}x ${u.target_label} (have ${u.current_qty})`)
+      .join(', ');
+    throw new AppError(
+      400,
+      'COUPON_CONDITIONS_NOT_MET',
+      `Coupon ${coupon.code} requires: ${summary}.`,
+      { unmet_conditions: evaluation.unmet_conditions },
     );
   }
 
