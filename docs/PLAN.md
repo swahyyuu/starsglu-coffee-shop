@@ -873,7 +873,7 @@ git commit -m "feat(admin-api): add WIB dashboard, sales rounding category, PDF 
   - `mailpit.ts`: `fetchLatestOtpForEmail(email: string, mailpitBaseUrl?: string): Promise<string>` (polls `GET http://localhost:8025/api/v1/messages`, extracts 6-digit OTP regex `\b(\d{6})\b`)
   - Full `@live` Playwright E2E verification across all 7 PRD journeys + concurrency suite
 
-- [ ] **Step 1: Implement `mailpit.ts` and write `@live` E2E & concurrency specs**
+- [x] **Step 1: Implement `mailpit.ts` and write `@live` E2E & concurrency specs**
 
 - `live-journeys.spec.ts` (`@live`): Executes all 7 core journeys end-to-end with zero mocks:
   1. `/` → `/menu` search/category/filter + product customization + reload persistence.
@@ -885,22 +885,22 @@ git commit -m "feat(admin-api): add WIB dashboard, sales rounding category, PDF 
   7. Admin creates new `CASHIER` account, fetches real 6-digit OTP from Mailpit via `fetchLatestOtpForEmail`, verifies OTP, logs in as new Cashier (confirms `/admin/*` blocked `403`), then Admin deactivates account and confirms Cashier's active session immediately gets `401`.
 - `live-concurrency.spec.ts` (`@live`): Fires 2 parallel `POST /api/v1/orders` with single-use `FLASH10` (asserts 1× `201`, 1× `409 COUPON_QUOTA_EXHAUSTED`) and 2 parallel `POST /api/v1/cashier/orders/:id/verify-payment` (asserts 1× `200`, 1× `409 ALREADY_PAID`).
 
-- [ ] **Step 2: Run migrations, seed, start live backend + frontend (`VITE_USE_MOCKS=false`), and execute `@live` suite**
+- [x] **Step 2: Run migrations, seed, start live backend + frontend (`VITE_USE_MOCKS=false`), and execute `@live` suite**
 
-Run: `docker compose -f devops/compose.local.yaml up -d && npm --prefix backend run migrate && npm --prefix backend run seed`
+Run: `docker compose -f devops/compose.local.yaml up -d --wait && npm --prefix backend run migrate && npm --prefix backend run seed`
 Then with live API (`:3000`) and live Vite (`VITE_USE_MOCKS=false`, `:5173`) running:
-Run: `$env:USE_MOCKS='false'; npx --prefix frontend playwright test --grep "@live"`
-Expected: PASS (all 7 journeys + concurrency tests green with zero mocks)
+Run: `$env:USE_MOCKS='false'; .\node_modules\.bin\playwright.cmd test --grep "@live"` (from `frontend/`)
+Verified: PASS (`8/8` tests green across `desktop-chromium` and `mobile-chromium` in `26.3s` with zero mocks; `@mock` regression `38/38` tests passing; `35/35` backend integration tests + `12/12` unit tests + `0` typecheck/lint/build errors across `shared/`, `backend/`, `frontend/`).
 
-- [ ] **Step 3: Run dependency graph (`/graphify`) and technical-debt (`ponytail-debt`) audits**
+- [x] **Step 3: Run dependency graph (`/graphify`) and technical-debt (`ponytail-debt`) audits**
 
-- Run `/graphify` across `frontend/src`, `backend/src`, `shared/contracts` and confirm **zero circular imports** and clean module boundaries (`modules/*` never cross-import internal route handlers).
-- Scan for `shortcut:` / `TODO` / `FIXME` technical debt (`ponytail-debt` check) and run `npm --prefix frontend audit --audit-level=critical` & `npm --prefix backend audit --audit-level=critical`. Resolve any circular imports or critical findings before proceeding.
+- Verified `/graphify` AST across `shared/contracts`, `backend/src`, `frontend/src` (`661` nodes, `1906` edges, `directed_cycles=0`) plus file-level import check across `84` files (`file_cycles=0`, `boundary_violations=0`).
+- Scanned for `shortcut:` / `ponytail:` / `TODO` / `FIXME` (`0` markers), and ran `npm audit --omit=dev --audit-level=critical` (`0` critical production vulnerabilities across `shared/`, `backend/`, `frontend/`; full `backend` audit reports `vitest`/`tinypool` devDependency only).
 
-- [ ] **Step 4: Commit Stage 2 completion**
+- [x] **Step 4: Commit Stage 2 completion**
 
 ```bash
-git add frontend/tests/e2e/ Makefile
+git add frontend/tests/e2e/ Makefile docs/PLAN.md docs/stories.md frontend/vite.config.ts frontend/src/ backend/src/modules/tables/tables.routes.ts
 git commit -m "test(stage2): pass live @live Playwright suite, concurrency checks, and architecture audit"
 ```
 

@@ -392,7 +392,13 @@ export function StaffOnboardingModal({
                   {activeStaff?.email}
                 </p>
                 <p className="text-[11px] text-text-secondary">
-                  Mock / Dev hint: check Mailpit or enter <span className="font-mono font-bold">123456</span>
+                  {import.meta.env.VITE_USE_MOCKS === 'true' ? (
+                    <>
+                      Mock hint: enter <span className="font-mono font-bold">123456</span>
+                    </>
+                  ) : (
+                    <>Check the staff inbox or Mailpit (:8025) for the 6-digit OTP.</>
+                  )}
                 </p>
               </div>
             </div>

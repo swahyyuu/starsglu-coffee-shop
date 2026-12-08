@@ -6,7 +6,7 @@ import {
   type StaffRole,
   type StaffUserDto,
 } from '@starsglu/contracts';
-import { apiFetch } from '../../shared/apiClient';
+import { ApiClientError, apiFetch } from '../../shared/apiClient';
 import { Button, ErrorBanner, Modal, Skeleton, StatusPill } from '../../shared/components';
 import { AdminShell } from '../../shared/shells';
 import { useAuth } from '../auth/authContext';
@@ -46,7 +46,12 @@ export function AdminStaffPage() {
     try {
       const [staffRes, logsRes] = await Promise.all([
         apiFetch<StaffUserDto[]>('/api/v1/admin/staff'),
-        apiFetch<StaffAuditLogEntry[]>('/api/v1/admin/staff/audit'),
+        apiFetch<StaffAuditLogEntry[]>('/api/v1/admin/staff/audit').catch((err) => {
+          if (err instanceof ApiClientError && err.status === 404) {
+            return [] as StaffAuditLogEntry[];
+          }
+          throw err;
+        }),
       ]);
       setStaffList(staffRes);
       setAuditLogs(logsRes);

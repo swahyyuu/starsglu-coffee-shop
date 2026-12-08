@@ -136,13 +136,14 @@
   2. [x] `POST /api/v1/admin/sales/export-pdf` returns `application/pdf` matching on-screen IDR totals and atomically inserts `sales_report_export_logs`.
 * **Verification:** `npm --prefix backend test` (`35/35` tests passing across 7 files including `src/modules/sales/sales.test.ts` `5/5` against live PostgreSQL 16 and Redis 7), `.\backend\node_modules\.bin\tsx.cmd --test tests/unit/idr.test.ts tests/unit/pricing.test.ts tests/unit/cartStore.test.ts` (`12/12` passing), and `typecheck`/`lint`/`build` (`0` errors) across `shared/`, `backend/`, and `frontend/`.
 
-### `US-14`: Stage 2 Local Live Integration (`@live` Playwright Suite + `/graphify` Architecture Check)
+### [x] `US-14`: Stage 2 Local Live Integration (`@live` Playwright Suite + `/graphify` Architecture Check)
 * **Stage:** 2 | **Priority:** P0 | **Links:** `PRD.md §4`
 * **User Story:** As a QA engineer, I want all 7 core user journeys verified end-to-end against live PostgreSQL, Redis, MinIO, and Mailpit (fetching real OTP codes from Mailpit API) with zero mocks.
 * **Acceptance Criteria:**
-  1. All 7 Playwright `@live` journeys pass deterministically against `devops/compose.local.yaml`.
-  2. Concurrency tests confirm single-winner coupon quota and single-winner payment verification (`409` on duplicate).
-  3. `/graphify` dependency graph check confirms zero circular imports and clean module boundaries.
+  1. [x] All 7 Playwright `@live` journeys pass deterministically against `devops/compose.local.yaml`.
+  2. [x] Concurrency tests confirm single-winner coupon quota (`201` + `409 COUPON_QUOTA_EXHAUSTED`) and single-winner payment verification (`200` + `409 ALREADY_PAID`).
+  3. [x] `/graphify` dependency graph check confirms zero circular imports (`directed_cycles=0`, `file_cycles=0`, `boundary_violations=0`) and clean module boundaries.
+* **Verification:** `.\node_modules\.bin\playwright.cmd test --grep "@live"` (`USE_MOCKS=false`, `8/8` tests passing across `desktop-chromium` and `mobile-chromium` in `26.3s` against live Fastify `:3000`, Vite `:5173`, PostgreSQL 16, Redis 7, MinIO, and Mailpit), `npm --prefix backend test` (`35/35` passing across 7 files), `.\backend\node_modules\.bin\tsx.cmd --test tests/unit/idr.test.ts tests/unit/pricing.test.ts tests/unit/cartStore.test.ts` (`12/12` passing), `typecheck`/`lint`/`build` (`0` errors across `shared/`, `backend/`, `frontend/`), `ponytail-debt` (`0` shortcut/TODO/FIXME markers), and `npm audit --omit=dev --audit-level=critical` (`0` critical production vulnerabilities across `shared/`, `backend/`, `frontend/`).
 
 ---
 

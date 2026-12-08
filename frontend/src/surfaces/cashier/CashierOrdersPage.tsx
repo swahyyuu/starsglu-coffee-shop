@@ -90,7 +90,29 @@ export function CashierOrdersPage() {
   const fetchOrders = useCallback(async () => {
     try {
       const data = await apiFetch<OrderDto[]>('/api/v1/cashier/orders');
-      setOrders(data);
+      setOrders((prevOrders) => {
+        const detachedById = new Map<string, { reason: string; updatedAt: string }>();
+        for (const prevOrder of prevOrders) {
+          if (prevOrder.coupon_detached_reason) {
+            detachedById.set(prevOrder.id, {
+              reason: prevOrder.coupon_detached_reason,
+              updatedAt: prevOrder.updated_at,
+            });
+          }
+        }
+        return data.map((order) => {
+          const detached = detachedById.get(order.id);
+          if (
+            detached &&
+            detached.updatedAt === order.updated_at &&
+            order.order_status === 'WAITING_PAYMENT' &&
+            !order.coupon_code_snapshot
+          ) {
+            return { ...order, coupon_detached_reason: detached.reason };
+          }
+          return order;
+        });
+      });
       setLoadError(null);
       setSelectedOrderId((prev) => {
         if (prev && data.some((o) => o.id === prev)) return prev;

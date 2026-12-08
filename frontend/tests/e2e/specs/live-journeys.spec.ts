@@ -1,0 +1,319 @@
+import { expect, test } from '@playwright/test';
+import { fetchLatestOtpForEmail } from '../helpers/mailpit';
+import { AdminPagesPom } from '../poms/AdminPages.pom';
+import { CashierOrdersPagePom } from '../poms/CashierOrdersPage.pom';
+import { CheckOrderPagePom } from '../poms/CheckOrderPage.pom';
+import { CheckoutPagePom } from '../poms/CheckoutPage.pom';
+import { LandingPagePom } from '../poms/LandingPage.pom';
+import { MenuPagePom } from '../poms/MenuPage.pom';
+import { StaffLoginPagePom } from '../poms/StaffLoginPage.pom';
+
+// Valid 1x1 PNG (68 bytes, magic bytes 89 50 4E 47 0D 0A 1A 0A)
+const VALID_1X1_PNG_BUFFER = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'base64',
+);
+
+const CASHIER_USER = 'cashier';
+const CASHIER_PASS = 'StarsGluCashier#2026';
+const ADMIN_USER = 'admin';
+const ADMIN_PASS = 'StarsGluAdmin#2026';
+
+test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
+  let lastOrderSgcCode: string | null = null;
+
+  test('@live Journeys 1-4: Customer QR menu, reload persistence, live stock prompt, Cashier SSE/edit/Dibuletin/print, and /check-order', async ({
+    browser,
+    page,
+  }) => {
+    const runId = Date.now().toString(36).slice(-5);
+    const customerName = `Budi-${runId}`;
+
+    // Open a parallel Cashier POS session so SSE delivery and live Sold Out toggle happen in real time
+    const cashierContext = await browser.newContext();
+    const cashierPage = await cashierContext.newPage();
+    const cashierLogin = new StaffLoginPagePom(cashierPage);
+    const pos = new CashierOrdersPagePom(cashierPage);
+
+    await cashierLogin.goto();
+    await cashierLogin.login(CASHIER_USER, CASHIER_PASS);
+    await pos.expectLoaded();
+    await expect(cashierPage.getByText('Live SSE')).toBeVisible({ timeout: 10_000 });
+
+    // === Journey 1: Landing (/), /menu search+category+filter AND, customization & 2h reload persistence ===
+    const landing = new LandingPagePom(page);
+    await landing.goto();
+    await landing.clickOrderMenu();
+
+    const menu = new MenuPagePom(page);
+    await expect(page.getByRole('heading', { name: 'StarsGlu Cafe Menu' })).toBeVisible();
+
+    await menu.search('Latte');
+    await menu.selectCategory('Coffee');
+    await menu.toggleInStockOnly();
+    await expect(page.getByRole('heading', { name: 'Cappuccino Latte', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Matcha Latte', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Americano', exact: true })).toHaveCount(0);
+    await menu.resetFilters();
+
+    await menu.openProduct('Cappuccino Latte');
+    await menu.configureAndAdd({
+      options: ['Hot', 'Large', 'Less Sugar'],
+      request: 'Extra hot foam',
+      qty: 2,
+    });
+    // 2 x (32.000 + 6.000) = 76.000
+    await expect(page.getByTestId('sticky-cart-bar')).toContainText('Rp 76.000');
+
+    await menu.quickAdd('Butter Croissant');
+    // 76.000 + 24.000 = 100.000
+    await expect(page.getByTestId('sticky-cart-bar')).toContainText('Rp 100.000');
+
+    await page.reload();
+    await expect(page.getByTestId('sticky-cart-bar')).toContainText('Rp 100.000');
+
+    // === Journey 2: Live Cashier Sold Out toggle -> OutOfStockPromptModal -> /checkout with STARS20 ===
+    await pos.switchToCatalogEdit();
+    await cashierPage.getByRole('button', { name: 'Mark Butter Croissant as Sold Out' }).click();
+    await expect(
+      cashierPage.getByRole('button', { name: 'Mark Butter Croissant as In Stock' }),
+    ).toBeVisible();
+
+    await menu.proceedToPayment();
+    await menu.expectOutOfStockModal(['Butter Croissant']);
+    await menu.confirmRemoveSoldOutAndContinue();
+    await expect(page).toHaveURL(/\/checkout/);
+
+    // Restore Butter Croissant to In Stock so catalog remains ready for subsequent tests
+    await cashierPage.getByRole('button', { name: 'Mark Butter Croissant as In Stock' }).click();
+    await pos.switchToQueue();
+
+    const checkout = new CheckoutPagePom(page);
+    await checkout.selectTable('T04');
+    await checkout.fillCustomerName(customerName);
+    await checkout.applyCoupon('STARS20');
+    // Subtotal 76.000, STARS20 20% = -15.200, taxable = 60.800, 11% tax = 6.688, total = 67.488
+    await expect(page.getByTestId('checkout-subtotal')).toHaveText('Rp 76.000');
+    await expect(page.getByTestId('checkout-discount')).toHaveText('-Rp 15.200');
+    await expect(page.getByTestId('checkout-tax')).toHaveText('Rp 6.688');
+    await expect(page.getByTestId('checkout-total')).toHaveText('Rp 67.488');
+
+    await checkout.selectPaymentMethod('CASH');
+    await checkout.submitOrder();
+    await checkout.expectSlipVisible({ customerName, tableCode: 'T04' });
+
+    // === Journey 3: Cashier SSE receives order < 2s -> unpaid edit + coupon revalidation -> Dibuletin + Cash Change -> Print ===
+    await pos.selectQueueTab('Waiting Payment');
+    const orderCardHeading = cashierPage.getByRole('heading', { name: customerName, exact: true });
+    await expect(orderCardHeading).toBeVisible({ timeout: 2_500 });
+    await pos.selectOrderByCustomer(customerName);
+
+    // Reduce qty 2 -> 1 (38.000 < 50.000 min subtotal) detaches STARS20
+    await cashierPage.getByRole('button', { name: 'Decrease quantity of Cappuccino Latte' }).click();
+    await expect(cashierPage.getByRole('alert')).toContainText(/Coupon STARS20 detached/i);
+    await expect(cashierPage.getByTestId('receipt-subtotal')).toHaveText('Rp 38.000');
+
+    // Increase back to 2 (76.000) and re-apply STARS20
+    await cashierPage.getByRole('button', { name: 'Increase quantity of Cappuccino Latte' }).click();
+    await expect(cashierPage.getByTestId('receipt-subtotal')).toHaveText('Rp 76.000');
+    await cashierPage.getByLabel('Coupon Code').selectOption('STARS20');
+    await expect(cashierPage.getByTestId('receipt-grand-total')).toHaveText('Rp 67.488');
+
+    // Availability confirmation + Cash + Dibuletin: Yes (+Rp 12 -> Rp 67.500) + manual cash 100.000
+    await pos.toggleAvailabilityConfirmed();
+    await pos.selectPaymentMethod('CASH');
+    await pos.setDibuletin(true);
+    await expect(cashierPage.getByTestId('receipt-rounding')).toHaveText('+Rp 12');
+    await expect(cashierPage.getByTestId('receipt-grand-total')).toHaveText('Rp 67.500');
+
+    await pos.typeCashReceived(100_000);
+    await expect(cashierPage.getByTestId('cash-change-due')).toHaveText('Rp 32.500');
+    const denoms = cashierPage.getByTestId('change-denominations');
+    await expect(denoms).toContainText('1× Rp 20.000');
+    await expect(denoms).toContainText('1× Rp 10.000');
+    await expect(denoms).toContainText('1× Rp 2.000');
+    await expect(denoms).toContainText('1× Rp 500');
+
+    await pos.verifyPaymentAndPrint();
+    await pos.expectThermalReceiptVisible();
+
+    const receiptText = await cashierPage.getByTestId('thermal-receipt').innerText();
+    const sgcMatch = receiptText.match(/SGC-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}/);
+    expect(sgcMatch).not.toBeNull();
+    const sgcCode = sgcMatch![0];
+    lastOrderSgcCode = sgcCode;
+
+    await expect(cashierPage.getByTestId('thermal-receipt')).toContainText('Pembulatan (Dibuletin)');
+    await pos.closeThermalReceipt();
+    await expect(cashierPage.getByText('Locked (Paid)')).toBeVisible();
+
+    // === Journey 4: Fresh browser context checks /check-order while Cashier advances PAID -> COMPLETED ===
+    const guestLookupContext = await browser.newContext();
+    const lookupPage = await guestLookupContext.newPage();
+    const checkOrder = new CheckOrderPagePom(lookupPage);
+
+    await checkOrder.goto();
+    await checkOrder.lookupCode('SGC-ZZZZZZZZ');
+    await checkOrder.expectNotFound();
+
+    await checkOrder.lookupCode(sgcCode);
+    await checkOrder.expectStatus('Paid');
+    await expect(lookupPage.getByTestId('lookup-final-total')).toHaveText('Rp 67.500');
+
+    await pos.advanceStatus('Start Preparing');
+    await pos.advanceStatus('Mark Ready');
+    await pos.advanceStatus('Complete Order');
+
+    await lookupPage.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await checkOrder.expectStatus('Completed');
+
+    await guestLookupContext.close();
+    await cashierContext.close();
+  });
+
+  test('@live Journeys 5-7: Admin Dashboard Rounding Nominal, MinIO PNG upload + audit, Sales PDF export, and Mailpit Email-OTP Staff lifecycle', async ({
+    browser,
+    page,
+  }) => {
+    const runSuffix = Date.now().toString(36).slice(-5);
+    const createdProductName = `Cold Brew Live ${runSuffix}`;
+    const staffUsername = `pos_${runSuffix}`;
+    const staffEmail = `pos.${runSuffix}@starsglu.id`;
+
+    const login = new StaffLoginPagePom(page);
+    const admin = new AdminPagesPom(page);
+
+    await login.goto();
+    await login.login(ADMIN_USER, ADMIN_PASS);
+    await admin.expectDashboardLoaded();
+    await admin.expectDashboardChartsRendered();
+    await admin.expectRoundingCategoryRow('dashboard-revenue-by-category');
+
+    // === Journey 5: Admin Product CRUD + real PNG MinIO upload + Product & Order Audit ===
+    await admin.navigateSidebar('Products');
+    await expect(page).toHaveURL(/\/admin\/products/);
+    await admin.openCreateProductModal();
+
+    const productDialog = page.getByRole('dialog');
+    await productDialog.getByLabel('Product Name').fill(createdProductName);
+    await productDialog.getByLabel('Base Price (IDR)').fill('36000');
+    await productDialog.getByLabel('Description').fill('Live MinIO uploaded PNG test product.');
+    await productDialog.getByLabel('Or Upload Image File').setInputFiles({
+      name: 'live-cold-brew.png',
+      mimeType: 'image/png',
+      buffer: VALID_1X1_PNG_BUFFER,
+    });
+    await productDialog.getByRole('button', { name: 'Save Product', exact: true }).click();
+    await expect(productDialog).toBeHidden();
+
+    const productRow = page.getByTestId(`product-row-${createdProductName}`);
+    await expect(productRow).toBeVisible();
+    const imgSrc = await productRow.locator('img').getAttribute('src');
+    expect(imgSrc).toBeTruthy();
+    expect(imgSrc!).toContain('/starsglu-media/products/');
+
+    const minioImgRes = await page.request.get(imgSrc!);
+    expect(minioImgRes.status()).toBe(200);
+
+    await admin.openProductAuditDrawer(createdProductName);
+    const auditDialog = page.getByRole('dialog');
+    await expect(auditDialog).toContainText('PRODUCT_CREATED');
+    await expect(auditDialog).toContainText('PRODUCT_IMAGE_UPDATED');
+    await page.keyboard.press('Escape');
+    await expect(auditDialog).toBeHidden();
+
+    // Archive synthetic test product so catalog stays clean
+    await productRow.getByRole('button', { name: `Archive ${createdProductName}` }).click();
+    await expect(productRow).toHaveCount(0);
+
+    // Order Audit Timeline verification
+    await admin.navigateSidebar('Orders');
+    await expect(page).toHaveURL(/\/admin\/orders/);
+    if (lastOrderSgcCode) {
+      await admin.filterOrders({ search: lastOrderSgcCode });
+      await admin.openOrderAuditTimeline(lastOrderSgcCode);
+      const orderAuditDialog = page.getByRole('dialog');
+      await expect(orderAuditDialog).toContainText('ORDER_EDITED_BY_CASHIER');
+      await expect(orderAuditDialog).toContainText('PAYMENT_VERIFIED');
+      await page.keyboard.press('Escape');
+      await expect(orderAuditDialog).toBeHidden();
+    }
+
+    // === Journey 6: Admin Sales Summary + Rounding Nominal Category + Live PDF Export ===
+    await admin.navigateSidebar('Sales');
+    await expect(page).toHaveURL(/\/admin\/sales/);
+    await expect(page.getByTestId('sales-rounding-kpi')).toBeVisible();
+    await admin.expectRoundingCategoryRow('sales-category-breakdown');
+
+    await admin.selectSalesPeriod('Monthly');
+    const pdfResponsePromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/admin/sales/export-pdf') && res.request().method() === 'POST',
+    );
+    await admin.exportSalesPdf();
+    const pdfResponse = await pdfResponsePromise;
+    expect(pdfResponse.status()).toBe(200);
+    expect(pdfResponse.headers()['content-type']).toContain('application/pdf');
+    const pdfBuffer = await pdfResponse.body();
+    expect(pdfBuffer.byteLength).toBeGreaterThan(1024);
+    expect(pdfBuffer.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+
+    await expect(page.getByTestId('pdf-export-history-table')).toContainText('MONTHLY');
+    await expect(page.getByTestId('pdf-export-history-table')).toContainText('admin');
+
+    // === Journey 7: Tables QR + Mailpit Email-OTP Staff Onboarding + RBAC 403 + Deactivation 401 ===
+    await admin.navigateSidebar('Tables & QR');
+    await expect(page).toHaveURL(/\/admin\/tables/);
+    const origin = new URL(page.url()).origin;
+    await admin.expectUniversalQrTarget(origin);
+
+    await admin.navigateSidebar('Staff');
+    await expect(page).toHaveURL(/\/admin\/staff/);
+    await admin.openAddStaffModal();
+    await admin.fillStaffStep1({
+      email: staffEmail,
+      phone: '081355500112',
+      username: staffUsername,
+      role: 'CASHIER',
+      password: 'StarsGluStaff#2026',
+      retypePassword: 'StarsGluStaff#2026',
+    });
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Create & Send OTP', exact: true })
+      .click();
+
+    await expect(page.getByRole('dialog')).toContainText('Verify Staff Email OTP');
+    const otpCode = await fetchLatestOtpForEmail(staffEmail);
+    await admin.submitOtpCode(otpCode);
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(page.getByTestId(`staff-row-${staffUsername}`)).toContainText('Active');
+
+    // Log in as newly activated CASHIER in fresh context & confirm 403 on /admin/*
+    const newCashierContext = await browser.newContext();
+    const newCashierPage = await newCashierContext.newPage();
+    const newCashierLogin = new StaffLoginPagePom(newCashierPage);
+    const newCashierPos = new CashierOrdersPagePom(newCashierPage);
+
+    await newCashierLogin.goto();
+    await newCashierLogin.login(staffUsername, 'StarsGluStaff#2026');
+    await newCashierPos.expectLoaded();
+
+    const adminProbe = await newCashierPage.request.get('/api/v1/admin/dashboard');
+    expect(adminProbe.status()).toBe(403);
+
+    await newCashierPage.goto('/admin/dashboard');
+    await expect(newCashierPage.getByText('403 FORBIDDEN')).toBeVisible();
+
+    // Admin deactivates the new CASHIER -> Redis session revoked immediately (401)
+    await page
+      .getByTestId(`staff-toggle-status-${staffUsername}`)
+      .click();
+    await expect(page.getByTestId(`staff-row-${staffUsername}`)).toContainText('Deactivated');
+
+    const postRevokeMe = await newCashierPage.request.get('/api/v1/auth/me');
+    expect(postRevokeMe.status()).toBe(401);
+
+    await newCashierContext.close();
+  });
+});

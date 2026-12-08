@@ -25,9 +25,17 @@ function resolveUniversalMenuQrUrl(request: FastifyRequest): string {
     return `${configuredBase.replace(/\/+$/, '')}/menu`;
   }
 
-  const host = request.headers.host ?? '127.0.0.1:5173';
-  const proto = request.protocol || 'http';
-  return `${proto}://${host}/menu`;
+  const forwardedHost = request.headers['x-forwarded-host'];
+  const hostHeader =
+    (Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost) ??
+    request.headers.host ??
+    '127.0.0.1:5173';
+  const forwardedProto = request.headers['x-forwarded-proto'];
+  const protoHeader =
+    (Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto) ??
+    request.protocol ??
+    'http';
+  return `${protoHeader.split(',')[0]!.trim()}://${hostHeader.split(',')[0]!.trim()}/menu`;
 }
 
 function normalizeAndValidateTableCode(rawCode: string): string {
