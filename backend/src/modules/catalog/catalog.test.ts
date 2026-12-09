@@ -485,7 +485,7 @@ describe('Catalog CRUD, Tables Registry, MinIO Image Upload & Product Audit (US-
 
     // Re-create T01 with its deterministic seed ID so remaining suites keep T01 active
     await pool.query(
-      `INSERT INTO cafe_tables (id, table_code, is_active) VALUES ($1, 'T01', TRUE) ON CONFLICT (table_code) DO NOTHING`,
+      `INSERT INTO cafe_tables (id, table_code, label, is_active) VALUES ($1, 'T01', 'Window Seat 01', TRUE) ON CONFLICT (table_code) DO NOTHING`,
       [t01.id],
     );
 
@@ -550,5 +550,94 @@ describe('Catalog CRUD, Tables Registry, MinIO Image Upload & Product Audit (US-
       }),
     });
     expect(emptyOptionsRes.status).toBe(400);
+  });
+
+  it('saves, normalizes, and resets editable Universal QR target URL and table labels (Batch 2.5J #12 & #13)', async () => {
+    // Seeded catalog has 12+ products & labeled tables T01..T12
+    const menuRes = await fetch(`${baseUrl}/api/v1/menu`);
+    expect(menuRes.status).toBe(200);
+    const menuBody = (await menuRes.json()) as MenuResponse;
+    expect(menuBody.products.length).toBeGreaterThanOrEqual(12);
+
+    // CASHIER cannot update universal QR target URL
+    const cashierAttempt = await fetch(`${baseUrl}/api/v1/admin/tables/universal-qr`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', cookie: cashierCookie },
+      body: JSON.stringify({ qr_base_url: 'https://cafe.starsglu.com/menu' }),
+    });
+    expect(cashierAttempt.status).toBe(403);
+
+    // Invalid URL rejected with 400
+    const badUrlRes = await fetch(`${baseUrl}/api/v1/admin/tables/universal-qr`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({ qr_base_url: 'ftp://invalid-scheme.local/menu' }),
+    });
+    expect(badUrlRes.status).toBe(400);
+
+    // Valid URL normalized cleanly (strips ?stale=1, trailing slash) and drives all table QRs
+    try {
+      const saveUrlRes = await fetch(`${baseUrl}/api/v1/admin/tables/universal-qr`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', cookie: adminCookie },
+        body: JSON.stringify({ qr_base_url: 'https://cafe.starsglu.com/menu/?stale=1' }),
+      });
+      expect(saveUrlRes.status).toBe(200);
+      const savedBody = (await saveUrlRes.json()) as {
+        universal_qr_target: string;
+        qr_base_url: string | null;
+        tables: TableDto[];
+      };
+      expect(savedBody.universal_qr_target).toBe('https://cafe.starsglu.com/menu');
+      expect(savedBody.qr_base_url).toBe('https://cafe.starsglu.com/menu');
+      const t04 = savedBody.tables.find((t) => t.table_code === 'T04');
+      expect(t04?.qr_target).toBe('https://cafe.starsglu.com/menu?table=T04');
+
+      // Newly created table with label derives its QR directly from saved Universal QR target
+      const newCode = `J${Date.now().toString().slice(-5)}`;
+      const createLabeledRes = await fetch(`${baseUrl}/api/v1/admin/tables`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: adminCookie },
+        body: JSON.stringify({
+          table_code: newCode,
+          label: 'Balcony Corner',
+          is_active: true,
+        }),
+      });
+      expect(createLabeledRes.status).toBe(201);
+      const createdLabeled = (await createLabeledRes.json()) as TableDto;
+      createdTableIds.push(createdLabeled.id);
+      expect(createdLabeled.label).toBe('Balcony Corner');
+      expect(createdLabeled.qr_target).toBe(`https://cafe.starsglu.com/menu?table=${newCode}`);
+
+      // Edit table label via PUT /api/v1/admin/tables/:id
+      const editLabelRes = await fetch(`${baseUrl}/api/v1/admin/tables/${createdLabeled.id}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', cookie: adminCookie },
+        body: JSON.stringify({ label: 'VIP Balcony' }),
+      });
+      expect(editLabelRes.status).toBe(200);
+      const editedTable = (await editLabelRes.json()) as TableDto;
+      expect(editedTable.label).toBe('VIP Balcony');
+    } finally {
+      // Reset qr_base_url back to NULL default origin
+      const resetRes = await fetch(`${baseUrl}/api/v1/admin/tables/universal-qr`, {
+        method: 'PUT',
+        headers: {
+          'content-type': 'application/json',
+          cookie: adminCookie,
+          'x-forwarded-proto': 'http',
+          'x-forwarded-host': '127.0.0.1:5173',
+        },
+        body: JSON.stringify({ qr_base_url: null }),
+      });
+      expect(resetRes.status).toBe(200);
+      const resetBody = (await resetRes.json()) as {
+        universal_qr_target: string;
+        qr_base_url: string | null;
+      };
+      expect(resetBody.qr_base_url).toBeNull();
+      expect(resetBody.universal_qr_target).toBe('http://127.0.0.1:5173/menu');
+    }
   });
 });

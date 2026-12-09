@@ -285,6 +285,66 @@ export function addItemToCart(
   };
 }
 
+export function updateCartItem(
+  state: GuestCartState,
+  targetCartItemId: string,
+  input: AddCartItemInput,
+  nowMs: number = Date.now(),
+): GuestCartState {
+  const targetIndex = state.items.findIndex((item) => item.cartItemId === targetCartItemId);
+  if (targetIndex === -1) {
+    return addItemToCart(state, input, nowMs);
+  }
+
+  const optionalRequest = normalizeOptionalRequest(input.optionalRequest);
+  const deltaSum = input.selectedOptions.reduce((sum, opt) => sum + opt.priceDeltaIdr, 0);
+  const unitTotalIdr = input.basePriceIdr + deltaSum;
+  const nextCartItemId = buildCartItemId(input.productId, input.selectedOptions, optionalRequest);
+  const safeQty = Math.max(1, Math.min(MAX_ITEM_QUANTITY, Math.trunc(input.quantity)));
+
+  const duplicateIndex = state.items.findIndex(
+    (item, idx) => idx !== targetIndex && item.cartItemId === nextCartItemId,
+  );
+
+  let nextItems: GuestCartItem[];
+  if (duplicateIndex >= 0) {
+    // Merge into the matching configuration line and remove the edited original entry to prevent duplicates
+    nextItems = state.items
+      .map((item, idx) =>
+        idx === duplicateIndex
+          ? {
+              ...item,
+              quantity: Math.min(MAX_ITEM_QUANTITY, item.quantity + safeQty),
+            }
+          : item,
+      )
+      .filter((_, idx) => idx !== targetIndex);
+  } else {
+    nextItems = state.items.map((item, idx) =>
+      idx === targetIndex
+        ? {
+            cartItemId: nextCartItemId,
+            productId: input.productId,
+            productName: input.productName,
+            categoryName: input.categoryName,
+            imageUrl: input.imageUrl,
+            basePriceIdr: input.basePriceIdr,
+            selectedOptions: input.selectedOptions,
+            unitTotalIdr,
+            quantity: safeQty,
+            optionalRequest,
+          }
+        : item,
+    );
+  }
+
+  return {
+    ...state,
+    items: nextItems,
+    expiresAt: nowMs + CART_TTL_MS,
+  };
+}
+
 export function updateCartItemQuantity(
   state: GuestCartState,
   cartItemId: string,
@@ -405,6 +465,7 @@ export interface UseGuestCartResult {
   subtotalIdr: number;
   itemCount: number;
   addItem: (input: AddCartItemInput) => void;
+  updateItem: (targetCartItemId: string, input: AddCartItemInput) => void;
   updateQuantity: (cartItemId: string, quantity: number) => void;
   removeItem: (cartItemId: string) => void;
   removeUnavailableProducts: (productIds: string[]) => void;
@@ -438,6 +499,10 @@ export function useGuestCart(): UseGuestCartResult {
 
   const addItem = useCallback((input: AddCartItemInput) => {
     commitSnapshot(addItemToCart(ensureSnapshot(), input));
+  }, []);
+
+  const updateItem = useCallback((targetCartItemId: string, input: AddCartItemInput) => {
+    commitSnapshot(updateCartItem(ensureSnapshot(), targetCartItemId, input));
   }, []);
 
   const updateQuantity = useCallback((cartItemId: string, quantity: number) => {
@@ -490,6 +555,7 @@ export function useGuestCart(): UseGuestCartResult {
     subtotalIdr,
     itemCount,
     addItem,
+    updateItem,
     updateQuantity,
     removeItem,
     removeUnavailableProducts,

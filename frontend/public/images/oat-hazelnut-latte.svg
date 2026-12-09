@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none">
+  <defs>
+    <radialGradient id="bg-oat" cx="50%" cy="42%" r="60%">
+      <stop offset="0%" stop-color="#F8FAFB" />
+      <stop offset="100%" stop-color="#E7ECEE" />
+    </radialGradient>
+    <linearGradient id="oat-drink" x1="150" y1="150" x2="250" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EFE0C9" />
+      <stop offset="60%" stop-color="#C89B6E" />
+      <stop offset="100%" stop-color="#7B4E2D" />
+    </linearGradient>
+  </defs>
+  <rect width="400" height="400" fill="url(#bg-oat)" />
+  <ellipse cx="200" cy="318" rx="68" ry="14" fill="#0F282F" fill-opacity="0.14" />
+  <path d="M140 120 L260 120 L242 302 C241 309, 234 314, 226 314 L174 314 C166 314, 159 309, 158 302 Z" fill="#FFFFFF" fill-opacity="0.88" stroke="#CFD9DD" stroke-width="2.5" />
+  <path d="M147 156 L253 156 L238 296 C237 302, 232 306, 225 306 L175 306 C168 306, 163 302, 162 296 Z" fill="url(#oat-drink)" />
+  <rect x="168" y="168" width="24" height="22" rx="4" fill="#FFFFFF" fill-opacity="0.55" transform="rotate(-10 168 168)" />
+  <rect x="206" y="172" width="24" height="22" rx="4" fill="#FFFFFF" fill-opacity="0.55" transform="rotate(8 206 172)" />
+  <ellipse cx="200" cy="152" rx="54" ry="12" fill="#FFFDF8" />
+  <path d="M214 90 L204 152" stroke="#0F282F" stroke-width="6" stroke-linecap="round" />
+  <circle cx="182" cy="150" r="4" fill="#9E6230" />
+  <circle cx="202" cy="148" r="3.5" fill="#9E6230" />
+  <circle cx="218" cy="153" r="4" fill="#9E6230" />
+</svg>

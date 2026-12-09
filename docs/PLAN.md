@@ -1140,3 +1140,20 @@ Locked V1.1 business rules shared across all Stage 2.5 batches:
 - [x] **#14.** Polish idempotent `backend/src/infra/seed.ts`, MSW `frontend/src/mocks/db.ts` (Indonesian/cafe staff full names, 10 products, 4 coupons, `COMPLETED`/`CANCELLED`/`PAID`/`WAITING_PAYMENT` orders, audit entries), and root `README.md` Quick Start guide.
 
 *(Verified Batch 2.5I: `shared`/`backend`/`frontend` typecheck + lint (`0` warnings) + build, unit (`19/19`), backend Vitest (`7/7` files, `46/46` tests), Playwright `@mock` (`48/48`), Playwright `@live` (`8/8`), and incremental `/graphify` (`914` nodes, `2344` edges, `25` communities, `0` directed cycles, `0` boundary violations). Stopped cleanly before Stage 3 DevOps.)*
+
+---
+
+## Stage 2.5 V1.3 — Enhancement Backlog (`#1–#13`)
+
+### Batch 2.5J — Customer Cart Drawer, Menu Pagination, Editable Universal QR & Tables UX (`#2, #8, #10, #11, #12, #13`)
+- [x] **#2.** Upgrade idempotent `backend/src/infra/seed.ts` and MSW `frontend/src/mocks/db.ts` with `12+` products across categories, labeled tables (`T01–T20`), realistic Indonesian customer names, drink/pastry customizations & notes, and multi-day `COMPLETED`/`CANCELLED`/`PAID`/`WAITING_PAYMENT` orders with human-readable audit logs.
+- [x] **#8.** Add Search (table code, label, status) and client-side Pagination (`8` tables/page, Previous/Next + page indicator, resetting to page `1` on search change) to `AdminTablesPage.tsx`.
+- [x] **#10.** Add accessible Cart trigger (with live count & subtotal badge) on `/menu` opening a dedicated Customer Cart Drawer (`CustomerCartDrawer.tsx`) with quantity controls, removal feedback, and direct **Edit** (re-opening `ProductDetailDrawer.tsx` pre-populated with existing options, quantity, and note and updating the exact cart entry without duplicates via `cartStore.ts`), synced with `/checkout`.
+- [x] **#11.** Add clean client-side pagination (`6` products/page, Previous / Page Number / Next + `Showing X–Y of Z items`, resetting to page `1` on category/search/filter changes with zero URL query-param pollution) to `MenuPage.tsx`.
+- [x] **#12.** Add `007_store_qr_base_url.sql` (`store_settings.qr_base_url TEXT NULL`, plus `cafe_tables.label TEXT NULL`), `@starsglu/contracts` URL validation/normalization, `settings`/`tables` API & MSW support, and editable **Save URL** / **Reset to Default Origin** controls on `/admin/tables` so all per-table QRs (`?table=<TABLE_CODE>`) derive directly from the saved Universal QR target.
+- [x] **#13.** Consolidate `QR`, `Edit` (code + label/display name), `Deactivate` / `Activate`, and `Delete` into an accessible portal **"More Action"** (`⋮`) dropdown menu per table card in `AdminTablesPage.tsx`, keeping mandatory confirmation modals on **Delete** and **Deactivate**.
+
+*(Verified Batch 2.5J: `shared`/`backend`/`frontend` typecheck + lint (`0` warnings) + build, unit (`21/21`), backend Vitest (`7/7` files, `47/47` tests), Playwright `@mock` (`50/50`), and Playwright `@live` (`8/8`, `USE_MOCKS=false`). Stopped cleanly before Batch 2.5K.)*
+
+### Batch 2.5K — Queued V1.3 Enhancement Backlog (`#1, #3, #4, #5, #6, #7, #9`)
+- [ ] **#1, #3, #4, #5, #6, #7, #9.** Tracked V1.3 enhancement items deferred to Batch 2.5K.

@@ -169,6 +169,13 @@ export class AdminPagesPom {
     await expect(this.page.getByTestId(`staff-actions-dropdown-${username}`)).toBeVisible();
   }
 
+  async openTableMoreAction(tableCode: string): Promise<void> {
+    const trigger = this.page.getByTestId(`table-more-action-${tableCode}`);
+    await trigger.scrollIntoViewIfNeeded();
+    await trigger.click();
+    await expect(this.page.getByTestId(`table-actions-dropdown-${tableCode}`)).toBeVisible();
+  }
+
   async submitOtpCode(code: string): Promise<void> {
     const dialog = this.page.getByRole('dialog');
     await dialog.getByLabel('6-digit OTP code').fill(code);

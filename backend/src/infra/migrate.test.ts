@@ -195,7 +195,7 @@ describe('PostgreSQL schema migration and deterministic seed (US-08)', () => {
     const productsRes = await pool.query<{ name: string; image_url: string }>(
       `SELECT name, image_url FROM products WHERE archived_at IS NULL ORDER BY name`,
     );
-    expect(productsRes.rowCount).toBeGreaterThanOrEqual(10);
+    expect(productsRes.rowCount).toBeGreaterThanOrEqual(12);
     expect(productsRes.rows.map((r) => r.image_url)).toEqual(
       expect.arrayContaining([
         '/images/almond-financier.svg',
@@ -207,7 +207,9 @@ describe('PostgreSQL schema migration and deterministic seed (US-08)', () => {
         '/images/cold-brew-tonic.svg',
         '/images/hojicha-latte.svg',
         '/images/matcha-latte.svg',
+        '/images/oat-hazelnut-latte.svg',
         '/images/signature-latte.svg',
+        '/images/yuzu-sparkling-tea.svg',
       ]),
     );
 
@@ -220,6 +222,6 @@ describe('PostgreSQL schema migration and deterministic seed (US-08)', () => {
     const seededOrdersRes = await pool.query<{ count: string }>(
       `SELECT COUNT(*)::text AS count FROM orders WHERE id::text LIKE '88888888-8888-4888-8888-8888888888%'`,
     );
-    expect(Number(seededOrdersRes.rows[0]?.count ?? '0')).toBe(11);
+    expect(Number(seededOrdersRes.rows[0]?.count ?? '0')).toBe(12);
   });
 });

@@ -69,6 +69,23 @@ export const PROD_COLD_BREW_TONIC_ID = '22222222-2222-4222-8222-222222222207';
 export const PROD_HOJICHA_ID = '22222222-2222-4222-8222-222222222208';
 export const PROD_CHOC_TART_ID = '22222222-2222-4222-8222-222222222209';
 export const PROD_ALMOND_FINANCIER_ID = '22222222-2222-4222-8222-222222222210';
+export const PROD_OAT_HAZELNUT_ID = '22222222-2222-4222-8222-222222222211';
+export const PROD_YUZU_TEA_ID = '22222222-2222-4222-8222-222222222212';
+
+const TABLE_LABELS: Record<string, string> = {
+  T01: 'Window Seat 01',
+  T02: 'Window Seat 02',
+  T03: 'Bar Counter 01',
+  T04: 'Bar Counter 02',
+  T05: 'Cozy Corner 01',
+  T06: 'Cozy Corner 02',
+  T07: 'Lounge Sofa 01',
+  T08: 'Lounge Sofa 02',
+  T09: 'Garden Patio 01',
+  T10: 'Garden Patio 02',
+  T11: 'Study Nook 01',
+  T12: 'Study Nook 02',
+};
 
 const COUPON_STARS20_ID = '33333333-3333-4333-8333-333333333301';
 const COUPON_FLASH10_ID = '33333333-3333-4333-8333-333333333302';
@@ -462,6 +479,32 @@ function createSeedState(): MockDbState {
       archived_at: null,
       option_groups: [],
     },
+    {
+      id: PROD_OAT_HAZELNUT_ID,
+      category_id: CAT_COFFEE_ID,
+      category_name: 'Coffee',
+      name: 'Iced Oat Hazelnut Latte',
+      description: 'Roasted Piedmont hazelnut espresso poured over creamy barista oat milk.',
+      price_idr: 38_000,
+      image_key: 'products/oat-hazelnut-latte.svg',
+      image_url: '/images/oat-hazelnut-latte.svg',
+      is_available: true,
+      archived_at: null,
+      option_groups: buildBeverageOptionGroups(PROD_OAT_HAZELNUT_ID, '000011'),
+    },
+    {
+      id: PROD_YUZU_TEA_ID,
+      category_id: CAT_NON_COFFEE_ID,
+      category_name: 'Non-Coffee',
+      name: 'Yuzu Sparkling Tea',
+      description: 'Fragrant Japanese yuzu citrus layered over chilled jasmine green tea.',
+      price_idr: 31_000,
+      image_key: 'products/yuzu-sparkling-tea.svg',
+      image_url: '/images/yuzu-sparkling-tea.svg',
+      is_available: true,
+      archived_at: null,
+      option_groups: buildBeverageOptionGroups(PROD_YUZU_TEA_ID, '000012'),
+    },
   ];
 
   const tables: TableDto[] = [
@@ -470,6 +513,7 @@ function createSeedState(): MockDbState {
       return {
         id: `77777777-7777-4777-8777-${String(idx + 1).padStart(12, '0')}`,
         table_code: code,
+        label: TABLE_LABELS[code] ?? null,
         is_active: true,
       };
     }),
@@ -888,7 +932,7 @@ function createSeedState(): MockDbState {
     unit_total_idr: 30_000,
     quantity: 3,
     line_subtotal_idr: 90_000,
-    optional_request: null,
+    optional_request: 'Less ice, oat milk',
   };
   const histTotals1 = calculateOrderTotals(90_000, 0, 'CASH', true, DEFAULT_SERVICE_CHARGE_IDR);
   const histInvoice1: InvoiceDto = {
@@ -896,7 +940,7 @@ function createSeedState(): MockDbState {
     order_id: histOrder1Id,
     invoice_number: `INV-${formatWibDateKey(new Date(twoDaysAgoIso))}-2H7K9M`,
     receipt_lookup_code: 'SGC-2H7K9M',
-    customer_name: 'Sinta',
+    customer_name: 'Ayu Lestari',
     table_code: 'T07',
     payment_method: 'CASH',
     subtotal_idr: histTotals1.subtotal_idr,
@@ -920,7 +964,7 @@ function createSeedState(): MockDbState {
     receipt_lookup_code: 'SGC-2H7K9M',
     source: 'CUSTOMER_QR',
     table_code: 'T07',
-    customer_name: 'Sinta',
+    customer_name: 'Ayu Lestari',
     order_status: 'COMPLETED',
     payment_status: 'PAID',
     payment_method: 'CASH',
@@ -948,7 +992,7 @@ function createSeedState(): MockDbState {
     unit_total_idr: 25_000,
     quantity: 4,
     line_subtotal_idr: 100_000,
-    optional_request: null,
+    optional_request: 'Extra hot, separate sugar',
   };
   const histTotals2 = calculateOrderTotals(100_000, 20_000, 'QR', false, DEFAULT_SERVICE_CHARGE_IDR);
   const histInvoice2: InvoiceDto = {
@@ -956,7 +1000,7 @@ function createSeedState(): MockDbState {
     order_id: histOrder2Id,
     invoice_number: `INV-${formatWibDateKey(new Date(fourDaysAgoIso))}-4J8N2Q`,
     receipt_lookup_code: 'SGC-4J8N2Q',
-    customer_name: 'Bagas',
+    customer_name: 'Fajar Hidayat',
     table_code: 'T11',
     payment_method: 'QR',
     subtotal_idr: histTotals2.subtotal_idr,
@@ -980,7 +1024,7 @@ function createSeedState(): MockDbState {
     receipt_lookup_code: 'SGC-4J8N2Q',
     source: 'CUSTOMER_QR',
     table_code: 'T11',
-    customer_name: 'Bagas',
+    customer_name: 'Fajar Hidayat',
     order_status: 'COMPLETED',
     payment_status: 'PAID',
     payment_method: 'QR',
@@ -1008,7 +1052,7 @@ function createSeedState(): MockDbState {
     unit_total_idr: 34_000,
     quantity: 2,
     line_subtotal_idr: 68_000,
-    optional_request: null,
+    optional_request: 'Less ice, oat milk',
   };
   const histTotals3 = calculateOrderTotals(68_000, 0, 'CASH', true, DEFAULT_SERVICE_CHARGE_IDR);
   const histInvoice3: InvoiceDto = {
@@ -1016,7 +1060,7 @@ function createSeedState(): MockDbState {
     order_id: histOrder3Id,
     invoice_number: `INV-${formatWibDateKey(new Date(twelveDaysAgoIso))}-7P3W6V`,
     receipt_lookup_code: 'SGC-7P3W6V',
-    customer_name: 'Lestari',
+    customer_name: 'Citra Dewi',
     table_code: 'T03',
     payment_method: 'CASH',
     subtotal_idr: histTotals3.subtotal_idr,
@@ -1040,7 +1084,7 @@ function createSeedState(): MockDbState {
     receipt_lookup_code: 'SGC-7P3W6V',
     source: 'CASHIER_WALK_IN',
     table_code: 'COUNTER',
-    customer_name: 'Lestari',
+    customer_name: 'Citra Dewi',
     order_status: 'COMPLETED',
     payment_status: 'PAID',
     payment_method: 'CASH',
@@ -1054,6 +1098,80 @@ function createSeedState(): MockDbState {
     updated_at: twelveDaysAgoIso,
     items: [histItem3],
     invoice: histInvoice3,
+  };
+
+  const oneDayAgoIso = new Date(Date.now() - 86_400_000).toISOString();
+  const histOrder4Id = '88888888-8888-4888-8888-888888888815';
+  const histItem4a: OrderItemDto = {
+    id: '99999999-9999-4999-8999-999999999915',
+    order_id: histOrder4Id,
+    product_id: PROD_OAT_HAZELNUT_ID,
+    category_name_snapshot: 'Coffee',
+    product_name_snapshot: 'Iced Oat Hazelnut Latte',
+    unit_base_price_idr: 38_000,
+    options_snapshot_json: [],
+    unit_total_idr: 38_000,
+    quantity: 1,
+    line_subtotal_idr: 38_000,
+    optional_request: 'Less ice, oat milk',
+  };
+  const histItem4b: OrderItemDto = {
+    id: '99999999-9999-4999-8999-999999999916',
+    order_id: histOrder4Id,
+    product_id: PROD_CROISSANT_ID,
+    category_name_snapshot: 'Pastries',
+    product_name_snapshot: 'Butter Croissant',
+    unit_base_price_idr: 24_000,
+    options_snapshot_json: [],
+    unit_total_idr: 24_000,
+    quantity: 1,
+    line_subtotal_idr: 24_000,
+    optional_request: 'Warm up croissant',
+  };
+  const histTotals4 = calculateOrderTotals(62_000, 0, 'QR', false, DEFAULT_SERVICE_CHARGE_IDR);
+  const histInvoice4: InvoiceDto = {
+    id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa15',
+    order_id: histOrder4Id,
+    invoice_number: `INV-${formatWibDateKey(new Date(oneDayAgoIso))}-3B6N8K`,
+    receipt_lookup_code: 'SGC-3B6N8K',
+    customer_name: 'Budi Santoso',
+    table_code: 'T01',
+    payment_method: 'QR',
+    subtotal_idr: histTotals4.subtotal_idr,
+    discount_idr: histTotals4.discount_idr,
+    service_charge_idr: histTotals4.service_charge_idr,
+    net_product_sales_idr: histTotals4.subtotal_idr - histTotals4.discount_idr,
+    tax_11_idr: histTotals4.tax_idr,
+    rounding_nominal_idr: histTotals4.rounding_adjustment_idr,
+    final_total_idr: histTotals4.final_total_idr,
+    cash_received_idr: null,
+    cash_change_idr: null,
+    payment_reference: 'QRIS-HIST-004',
+    cashier_user_id: STAFF_CASHIER_ID,
+    cashier_username: 'cashier',
+    items_snapshot_json: [histItem4a, histItem4b],
+    issued_at: oneDayAgoIso,
+  };
+  const histOrder4: OrderDto = {
+    id: histOrder4Id,
+    slip_code: 'SGC-3B6N8K',
+    receipt_lookup_code: 'SGC-3B6N8K',
+    source: 'CUSTOMER_QR',
+    table_code: 'T01',
+    customer_name: 'Budi Santoso',
+    order_status: 'COMPLETED',
+    payment_status: 'PAID',
+    payment_method: 'QR',
+    coupon_id: null,
+    coupon_code_snapshot: null,
+    ...histTotals4,
+    cancel_reason: null,
+    expires_at: oneDayAgoIso,
+    paid_at: oneDayAgoIso,
+    created_at: oneDayAgoIso,
+    updated_at: oneDayAgoIso,
+    items: [histItem4a, histItem4b],
+    invoice: histInvoice4,
   };
 
   // Seed 1 auto-cancelled unpaid order so /admin/orders showcases SYSTEM 30-min auto-cancel audit trail
@@ -1288,6 +1406,7 @@ function createSeedState(): MockDbState {
   return {
     storeSettings: {
       service_charge_idr: DEFAULT_SERVICE_CHARGE_IDR,
+      qr_base_url: null,
       updated_by: STAFF_ADMIN_ID,
       updated_at: nowIso,
     },
@@ -1310,11 +1429,12 @@ function createSeedState(): MockDbState {
       paidOrder,
       completedOrder,
       cancelledOrder,
+      histOrder4,
       histOrder1,
       histOrder2,
       histOrder3,
     ],
-    invoices: [paidInvoice, completedInvoice, histInvoice1, histInvoice2, histInvoice3],
+    invoices: [paidInvoice, completedInvoice, histInvoice4, histInvoice1, histInvoice2, histInvoice3],
     orderAuditLogs,
     productAuditLogs,
     staffAuditLogs,

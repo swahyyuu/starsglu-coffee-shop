@@ -16,6 +16,7 @@ import {
   RUPIAH_DENOMINATIONS,
 } from '../../shared/contracts/pricing.ts';
 import {
+  buildPerTableQrUrl,
   COUPON_CODE_REGEX,
   INVOICE_NUMBER_REGEX,
   OTP_CODE_REGEX,
@@ -23,6 +24,7 @@ import {
   SGC_CODE_REGEX,
   TABLE_CODE_REGEX,
   USERNAME_REGEX,
+  validateAndNormalizeQrTargetUrl,
   validatePasswordStrength,
 } from '../../shared/contracts/validation.ts';
 import {
@@ -400,4 +402,23 @@ test('formatWibTime & formatWibDateTime support HH:MM and seconds-precision HH:M
   assert.equal(comboFail.eligible, false);
   assert.equal(comboFail.reason_code, 'CONDITIONS_NOT_MET');
   assert.equal(comboFail.reason_badge, 'Combo requirements not met');
+});
+
+test('validateAndNormalizeQrTargetUrl & buildPerTableQrUrl normalize URLs without trailing ? or duplicate query params (Batch 2.5J #12)', () => {
+  assert.equal(validateAndNormalizeQrTargetUrl('').ok, false);
+  assert.equal(validateAndNormalizeQrTargetUrl('ftp://cafe.starsglu.com/menu').ok, false);
+  assert.equal(validateAndNormalizeQrTargetUrl('not-a-url').ok, false);
+
+  const normalized = validateAndNormalizeQrTargetUrl(
+    '  https://cafe.starsglu.com/menu/?table=OLD&foo=bar#top  ',
+  );
+  assert.deepEqual(normalized, {
+    ok: true,
+    url: 'https://cafe.starsglu.com/menu',
+  });
+
+  assert.equal(
+    buildPerTableQrUrl('https://cafe.starsglu.com/menu/?stale=1', 'T04'),
+    'https://cafe.starsglu.com/menu?table=T04',
+  );
 });

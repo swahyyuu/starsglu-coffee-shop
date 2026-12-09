@@ -451,3 +451,18 @@ Stage 2.5 introduces five locked V1.1 business-rule deltas rolled out incrementa
 - [x] **#8 — Developer-Only Date-Filtered & Paginated Sales & Staff History Audits:** Enforce `DEVELOPER`-only (`403` + hidden UI sections for `ADMIN`) on `Sales History Audit` and `Staff History Audit`, supporting `All`, `Specific Date` (WIB), `From Date – To Date` (WIB), and `Previous`/`Next` pagination (`page_size=10`), while preserving `ADMIN` + `DEVELOPER` access to Order Inspect.
 - [x] **#9 — Compact `<` / `>` Arrow Pagination in Order Details Inspect:** Paginate inspected order line items and History Audit entries (`4` per page, `Page X of Y`) cleanly in `AdminOrdersPage.tsx` and `AuditDrawer.tsx`.
 - [x] **#14 — GitHub-Ready Demo Seed & Root `README.md`:** Clean idempotent cafe demo seed (`seed.ts` & MSW `db.ts`) plus Quick Start (Local Demo) documentation in `README.md`.
+
+---
+
+## 12. V1.3 Enhancement Backlog (`#1–#13`)
+
+### Batch 2.5J — Customer Cart Drawer, Menu Pagination, Editable Universal QR & Tables UX (`#2, #8, #10, #11, #12, #13`)
+- [x] **#2 — Realistic Cafe Demo Seed Data:** Upgrade `backend/src/infra/seed.ts` and MSW `frontend/src/mocks/db.ts` idempotently with realistic customer names, beverage/pastry customizations and notes, `12+` active products across categories, tables `T01–T20` (with descriptive labels on `T01–T12`), and multi-day `COMPLETED`/`CANCELLED`/`PAID`/`WAITING_PAYMENT` orders with human-readable audit logs.
+- [x] **#8 — Admin Tables & QR Search & Pagination:** Add search filtering (by table code, label, or status) and client-side pagination (`8` tables per page, Previous/Next + page indicator) to `/admin/tables`, resetting to page `1` on search changes.
+- [x] **#10 — Customer Cart Drawer / Viewer with Full Item Editing:** Add an accessible Cart trigger (with live item count & subtotal badge) on `/menu` opening a dedicated Customer Cart Drawer displaying every `sessionStorage` cart item with options, customer note, unit/line prices, quantity steppers, item removal feedback, and direct **Edit** (re-opening `ProductDetailDrawer` pre-populated with that cart line's options, qty, and note and updating that exact cart entry without creating duplicates), plus item editing on `/checkout`.
+- [x] **#11 — Customer Menu Page Pagination:** Add client-side pagination (`6` products per page, Previous / Page Number / Next controls + `Showing X–Y of Z items` summary) to `/menu`, resetting to page `1` on category/search/filter changes with zero pagination URL query-param pollution.
+- [x] **#12 — Editable Universal In-Café QR Target URL:** Add `007_store_qr_base_url.sql` (`store_settings.qr_base_url TEXT NULL`, defaulting to `PUBLIC_APP_URL` / active origin + `/menu`), make the Universal in-café QR target editable in `/admin/tables` (`http://` or `https://` validated, normalized cleanly without trailing `?` or duplicate query params, with **Save URL** and **Reset to Default Origin**), and derive all per-table QRs (`?table=<TABLE_CODE>`) directly from that saved target.
+- [x] **#13 — Consolidated Table "More Action" Menu & Table Labels:** Consolidate `QR`, `Edit` (code + optional label/display name), `Deactivate` / `Activate`, and `Delete` into a single accessible portal **"More Action"** (`⋮`) dropdown menu per table card with mandatory confirmation modals on **Delete** and **Deactivate**.
+
+### Batch 2.5K — Queued V1.3 Enhancements (`#1, #3, #4, #5, #6, #7, #9`)
+- [ ] Tracked V1.3 enhancement items `#1, #3, #4, #5, #6, #7, #9` deferred to Batch 2.5K.

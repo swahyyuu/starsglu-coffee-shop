@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  addItemToCart,
+  buildCartItemId,
   CART_STORAGE_KEY,
   CART_TTL_MS,
   cleanupLegacyLocalStorageCart,
@@ -8,6 +10,7 @@ import {
   loadGuestCart,
   removeUnavailableFromCart,
   saveGuestCart,
+  updateCartItem,
   type GuestCartState,
   type StorageLike,
 } from '../../frontend/src/surfaces/customer/cartStore.ts';
@@ -182,4 +185,102 @@ test('tab-isolated sessionStorage carts do not leak across tabs and legacy local
   const tabBRestored = loadGuestCart(tabBSessionStorage, now + 5000);
   assert.equal(tabARestored.items.length, 1);
   assert.equal(tabBRestored.items.length, 0);
+});
+
+test('updateCartItem updates exact line options, note, and qty without creating duplicates (Batch 2.5J #10)', () => {
+  const now = 1_700_000_000_000;
+  let state = createEmptyGuestCart(now);
+
+  // Add item 1: Hot + Large
+  state = addItemToCart(
+    state,
+    {
+      productId: 'prod-cappuccino',
+      productName: 'Cappuccino Latte',
+      categoryName: 'Coffee',
+      imageUrl: '/images/cappuccino-latte.svg',
+      basePriceIdr: 32_000,
+      selectedOptions: [
+        { groupName: 'Temperature', optionId: 'opt-hot', optionName: 'Hot', priceDeltaIdr: 0 },
+        { groupName: 'Cup Size', optionId: 'opt-large', optionName: 'Large', priceDeltaIdr: 6_000 },
+      ],
+      quantity: 1,
+      optionalRequest: 'Less ice',
+    },
+    now,
+  );
+  assert.equal(state.items.length, 1);
+  const firstId = state.items[0]!.cartItemId;
+
+  // Edit item 1 -> Iced + Regular + new note + qty 2 (must update in place, still 1 line)
+  state = updateCartItem(
+    state,
+    firstId,
+    {
+      productId: 'prod-cappuccino',
+      productName: 'Cappuccino Latte',
+      categoryName: 'Coffee',
+      imageUrl: '/images/cappuccino-latte.svg',
+      basePriceIdr: 32_000,
+      selectedOptions: [
+        { groupName: 'Temperature', optionId: 'opt-iced', optionName: 'Iced', priceDeltaIdr: 0 },
+        { groupName: 'Cup Size', optionId: 'opt-reg', optionName: 'Regular', priceDeltaIdr: 0 },
+      ],
+      quantity: 2,
+      optionalRequest: 'Extra hot, separate sugar',
+    },
+    now + 1000,
+  );
+  assert.equal(state.items.length, 1);
+  assert.equal(state.items[0]!.unitTotalIdr, 32_000);
+  assert.equal(state.items[0]!.quantity, 2);
+  assert.equal(state.items[0]!.optionalRequest, 'Extra hot, separate sugar');
+  assert.equal(
+    state.items[0]!.cartItemId,
+    buildCartItemId(
+      'prod-cappuccino',
+      state.items[0]!.selectedOptions,
+      'Extra hot, separate sugar',
+    ),
+  );
+
+  // Add second distinct line (Croissant), then edit it into matching Cappuccino Iced/Regular/note -> merges cleanly without duplicates
+  state = addItemToCart(
+    state,
+    {
+      productId: 'prod-cappuccino',
+      productName: 'Cappuccino Latte',
+      categoryName: 'Coffee',
+      imageUrl: '/images/cappuccino-latte.svg',
+      basePriceIdr: 32_000,
+      selectedOptions: [
+        { groupName: 'Temperature', optionId: 'opt-hot', optionName: 'Hot', priceDeltaIdr: 0 },
+      ],
+      quantity: 1,
+      optionalRequest: null,
+    },
+    now + 2000,
+  );
+  assert.equal(state.items.length, 2);
+  const secondId = state.items[1]!.cartItemId;
+  state = updateCartItem(
+    state,
+    secondId,
+    {
+      productId: 'prod-cappuccino',
+      productName: 'Cappuccino Latte',
+      categoryName: 'Coffee',
+      imageUrl: '/images/cappuccino-latte.svg',
+      basePriceIdr: 32_000,
+      selectedOptions: [
+        { groupName: 'Temperature', optionId: 'opt-iced', optionName: 'Iced', priceDeltaIdr: 0 },
+        { groupName: 'Cup Size', optionId: 'opt-reg', optionName: 'Regular', priceDeltaIdr: 0 },
+      ],
+      quantity: 1,
+      optionalRequest: 'Extra hot, separate sugar',
+    },
+    now + 3000,
+  );
+  assert.equal(state.items.length, 1);
+  assert.equal(state.items[0]!.quantity, 3);
 });

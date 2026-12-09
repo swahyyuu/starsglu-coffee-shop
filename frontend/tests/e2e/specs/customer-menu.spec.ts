@@ -244,4 +244,96 @@ test.describe('Customer Storefront, Sticky QR Menu & 2-Hour Cart (@mock)', () =>
     await expect(page).toHaveURL(/\/checkout/);
     await expect(page.getByText('Butter Croissant')).toBeVisible();
   });
+
+  test('@mock Batch 2.5J (#10 & #11): /menu pagination resets on search/category and Customer Cart drawer edits options/notes without duplicates', async ({
+    page,
+  }) => {
+    const menu = new MenuPagePom(page);
+    await menu.goto();
+    await resetMockState(page);
+    await menu.goto();
+
+    // 1. Item #11: Client-side pagination (6 items per page across 12 seeded products) with clean /menu URL
+    await expect(page.getByTestId('menu-item-summary')).toContainText('Showing 1–6 of 12 items');
+    const pagination = page.getByTestId('menu-pagination');
+    await expect(pagination).toBeVisible();
+    await pagination.getByRole('button', { name: 'Page 2', exact: true }).click();
+    await expect(page.getByTestId('menu-item-summary')).toContainText('Showing 7–12 of 12 items');
+    await expect(page.getByRole('heading', { name: 'Iced Oat Hazelnut Latte' })).toBeVisible();
+    await expect(page).toHaveURL(/\/menu$/);
+
+    // Changing category resets to page 1; searching also resets to page 1
+    await menu.selectCategory('Coffee');
+    await expect(page.getByTestId('menu-item-summary')).toContainText('Showing 1–6 of 6 items');
+    await menu.selectCategory('All');
+    await pagination.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(page.getByTestId('menu-item-summary')).toContainText('Showing 7–12 of 12 items');
+    await menu.search('Latte');
+    await expect(page.getByTestId('menu-item-summary')).toContainText('Showing 1–');
+    await expect(page).toHaveURL(/\/menu$/);
+    await menu.resetFilters();
+
+    // 2. Item #10: Add item -> open Customer Cart Drawer via header Cart trigger -> Edit options/note/qty cleanly without duplicates
+    await menu.openProduct('Cappuccino Latte');
+    await menu.configureAndAdd({
+      options: ['Hot', 'Large', 'Less Sugar'],
+      request: 'Less ice, oat milk',
+      qty: 1,
+    });
+
+    const headerCartBtn = page.getByTestId('header-cart-button');
+    await expect(headerCartBtn).toContainText('1');
+    await expect(headerCartBtn).toContainText('Rp 38.000');
+    await headerCartBtn.click();
+
+    const cartDrawer = page.getByTestId('customer-cart-drawer');
+    await expect(cartDrawer).toBeVisible();
+    await expect(cartDrawer).toContainText('Cappuccino Latte');
+    await expect(cartDrawer).toContainText('Hot · Large · Less Sugar');
+    await expect(cartDrawer).toContainText('Note: Less ice, oat milk');
+    await expect(page.getByTestId('cart-drawer-subtotal')).toHaveText('Rp 38.000');
+
+    // Edit cart item -> pre-populated ProductDetailDrawer opens -> switch to Iced + Regular + new note + qty 2 -> Update Cart Item
+    await cartDrawer.getByRole('button', { name: 'Edit Cappuccino Latte', exact: true }).click();
+    const editDialog = page.getByRole('dialog');
+    await expect(editDialog).toContainText('Editing Cart Item');
+    await expect(editDialog.getByLabel('Optional Request')).toHaveValue('Less ice, oat milk');
+    await editDialog.locator('label').filter({ hasText: 'Iced' }).first().click();
+    await editDialog.locator('label').filter({ hasText: 'Regular' }).first().click();
+    await editDialog.getByLabel('Optional Request').fill('Extra hot, separate sugar');
+    await editDialog.getByRole('button', { name: 'Increase quantity' }).click();
+    await editDialog.getByRole('button', { name: /Update Cart Item — Rp 64\.000/i }).click();
+
+    // Returns to Cart Drawer with updated single entry (no duplicate line)
+    await expect(cartDrawer).toBeVisible();
+    await expect(cartDrawer.locator('li')).toHaveCount(1);
+    await expect(cartDrawer).toContainText('Iced · Regular · Less Sugar');
+    await expect(cartDrawer).toContainText('Note: Extra hot, separate sugar');
+    await expect(page.getByTestId('cart-drawer-qty-22222222-2222-4222-8222-222222222201')).toHaveText('2');
+    await expect(page.getByTestId('cart-drawer-subtotal')).toHaveText('Rp 64.000');
+
+    // Add Butter Croissant, open drawer, remove Butter Croissant and verify clear feedback
+    await page.getByRole('button', { name: 'Close drawer', exact: true }).click();
+    await menu.quickAdd('Butter Croissant');
+    await page.getByTestId('sticky-view-cart-btn').click();
+    await expect(cartDrawer.locator('li')).toHaveCount(2);
+    await cartDrawer.getByRole('button', { name: 'Remove Butter Croissant', exact: true }).click();
+    await expect(page.getByTestId('cart-drawer-feedback')).toContainText(
+      'Removed "Butter Croissant" from cart.',
+    );
+    await expect(cartDrawer.locator('li')).toHaveCount(1);
+
+    // Proceed to /checkout and edit the cart item directly on /checkout as well
+    await page
+      .getByRole('dialog', { name: 'Your Cart' })
+      .getByRole('button', { name: /Proceed to Payment/i })
+      .click();
+    await expect(page).toHaveURL(/\/checkout/);
+    await page.getByTestId('checkout-edit-item-22222222-2222-4222-8222-222222222201').click();
+    const checkoutEditDialog = page.getByRole('dialog');
+    await expect(checkoutEditDialog).toContainText('Editing Cart Item');
+    await checkoutEditDialog.getByLabel('Optional Request').fill('Warm cup please');
+    await checkoutEditDialog.getByRole('button', { name: /Update Cart Item/i }).click();
+    await expect(page.getByText('Note: Warm cup please')).toBeVisible();
+  });
 });

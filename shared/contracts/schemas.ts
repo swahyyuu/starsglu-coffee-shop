@@ -138,6 +138,7 @@ export type ProductDto = z.infer<typeof productDtoSchema>;
 export const tableDtoSchema = z.object({
   id: uuidSchema,
   table_code: z.string().regex(TABLE_CODE_REGEX),
+  label: z.string().trim().max(60).nullable().optional(),
   is_active: z.boolean(),
   qr_target: z.string().optional(),
 });
@@ -147,8 +148,14 @@ export const adminTablesResponseSchema = z.object({
   tables: z.array(tableDtoSchema),
   universal_qr_url: z.string().optional(),
   universal_qr_target: z.string(),
+  qr_base_url: z.string().nullable().optional(),
 });
 export type AdminTablesResponse = z.infer<typeof adminTablesResponseSchema>;
+
+export const updateUniversalQrTargetRequestSchema = z.object({
+  qr_base_url: z.string().trim().max(500).nullable(),
+});
+export type UpdateUniversalQrTargetRequest = z.infer<typeof updateUniversalQrTargetRequestSchema>;
 
 export const deleteTableResponseSchema = z.object({
   deleted: z.literal(true),
@@ -168,14 +175,21 @@ export type MenuResponse = z.infer<typeof menuResponseSchema>;
 // === Store Settings ===
 export const storeSettingsDtoSchema = z.object({
   service_charge_idr: nonNegativeIntIdrSchema,
+  qr_base_url: z.string().nullable().default(null),
   updated_by: uuidSchema.nullable(),
   updated_at: z.string(),
 });
 export type StoreSettingsDto = z.infer<typeof storeSettingsDtoSchema>;
 
-export const updateStoreSettingsRequestSchema = z.object({
-  service_charge_idr: nonNegativeIntIdrSchema,
-});
+export const updateStoreSettingsRequestSchema = z
+  .object({
+    service_charge_idr: nonNegativeIntIdrSchema.optional(),
+    qr_base_url: z.string().trim().max(500).nullable().optional(),
+  })
+  .refine(
+    (val) => val.service_charge_idr !== undefined || val.qr_base_url !== undefined,
+    { message: 'At least one store setting field is required.' },
+  );
 export type UpdateStoreSettingsRequest = z.infer<typeof updateStoreSettingsRequestSchema>;
 
 // === Coupons ===

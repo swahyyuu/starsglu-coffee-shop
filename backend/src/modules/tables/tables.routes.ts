@@ -1,5 +1,11 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import {
+  updateUniversalQrTargetRequestSchema,
+  validateAndNormalizeQrTargetUrl,
+} from '@starsglu/contracts';
+import { AppError } from '../../infra/errors.js';
 import { requireStaffRole } from '../auth/auth.guard.js';
+import { getQrBaseUrl, updateStoreSettings } from '../settings/settings.service.js';
 import {
   createAdminTable,
   deleteAdminTable,
@@ -7,7 +13,7 @@ import {
   updateAdminTable,
 } from './tables.service.js';
 
-function resolveUniversalMenuQrUrl(request: FastifyRequest): string {
+function resolveDefaultUniversalMenuQrUrl(request: FastifyRequest): string {
   const configuredBase = (
     process.env.PUBLIC_APP_URL ??
     process.env.APP_PUBLIC_BASE_URL ??
@@ -16,7 +22,8 @@ function resolveUniversalMenuQrUrl(request: FastifyRequest): string {
   ).trim();
 
   if (configuredBase) {
-    return `${configuredBase.replace(/\/+$/, '')}/menu`;
+    const normalized = validateAndNormalizeQrTargetUrl(`${configuredBase.replace(/\/+$/, '')}/menu`);
+    if (normalized.ok) return normalized.url;
   }
 
   const forwardedHost = request.headers['x-forwarded-host'];
@@ -39,17 +46,37 @@ export async function tablesRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/api/v1/admin/tables', { preHandler: adminOnly }, async (request, reply) => {
     const { pool } = app.starsgluInfra;
-    const result = await listAdminTables(pool, resolveUniversalMenuQrUrl(request));
+    const savedBase = await getQrBaseUrl(pool);
+    const effectiveTarget = savedBase ?? resolveDefaultUniversalMenuQrUrl(request);
+    const result = await listAdminTables(pool, effectiveTarget, savedBase);
+    return reply.code(200).send(result);
+  });
+
+  app.put('/api/v1/admin/tables/universal-qr', { preHandler: adminOnly }, async (request, reply) => {
+    const { pool } = app.starsgluInfra;
+    const parsed = updateUniversalQrTargetRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      throw new AppError(
+        400,
+        'INVALID_QR_TARGET_URL',
+        parsed.error.issues[0]?.message ?? 'Invalid Universal QR target URL.',
+      );
+    }
+
+    const updatedSettings = await updateStoreSettings(pool, request.staffUser!, {
+      qr_base_url: parsed.data.qr_base_url,
+    });
+    const effectiveTarget =
+      updatedSettings.qr_base_url ?? resolveDefaultUniversalMenuQrUrl(request);
+    const result = await listAdminTables(pool, effectiveTarget, updatedSettings.qr_base_url);
     return reply.code(200).send(result);
   });
 
   app.post('/api/v1/admin/tables', { preHandler: adminOnly }, async (request, reply) => {
     const { pool } = app.starsgluInfra;
-    const created = await createAdminTable(
-      pool,
-      request.body,
-      resolveUniversalMenuQrUrl(request),
-    );
+    const savedBase = await getQrBaseUrl(pool);
+    const effectiveTarget = savedBase ?? resolveDefaultUniversalMenuQrUrl(request);
+    const created = await createAdminTable(pool, request.body, effectiveTarget);
     return reply.code(201).send(created);
   });
 
@@ -58,7 +85,9 @@ export async function tablesRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: adminOnly },
     async (request, reply) => {
       const { pool } = app.starsgluInfra;
-      const updated = await updateAdminTable(pool, request.params.id, request.body);
+      const savedBase = await getQrBaseUrl(pool);
+      const effectiveTarget = savedBase ?? resolveDefaultUniversalMenuQrUrl(request);
+      const updated = await updateAdminTable(pool, request.params.id, request.body, effectiveTarget);
       return reply.code(200).send(updated);
     },
   );
@@ -68,7 +97,9 @@ export async function tablesRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: adminOnly },
     async (request, reply) => {
       const { pool } = app.starsgluInfra;
-      const updated = await updateAdminTable(pool, request.params.id, request.body);
+      const savedBase = await getQrBaseUrl(pool);
+      const effectiveTarget = savedBase ?? resolveDefaultUniversalMenuQrUrl(request);
+      const updated = await updateAdminTable(pool, request.params.id, request.body, effectiveTarget);
       return reply.code(200).send(updated);
     },
   );

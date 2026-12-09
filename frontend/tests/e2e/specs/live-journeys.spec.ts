@@ -66,6 +66,16 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     // 2 x (32.000 + 6.000) = 76.000
     await expect(page.getByTestId('sticky-cart-bar')).toContainText('Rp 76.000');
 
+    // Batch 2.5J #10 & #11: Verify Customer Cart Drawer live badge + /menu pagination & category filter reset
+    await expect(page.getByTestId('header-cart-button')).toContainText('2');
+    await page.getByTestId('header-cart-button').click();
+    const liveCartDrawer = page.getByTestId('customer-cart-drawer');
+    await expect(liveCartDrawer).toBeVisible();
+    await expect(liveCartDrawer).toContainText('Extra hot foam');
+    await page.getByRole('button', { name: 'Close drawer', exact: true }).click();
+
+    await expect(page.getByTestId('menu-pagination')).toBeVisible();
+    await menu.selectCategory('Pastries');
     await menu.quickAdd('Butter Croissant');
     // 76.000 + 24.000 = 100.000
     await expect(page.getByTestId('sticky-cart-bar')).toContainText('Rp 100.000');
@@ -229,6 +239,7 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     browser,
     page,
   }) => {
+    test.setTimeout(60_000);
     const unexpected404s: string[] = [];
     page.on('response', (res) => {
       if (res.status() === 404) {
@@ -373,17 +384,31 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     const adminSalesAuditProbe = await page.request.get('/api/v1/admin/sales/export-history');
     expect(adminSalesAuditProbe.status()).toBe(403);
 
-    // === Journey 7: Tables QR + Delete + Mailpit Email-OTP Staff Onboarding + RBAC 403 + Deactivation 401 ===
+    // === Journey 7: Tables QR (Batch 2.5J #8, #12, #13) + Delete + Mailpit Email-OTP Staff Onboarding + RBAC 403 ===
     await admin.navigateSidebar('Tables & QR');
     await expect(page).toHaveURL(/\/admin\/tables/);
     const origin = new URL(page.url()).origin;
     await admin.expectUniversalQrTarget(origin);
     await expect(page.getByTestId('table-card-COUNTER')).toHaveCount(0);
     await expect(page.getByTestId('table-card-TAKE_AWAY')).toHaveCount(0);
+    await expect(page.getByTestId('tables-pagination')).toContainText('Page 1 of');
+
+    // Editable Universal QR Target URL + Reset
+    await page.getByTestId('universal-qr-target-input').fill('https://cafe.starsglu.com/menu?x=1');
+    await page.getByTestId('save-universal-qr-btn').click();
+    await expect(page.getByTestId('universal-qr-target-display')).toHaveText(
+      'https://cafe.starsglu.com/menu',
+    );
+    await expect(page.getByTestId('table-card-T01')).toContainText(
+      'https://cafe.starsglu.com/menu?table=T01',
+    );
+    await page.getByTestId('reset-universal-qr-btn').click();
+    await expect(page.getByTestId('universal-qr-target-display')).toHaveText(`${origin}/menu`);
 
     const liveTableCode = `L${runSuffix.toUpperCase().slice(0, 5)}`;
     await page.getByRole('button', { name: /Add Table/i }).click();
     await page.getByLabel('Table Code').fill(liveTableCode);
+    await page.getByLabel(/Table Label/i).fill('Live Patio');
     await page.getByRole('button', { name: 'Save Table', exact: true }).click();
     const liveQrModal = page.getByTestId('table-qr-modal');
     await expect(liveQrModal).toBeVisible();
@@ -391,8 +416,10 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await page.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(liveQrModal).toBeHidden();
 
-    // Delete newly created unused table cleanly
-    await page.getByRole('button', { name: `Delete table ${liveTableCode}`, exact: true }).click();
+    // Delete newly created unused table cleanly via consolidated More Action menu
+    await admin.openTableMoreAction(liveTableCode);
+    await page.getByTestId(`table-menu-delete-${liveTableCode}`).click();
+    await expect(page.getByTestId('delete-table-modal')).toBeVisible();
     await page.getByRole('button', { name: 'Confirm Delete', exact: true }).click();
     await expect(page.getByTestId(`table-card-${liveTableCode}`)).toHaveCount(0);
 

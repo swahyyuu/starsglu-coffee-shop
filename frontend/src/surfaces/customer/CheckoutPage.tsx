@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Banknote,
   Minus,
+  Pencil,
   Plus,
   QrCode,
   ShoppingBag,
@@ -29,10 +30,11 @@ import {
 import { ApiClientError, apiFetch } from '../../shared/apiClient';
 import { Button, EmptyState, ErrorBanner } from '../../shared/components';
 import { CustomerShell } from '../../shared/shells';
-import { useGuestCart } from './cartStore';
+import { useGuestCart, type AddCartItemInput, type GuestCartItem } from './cartStore';
 import { CheckoutSlipModal } from './CheckoutSlipModal';
 import { CouponPickerModal } from './CouponPickerModal';
 import { OutOfStockPromptModal } from './OutOfStockPromptModal';
+import { ProductDetailDrawer } from './ProductDetailDrawer';
 
 const FALLBACK_TABLES: TableDto[] = Array.from({ length: 20 }, (_, idx) => {
   const code = `T${String(idx + 1).padStart(2, '0')}`;
@@ -52,6 +54,8 @@ export function CheckoutPage() {
     couponCode,
     subtotalIdr,
     itemCount,
+    addItem,
+    updateItem,
     updateQuantity,
     removeItem,
     removeUnavailableProducts,
@@ -77,6 +81,8 @@ export function CheckoutPage() {
   } | null>(null);
 
   const [couponModalOpen, setCouponModalOpen] = useState(false);
+  const [editingCartItem, setEditingCartItem] = useState<GuestCartItem | null>(null);
+  const [editingProduct, setEditingProduct] = useState<ProductDto | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [unavailableItems, setUnavailableItems] = useState<UnavailableItem[]>([]);
   const [stockModalOpen, setStockModalOpen] = useState(false);
@@ -249,6 +255,28 @@ export function CheckoutPage() {
     }
   };
 
+  const handleOpenEditCartItem = (cartItem: GuestCartItem) => {
+    const matchedProduct = menuProducts.find((p) => p.id === cartItem.productId) ?? {
+      id: cartItem.productId,
+      category_id: cartItem.productId,
+      category_name: cartItem.categoryName,
+      name: cartItem.productName,
+      description: '',
+      price_idr: cartItem.basePriceIdr,
+      image_key: null,
+      image_url: cartItem.imageUrl,
+      is_available: true,
+      archived_at: null,
+      option_groups: [],
+    };
+    setEditingCartItem(cartItem);
+    setEditingProduct(matchedProduct);
+  };
+
+  const handleSaveEditedCartItem = (targetCartItemId: string, updated: AddCartItemInput) => {
+    updateItem(targetCartItemId, updated);
+  };
+
   const handleRemoveSoldOutAndContinue = () => {
     const blockedIds = unavailableItems.map((u) => u.product_id);
     removeUnavailableProducts(blockedIds);
@@ -390,15 +418,28 @@ export function CheckoutPage() {
                       </button>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => removeItem(item.cartItemId)}
-                      aria-label={`Remove ${item.productName}`}
-                      className="inline-flex items-center gap-1 min-h-[32px] px-2 rounded-sm text-xs font-medium text-text-muted hover:text-status-danger-text hover:bg-status-danger-bg transition-colors duration-150 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
-                      <span>Remove</span>
-                    </button>
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        data-testid={`checkout-edit-item-${item.productId}`}
+                        onClick={() => handleOpenEditCartItem(item)}
+                        aria-label={`Edit ${item.productName}`}
+                        className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-sm text-xs font-semibold text-accent-text hover:bg-vivid-cyan-100 transition-colors duration-150 cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                        <span>Edit</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => removeItem(item.cartItemId)}
+                        aria-label={`Remove ${item.productName}`}
+                        className="inline-flex items-center gap-1 min-h-[32px] px-2 rounded-sm text-xs font-medium text-text-muted hover:text-status-danger-text hover:bg-status-danger-bg transition-colors duration-150 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                        <span>Remove</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </li>
@@ -785,6 +826,17 @@ export function CheckoutPage() {
         order={submittedOrder}
         open={Boolean(submittedOrder)}
         onClose={() => setSubmittedOrder(null)}
+      />
+
+      <ProductDetailDrawer
+        product={editingProduct}
+        editingItem={editingCartItem}
+        onClose={() => {
+          setEditingProduct(null);
+          setEditingCartItem(null);
+        }}
+        onAddToCart={addItem}
+        onSaveEditedItem={handleSaveEditedCartItem}
       />
     </CustomerShell>
   );

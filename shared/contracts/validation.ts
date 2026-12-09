@@ -44,3 +44,54 @@ export function validatePasswordStrength(password: string): PasswordStrengthResu
     checks,
   };
 }
+
+export type QrTargetValidationResult =
+  | { ok: true; url: string }
+  | { ok: false; message: string };
+
+/**
+ * Validates and normalizes an http/https Universal QR target URL, stripping query/hash
+ * and trailing slashes so per-table `?table=<CODE>` URLs never emit trailing `?` or duplicate params.
+ */
+export function validateAndNormalizeQrTargetUrl(rawUrl: string): QrTargetValidationResult {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return { ok: false, message: 'Universal QR target URL cannot be empty.' };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return {
+      ok: false,
+      message: 'Enter a valid URL starting with http:// or https:// (e.g. https://cafe.starsglu.com/menu).',
+    };
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return {
+      ok: false,
+      message: 'Universal QR target URL must use http:// or https://.',
+    };
+  }
+
+  if (!parsed.hostname) {
+    return { ok: false, message: 'Universal QR target URL must include a valid host.' };
+  }
+
+  parsed.search = '';
+  parsed.hash = '';
+  const cleanPathname = parsed.pathname.replace(/\/+$/, '');
+  const normalized = `${parsed.origin}${cleanPathname === '' ? '' : cleanPathname}`;
+
+  return { ok: true, url: normalized };
+}
+
+export function buildPerTableQrUrl(universalQrTarget: string, tableCode: string): string {
+  const normalized = validateAndNormalizeQrTargetUrl(universalQrTarget);
+  const base = normalized.ok
+    ? normalized.url
+    : universalQrTarget.trim().split('#')[0]!.split('?')[0]!.replace(/\/+$/, '');
+  return `${base}?table=${encodeURIComponent(tableCode)}`;
+}

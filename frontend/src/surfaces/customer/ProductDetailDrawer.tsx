@@ -2,17 +2,25 @@ import { useEffect, useState } from 'react';
 import { Check, Minus, Plus } from 'lucide-react';
 import { formatIdr, type OptionGroupDto, type ProductDto } from '@starsglu/contracts';
 import { Button, Drawer, StatusPill } from '../../shared/components';
-import type { AddCartItemInput, SelectedCartOption } from './cartStore';
+import type { AddCartItemInput, GuestCartItem, SelectedCartOption } from './cartStore';
 
 export interface ProductDetailDrawerProps {
   product: ProductDto | null;
+  editingItem?: GuestCartItem | null;
   onClose: () => void;
   onAddToCart: (item: AddCartItemInput) => void;
+  onSaveEditedItem?: (targetCartItemId: string, item: AddCartItemInput) => void;
 }
 
 const MAX_REQUEST_CHARS = 140;
 
-export function ProductDetailDrawer({ product, onClose, onAddToCart }: ProductDetailDrawerProps) {
+export function ProductDetailDrawer({
+  product,
+  editingItem = null,
+  onClose,
+  onAddToCart,
+  onSaveEditedItem,
+}: ProductDetailDrawerProps) {
   const [singleSelections, setSingleSelections] = useState<Record<string, string>>({});
   const [multiSelections, setMultiSelections] = useState<Record<string, string[]>>({});
   const [optionalRequest, setOptionalRequest] = useState('');
@@ -20,12 +28,41 @@ export function ProductDetailDrawer({ product, onClose, onAddToCart }: ProductDe
   const [missingGroupIds, setMissingGroupIds] = useState<string[]>([]);
 
   useEffect(() => {
+    if (product && editingItem && editingItem.productId === product.id) {
+      const selectedOptionIds = new Set(editingItem.selectedOptions.map((o) => o.optionId));
+      const nextSingles: Record<string, string> = {};
+      const nextMultis: Record<string, string[]> = {};
+
+      for (const group of product.option_groups) {
+        if (group.selection_type === 'SINGLE') {
+          const matched = group.options.find((opt) => selectedOptionIds.has(opt.id));
+          if (matched) {
+            nextSingles[group.id] = matched.id;
+          }
+        } else {
+          const matchedIds = group.options
+            .filter((opt) => selectedOptionIds.has(opt.id))
+            .map((opt) => opt.id);
+          if (matchedIds.length > 0) {
+            nextMultis[group.id] = matchedIds;
+          }
+        }
+      }
+
+      setSingleSelections(nextSingles);
+      setMultiSelections(nextMultis);
+      setOptionalRequest(editingItem.optionalRequest ?? '');
+      setQuantity(editingItem.quantity);
+      setMissingGroupIds([]);
+      return;
+    }
+
     setSingleSelections({});
     setMultiSelections({});
     setOptionalRequest('');
     setQuantity(1);
     setMissingGroupIds([]);
-  }, [product?.id]);
+  }, [product, editingItem]);
 
   const sortedGroups: OptionGroupDto[] = product
     ? [...product.option_groups].sort((a, b) => a.display_order - b.display_order)
@@ -104,7 +141,7 @@ export function ProductDetailDrawer({ product, onClose, onAddToCart }: ProductDe
       return;
     }
 
-    onAddToCart({
+    const payload: AddCartItemInput = {
       productId: product.id,
       productName: product.name,
       categoryName: product.category_name ?? 'Menu',
@@ -113,9 +150,17 @@ export function ProductDetailDrawer({ product, onClose, onAddToCart }: ProductDe
       selectedOptions,
       quantity,
       optionalRequest,
-    });
+    };
+
+    if (editingItem && onSaveEditedItem) {
+      onSaveEditedItem(editingItem.cartItemId, payload);
+    } else {
+      onAddToCart(payload);
+    }
     onClose();
   };
+
+  const isEditing = Boolean(editingItem && product && editingItem.productId === product.id);
 
   return (
     <Drawer
@@ -124,7 +169,11 @@ export function ProductDetailDrawer({ product, onClose, onAddToCart }: ProductDe
       placement="responsive"
       widthClass="md:w-[440px]"
       title={product?.name ?? 'Product Details'}
-      subtitle={product?.category_name ?? 'Menu'}
+      subtitle={
+        isEditing
+          ? `${product?.category_name ?? 'Menu'} · Editing Cart Item`
+          : (product?.category_name ?? 'Menu')
+      }
       footer={
         product ? (
           <div className="flex items-center gap-3">
@@ -167,7 +216,9 @@ export function ProductDetailDrawer({ product, onClose, onAddToCart }: ProductDe
               className="tabular-nums"
             >
               {product.is_available
-                ? `Add to Cart — ${formatIdr(lineTotalIdr)}`
+                ? isEditing
+                  ? `Update Cart Item — ${formatIdr(lineTotalIdr)}`
+                  : `Add to Cart — ${formatIdr(lineTotalIdr)}`
                 : 'Currently Sold Out'}
             </Button>
           </div>

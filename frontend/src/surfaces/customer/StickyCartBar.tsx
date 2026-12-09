@@ -11,20 +11,37 @@ import { Button, ErrorBanner } from '../../shared/components';
 import { useGuestCart } from './cartStore';
 import { OutOfStockPromptModal } from './OutOfStockPromptModal';
 
-export function StickyCartBar() {
+export interface StickyCartBarProps {
+  onOpenCart?: () => void;
+  onProceedToPayment?: () => void;
+  validating?: boolean;
+}
+
+export function StickyCartBar({
+  onOpenCart,
+  onProceedToPayment,
+  validating: validatingOverride,
+}: StickyCartBarProps = {}) {
   const navigate = useNavigate();
   const { items, itemCount, subtotalIdr, removeUnavailableProducts } = useGuestCart();
-  const [validating, setValidating] = useState(false);
+  const [internalValidating, setInternalValidating] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [unavailableItems, setUnavailableItems] = useState<UnavailableItem[]>([]);
   const [stockModalOpen, setStockModalOpen] = useState(false);
+
+  const validating = validatingOverride ?? internalValidating;
 
   if (itemCount === 0) {
     return null;
   }
 
   const handleProceedToPayment = async () => {
-    setValidating(true);
+    if (onProceedToPayment) {
+      onProceedToPayment();
+      return;
+    }
+
+    setInternalValidating(true);
     setErrorMessage(null);
 
     try {
@@ -52,7 +69,7 @@ export function StickyCartBar() {
         );
       }
     } finally {
-      setValidating(false);
+      setInternalValidating(false);
     }
   };
 
@@ -99,16 +116,29 @@ export function StickyCartBar() {
           </div>
         </div>
 
-        <Button
-          variant="highlight"
-          size="md"
-          loading={validating}
-          onClick={() => void handleProceedToPayment()}
-          rightIcon={<ArrowRight className="w-4 h-4" strokeWidth={2} aria-hidden="true" />}
-          className="shrink-0"
-        >
-          Proceed to Payment
-        </Button>
+        <div className="flex items-center gap-2 shrink-0">
+          {onOpenCart ? (
+            <Button
+              variant="secondary"
+              size="md"
+              data-testid="sticky-view-cart-btn"
+              onClick={onOpenCart}
+            >
+              View Cart
+            </Button>
+          ) : null}
+
+          <Button
+            variant="highlight"
+            size="md"
+            loading={validating}
+            onClick={() => void handleProceedToPayment()}
+            rightIcon={<ArrowRight className="w-4 h-4" strokeWidth={2} aria-hidden="true" />}
+            className="shrink-0"
+          >
+            Proceed to Payment
+          </Button>
+        </div>
       </div>
 
       <OutOfStockPromptModal

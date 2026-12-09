@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none">
+  <defs>
+    <radialGradient id="bg-yuzu" cx="50%" cy="42%" r="60%">
+      <stop offset="0%" stop-color="#F8FAFB" />
+      <stop offset="100%" stop-color="#E7ECEE" />
+    </radialGradient>
+    <linearGradient id="yuzu-fill" x1="150" y1="145" x2="250" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFF5B8" />
+      <stop offset="55%" stop-color="#F6D155" />
+      <stop offset="100%" stop-color="#DE9E26" />
+    </linearGradient>
+  </defs>
+  <rect width="400" height="400" fill="url(#bg-yuzu)" />
+  <ellipse cx="200" cy="318" rx="68" ry="14" fill="#0F282F" fill-opacity="0.14" />
+  <path d="M142 118 L258 118 L242 302 C241 309, 234 314, 226 314 L174 314 C166 314, 159 309, 158 302 Z" fill="#FFFFFF" fill-opacity="0.88" stroke="#CFD9DD" stroke-width="2.5" />
+  <path d="M148 150 L252 150 L238 296 C237 302, 232 306, 225 306 L175 306 C168 306, 163 302, 162 296 Z" fill="url(#yuzu-fill)" />
+  <circle cx="194" cy="186" r="22" fill="#FFE875" stroke="#E0A526" stroke-width="3" />
+  <circle cx="176" cy="242" r="4" fill="#FFFFFF" fill-opacity="0.7" />
+  <circle cx="212" cy="224" r="3" fill="#FFFFFF" fill-opacity="0.7" />
+  <circle cx="198" cy="266" r="4.5" fill="#FFFFFF" fill-opacity="0.7" />
+  <circle cx="222" cy="252" r="3.5" fill="#FFFFFF" fill-opacity="0.7" />
+  <path d="M216 92 L204 150" stroke="#007A7C" stroke-width="6" stroke-linecap="round" />
+</svg>

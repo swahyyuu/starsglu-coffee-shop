@@ -251,3 +251,18 @@
 - [x] **Item #8 (Developer-Only Filtered & Paginated History Audits):** Enforced `DEVELOPER`-only (`403` + hidden UI for `ADMIN`) on Sales History Audit & Staff History Audit with `All`, `Specific Date` (WIB), `From Date – To Date` (WIB), and pagination (`Previous`/`Next`).
 - [x] **Item #9 (Order Inspect Arrow Pagination):** Added compact `<` / `>` (`Page X of Y`) pagination (`4` rows/page) for order line items and History Audit timeline in `AdminOrdersPage.tsx` and `AuditDrawer.tsx`.
 - [x] **Item #14 (Demo Seed & Root `README.md`):** Polished idempotent demo data (`seed.ts`, `mocks/db.ts`) and added Quick Start (Local Demo) instructions in `README.md`. Verified: `19/19` unit tests, `46/46` backend Vitest (`7/7` files), `typecheck`/`lint` (`0` warnings)/`build` across `shared/`, `backend/`, `frontend/`, `48/48` Playwright `@mock`, `8/8` Playwright `@live` (`USE_MOCKS=false`), and incremental `/graphify` (`914` nodes, `2344` edges, `0` cycles, `0` boundary violations).
+
+---
+
+## Epic 3.7 — Stage 2.5: V1.3 Enhancement Backlog (`#1–#13`)
+
+### Batch 2.5J — Customer Cart Drawer, Menu Pagination, Editable Universal QR & Tables UX (`#2, #8, #10, #11, #12, #13`)
+- [x] **Item #2 (Realistic Cafe Demo Seed Data):** Expand idempotent `backend/src/infra/seed.ts` and MSW `frontend/src/mocks/db.ts` with `12+` products across categories, labeled tables `T01–T20`, realistic customer names/customizations/notes, and multi-day orders + human-readable audits.
+- [x] **Item #8 (Admin Tables & QR Search & Pagination):** Add search (by table code, label, or status) and client-side pagination (`8` per page, resetting to page `1` on search) in `AdminTablesPage.tsx`.
+- [x] **Item #10 (Customer Cart Drawer & Direct Item Editing):** Add accessible Cart trigger with live item count/subtotal badge on `/menu` opening a Customer Cart Drawer supporting quantity adjustment, removal feedback, and pre-populated `ProductDetailDrawer` editing without duplicates (synced with `/checkout`).
+- [x] **Item #11 (Customer Menu Pagination):** Add clean client-side pagination (`6` items per page, Previous/Page/Next + `Showing X–Y of Z items`, resetting to page `1` on category/search/filter changes without URL query-param pollution) in `MenuPage.tsx`.
+- [x] **Item #12 (Editable Universal In-Café QR Target URL):** Add `007_store_qr_base_url.sql`, `@starsglu/contracts` normalization/validation, `settings`/`tables` API & MSW support, and editable **Save URL** / **Reset to Default Origin** controls in `AdminTablesPage.tsx` driving all `?table=<TABLE_CODE>` QRs.
+- [x] **Item #13 (Consolidated Table "More Action" Portal Menu & Table Labels):** Consolidate `QR`, `Edit` (code + label/display name), `Deactivate` / `Activate`, and `Delete` into an accessible portal `More Action` dropdown menu per table card, keeping mandatory confirmation modals on `Delete` and `Deactivate`. *(Verified Batch 2.5J: `21/21` unit tests, `7/7` backend Vitest files / `47/47` tests, `typecheck`/`lint` (`0` warnings)/`build` across `shared/`, `backend/`, `frontend/`, `50/50` Playwright `@mock`, and `8/8` Playwright `@live` (`USE_MOCKS=false`).)*
+
+### Batch 2.5K — Queued V1.3 Backlog (`#1, #3, #4, #5, #6, #7, #9`)
+- [ ] **Items #1, #3, #4, #5, #6, #7, #9:** Tracked V1.3 enhancement items deferred to Batch 2.5K.

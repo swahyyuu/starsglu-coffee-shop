@@ -6,6 +6,7 @@ import { BrandMark } from '../components/BrandMark';
 export interface CustomerShellProps {
   children: ReactNode;
   variant?: 'landing' | 'menu' | 'narrow';
+  headerActions?: ReactNode;
   stickyToolbar?: ReactNode;
   bottomBar?: ReactNode;
   showFooter?: boolean;
@@ -20,6 +21,7 @@ const CONTAINER_WIDTH_BY_VARIANT: Record<NonNullable<CustomerShellProps['variant
 export function CustomerShell({
   children,
   variant = 'menu',
+  headerActions,
   stickyToolbar,
   bottomBar,
   showFooter = true,
@@ -79,6 +81,8 @@ export function CustomerShell({
               <ReceiptText className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
               <span>Check Order</span>
             </NavLink>
+
+            {headerActions}
           </nav>
         </div>
 

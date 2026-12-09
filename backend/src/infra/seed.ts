@@ -28,6 +28,23 @@ const PROD_COLD_BREW_TONIC_ID = '22222222-2222-4222-8222-222222222207';
 const PROD_HOJICHA_ID = '22222222-2222-4222-8222-222222222208';
 const PROD_CHOC_TART_ID = '22222222-2222-4222-8222-222222222209';
 const PROD_ALMOND_FINANCIER_ID = '22222222-2222-4222-8222-222222222210';
+const PROD_OAT_HAZELNUT_ID = '22222222-2222-4222-8222-222222222211';
+const PROD_YUZU_TEA_ID = '22222222-2222-4222-8222-222222222212';
+
+const TABLE_LABELS: Record<string, string> = {
+  T01: 'Window Seat 01',
+  T02: 'Window Seat 02',
+  T03: 'Bar Counter 01',
+  T04: 'Bar Counter 02',
+  T05: 'Cozy Corner 01',
+  T06: 'Cozy Corner 02',
+  T07: 'Lounge Sofa 01',
+  T08: 'Lounge Sofa 02',
+  T09: 'Garden Patio 01',
+  T10: 'Garden Patio 02',
+  T11: 'Study Nook 01',
+  T12: 'Study Nook 02',
+};
 
 const COUPON_STARS20_ID = '33333333-3333-4333-8333-333333333301';
 const COUPON_FLASH10_ID = '33333333-3333-4333-8333-333333333302';
@@ -323,6 +340,28 @@ const SEED_PRODUCTS: SeedProduct[] = [
     imageUrl: '/images/almond-financier.svg',
     optionGroups: buildPastryOptionGroups('000010'),
   },
+  {
+    id: PROD_OAT_HAZELNUT_ID,
+    categoryId: CAT_COFFEE_ID,
+    categoryName: 'Coffee',
+    name: 'Iced Oat Hazelnut Latte',
+    description: 'Roasted Piedmont hazelnut espresso poured over creamy barista oat milk.',
+    priceIdr: 38_000,
+    imageKey: 'products/oat-hazelnut-latte.svg',
+    imageUrl: '/images/oat-hazelnut-latte.svg',
+    optionGroups: buildBeverageOptionGroups('000011'),
+  },
+  {
+    id: PROD_YUZU_TEA_ID,
+    categoryId: CAT_NON_COFFEE_ID,
+    categoryName: 'Non-Coffee',
+    name: 'Yuzu Sparkling Tea',
+    description: 'Fragrant Japanese yuzu citrus layered over chilled jasmine green tea.',
+    priceIdr: 31_000,
+    imageKey: 'products/yuzu-sparkling-tea.svg',
+    imageUrl: '/images/yuzu-sparkling-tea.svg',
+    optionGroups: buildBeverageOptionGroups('000012'),
+  },
 ];
 
 interface SeedOrderItemSpec {
@@ -371,7 +410,7 @@ function buildSeedOrders(): SeedOrderSpec[] {
       invoiceSuffix: 'SD2345',
       source: 'CUSTOMER_QR',
       tableCode: 'T01',
-      customerName: 'Andi Wijaya',
+      customerName: 'Budi Santoso',
       orderStatus: 'COMPLETED',
       paymentMethod: 'QR',
       applyCashRounding: false,
@@ -403,14 +442,21 @@ function buildSeedOrders(): SeedOrderSpec[] {
               price_delta_idr: 6_000,
             },
           ],
-          optionalRequest: 'Less ice please',
+          optionalRequest: 'Less ice, oat milk',
         },
         {
           id: '99999999-9999-4999-8999-999999999902',
           productId: PROD_CROISSANT_ID,
           quantity: 1,
-          options: [],
-          optionalRequest: null,
+          options: [
+            {
+              group_name: 'Serving',
+              option_id: '66666666-6666-4666-8666-000005000101',
+              option_name: 'Warmed',
+              price_delta_idr: 0,
+            },
+          ],
+          optionalRequest: 'Warm up croissant',
         },
       ],
     },
@@ -421,7 +467,7 @@ function buildSeedOrders(): SeedOrderSpec[] {
       invoiceSuffix: 'SD3456',
       source: 'CUSTOMER_QR',
       tableCode: 'T04',
-      customerName: 'Bima Santoso',
+      customerName: 'Nadia Putri',
       orderStatus: 'COMPLETED',
       paymentMethod: 'CASH',
       applyCashRounding: true,
@@ -439,8 +485,15 @@ function buildSeedOrders(): SeedOrderSpec[] {
           id: '99999999-9999-4999-8999-999999999903',
           productId: PROD_CARAMEL_MACCHIATO_ID,
           quantity: 2,
-          options: [],
-          optionalRequest: null,
+          options: [
+            {
+              group_name: 'Temperature',
+              option_id: '66666666-6666-4666-8666-000006000101',
+              option_name: 'Hot',
+              price_delta_idr: 0,
+            },
+          ],
+          optionalRequest: 'Extra hot, separate sugar',
         },
       ],
     },
@@ -451,7 +504,7 @@ function buildSeedOrders(): SeedOrderSpec[] {
       invoiceSuffix: 'SD4567',
       source: 'CASHIER_WALK_IN',
       tableCode: 'TAKE_AWAY',
-      customerName: 'Citra Lestari',
+      customerName: 'Dimas Pratama',
       orderStatus: 'COMPLETED',
       paymentMethod: 'QR',
       applyCashRounding: false,
@@ -470,7 +523,7 @@ function buildSeedOrders(): SeedOrderSpec[] {
           productId: PROD_COLD_BREW_TONIC_ID,
           quantity: 1,
           options: [],
-          optionalRequest: null,
+          optionalRequest: 'Less ice, slice of orange',
         },
         {
           id: '99999999-9999-4999-8999-999999999905',
@@ -488,7 +541,7 @@ function buildSeedOrders(): SeedOrderSpec[] {
       invoiceSuffix: 'SD5678',
       source: 'CASHIER_WALK_IN',
       tableCode: 'COUNTER',
-      customerName: 'Dewi Anggraini',
+      customerName: 'Ayu Lestari',
       orderStatus: 'COMPLETED',
       paymentMethod: 'CASH',
       applyCashRounding: true,
@@ -507,14 +560,14 @@ function buildSeedOrders(): SeedOrderSpec[] {
           productId: PROD_HOJICHA_ID,
           quantity: 1,
           options: [],
-          optionalRequest: null,
+          optionalRequest: 'Less sugar',
         },
         {
           id: '99999999-9999-4999-8999-999999999907',
           productId: PROD_ALMOND_FINANCIER_ID,
           quantity: 1,
           options: [],
-          optionalRequest: 'Warmed',
+          optionalRequest: 'Warm up croissant',
         },
       ],
     },
@@ -525,7 +578,7 @@ function buildSeedOrders(): SeedOrderSpec[] {
       invoiceSuffix: 'SD6789',
       source: 'CUSTOMER_QR',
       tableCode: 'T08',
-      customerName: 'Eko Prasetyo',
+      customerName: 'Fajar Hidayat',
       orderStatus: 'COMPLETED',
       paymentMethod: 'CASH',
       applyCashRounding: false,
@@ -544,7 +597,7 @@ function buildSeedOrders(): SeedOrderSpec[] {
           productId: PROD_AMERICANO_ID,
           quantity: 1,
           options: [],
-          optionalRequest: null,
+          optionalRequest: 'Extra hot, separate sugar',
         },
       ],
     },
@@ -555,7 +608,7 @@ function buildSeedOrders(): SeedOrderSpec[] {
       invoiceSuffix: 'SD7892',
       source: 'CUSTOMER_QR',
       tableCode: 'T03',
-      customerName: 'Farah Nabila',
+      customerName: 'Citra Dewi',
       orderStatus: 'READY',
       paymentMethod: 'CASH',
       applyCashRounding: true,
@@ -574,14 +627,14 @@ function buildSeedOrders(): SeedOrderSpec[] {
           productId: PROD_MATCHA_ID,
           quantity: 1,
           options: [],
-          optionalRequest: null,
+          optionalRequest: 'Less ice, oat milk',
         },
         {
           id: '99999999-9999-4999-8999-999999999910',
           productId: PROD_CROISSANT_ID,
           quantity: 1,
           options: [],
-          optionalRequest: null,
+          optionalRequest: 'Warm up croissant',
         },
       ],
     },
@@ -592,7 +645,7 @@ function buildSeedOrders(): SeedOrderSpec[] {
       invoiceSuffix: 'SD8923',
       source: 'CASHIER_WALK_IN',
       tableCode: 'TAKE_AWAY',
-      customerName: 'Gilang Ramadhan',
+      customerName: 'Hendra Wijaya',
       orderStatus: 'IN_PROGRESS',
       paymentMethod: 'QR',
       applyCashRounding: false,
@@ -622,7 +675,7 @@ function buildSeedOrders(): SeedOrderSpec[] {
       invoiceSuffix: 'SD9234',
       source: 'CUSTOMER_QR',
       tableCode: 'T10',
-      customerName: 'Hana Kusuma',
+      customerName: 'Siti Rahma',
       orderStatus: 'PAID',
       paymentMethod: 'CASH',
       applyCashRounding: true,
@@ -652,7 +705,7 @@ function buildSeedOrders(): SeedOrderSpec[] {
       invoiceSuffix: null,
       source: 'CUSTOMER_QR',
       tableCode: 'T06',
-      customerName: 'Indra Gunawan',
+      customerName: 'Kevin Tan',
       orderStatus: 'WAITING_PAYMENT',
       paymentMethod: 'CASH',
       applyCashRounding: false,
@@ -668,10 +721,17 @@ function buildSeedOrders(): SeedOrderSpec[] {
       items: [
         {
           id: '99999999-9999-4999-8999-999999999913',
-          productId: PROD_CAPPUCCINO_ID,
-          quantity: 2,
+          productId: PROD_OAT_HAZELNUT_ID,
+          quantity: 1,
           options: [],
-          optionalRequest: 'Less sugar',
+          optionalRequest: 'Less ice, oat milk',
+        },
+        {
+          id: '99999999-9999-4999-8999-999999999917',
+          productId: PROD_CAPPUCCINO_ID,
+          quantity: 1,
+          options: [],
+          optionalRequest: 'Extra hot, separate sugar',
         },
       ],
     },
@@ -682,7 +742,7 @@ function buildSeedOrders(): SeedOrderSpec[] {
       invoiceSuffix: null,
       source: 'CASHIER_WALK_IN',
       tableCode: 'TAKE_AWAY',
-      customerName: 'Joko Susanto',
+      customerName: 'Rani Oktaviani',
       orderStatus: 'WAITING_PAYMENT',
       paymentMethod: 'QR',
       applyCashRounding: false,
@@ -705,10 +765,10 @@ function buildSeedOrders(): SeedOrderSpec[] {
         },
         {
           id: '99999999-9999-4999-8999-999999999915',
-          productId: PROD_AMERICANO_ID,
+          productId: PROD_YUZU_TEA_ID,
           quantity: 1,
           options: [],
-          optionalRequest: null,
+          optionalRequest: 'Less ice',
         },
       ],
     },
@@ -719,7 +779,7 @@ function buildSeedOrders(): SeedOrderSpec[] {
       invoiceSuffix: null,
       source: 'CUSTOMER_QR',
       tableCode: 'T09',
-      customerName: 'Kartika Dewi',
+      customerName: 'Dewi Anggraini',
       orderStatus: 'CANCELLED',
       paymentMethod: 'QR',
       applyCashRounding: false,
@@ -740,6 +800,36 @@ function buildSeedOrders(): SeedOrderSpec[] {
           quantity: 1,
           options: [],
           optionalRequest: null,
+        },
+      ],
+    },
+    {
+      id: '88888888-8888-4888-8888-888888888812',
+      orderCode: 'SGC-SEED96',
+      invoiceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12',
+      invoiceSuffix: 'SD9612',
+      source: 'CUSTOMER_QR',
+      tableCode: 'T12',
+      customerName: 'Andi Saputra',
+      orderStatus: 'COMPLETED',
+      paymentMethod: 'QR',
+      applyCashRounding: false,
+      couponId: null,
+      couponCode: null,
+      couponDiscountType: null,
+      couponDiscountValue: 0,
+      couponMinSubtotal: 0,
+      cashReceivedIdr: null,
+      paymentReference: 'QRIS-SEED-12',
+      createdAtIso: '2026-12-01T05:30:00Z',
+      expiresAtIso: '2026-12-01T06:00:00Z',
+      items: [
+        {
+          id: '99999999-9999-4999-8999-999999999918',
+          productId: PROD_OAT_HAZELNUT_ID,
+          quantity: 2,
+          options: [],
+          optionalRequest: 'Less ice, oat milk',
         },
       ],
     },
@@ -785,15 +875,18 @@ export async function seedDatabase(pool: Pool): Promise<void> {
       ],
     );
 
-    // 2. Seed tables T01-T20 + COUNTER + TAKE_AWAY
+    // 2. Seed tables T01-T20 (labeled T01-T12) + COUNTER + TAKE_AWAY
     for (let i = 1; i <= 20; i += 1) {
       const code = `T${String(i).padStart(2, '0')}`;
       const id = `77777777-7777-4777-8777-${String(i).padStart(12, '0')}`;
+      const label = TABLE_LABELS[code] ?? null;
       await client.query(
-        `INSERT INTO cafe_tables (id, table_code, is_active)
-         VALUES ($1, $2, TRUE)
-         ON CONFLICT (table_code) DO NOTHING`,
-        [id, code],
+        `INSERT INTO cafe_tables (id, table_code, label, is_active)
+         VALUES ($1, $2, $3, TRUE)
+         ON CONFLICT (table_code) DO UPDATE
+         SET label = COALESCE(cafe_tables.label, EXCLUDED.label),
+             is_active = TRUE`,
+        [id, code, label],
       );
     }
     await client.query(
@@ -1166,6 +1259,36 @@ export async function seedDatabase(pool: Pool): Promise<void> {
       );
 
       if (isPaid) {
+        if (idx === 0) {
+          await client.query(
+            `INSERT INTO order_audit_logs (
+               id, order_id, actor_type, actor_user_id, actor_full_name, actor_role, action,
+               before_snapshot_json, after_snapshot_json, metadata_json, created_at
+             ) VALUES (
+               $1, $2, 'STAFF', $3, $4, 'CASHIER', 'ORDER_EDITED_BY_CASHIER',
+               $5::jsonb, $6::jsonb, $7::jsonb, $8
+             )
+             ON CONFLICT (id) DO NOTHING`,
+            [
+              `bbbbbbbb-bbbb-4bbb-8bbb-0000000003${auditSuffix}`,
+              orderSpec.id,
+              STAFF_CASHIER_ID,
+              STAFF_CASHIER_FULL_NAME,
+              JSON.stringify({
+                table_code: orderSpec.tableCode,
+                subtotal_idr: 38_000,
+                items: [{ name: 'Cappuccino Latte', qty: 1 }],
+              }),
+              JSON.stringify({
+                table_code: orderSpec.tableCode,
+                subtotal_idr: totals.subtotal_idr,
+                items: resolvedItems.map((i) => ({ name: i.productName, qty: i.quantity })),
+              }),
+              JSON.stringify({ note: 'Customer added Butter Croissant (warmed) at counter' }),
+              orderSpec.createdAtIso,
+            ],
+          );
+        }
         const wibDate = formatWibDateKey(new Date(orderSpec.createdAtIso));
         const seededInvoiceNumber = orderSpec.invoiceSuffix
           ? `INV-${wibDate}-${orderSpec.invoiceSuffix}`

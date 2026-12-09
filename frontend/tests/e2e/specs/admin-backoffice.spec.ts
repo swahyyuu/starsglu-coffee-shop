@@ -274,7 +274,7 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     });
     expect(adminSalesAuditProbe).toBe(403);
 
-    // Journey 7 (Tables & Universal /menu QR + Item #21: Delete even when used by historical orders)
+    // Journey 7 (Tables & Universal /menu QR + Batch 2.5J #8, #12, #13 + Item #21 safe delete)
     await admin.navigateSidebar('Tables & QR');
     await expect(page).toHaveURL(/\/admin\/tables/);
     const origin = new URL(page.url()).origin;
@@ -283,26 +283,78 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await expect(page.getByTestId('table-card-COUNTER')).toHaveCount(0);
     await expect(page.getByTestId('table-card-TAKE_AWAY')).toHaveCount(0);
 
+    // Item #8: Pagination (8 tables per page across T01-T20) & search resetting to page 1
+    await expect(page.getByTestId('tables-pagination')).toContainText('Showing 1–8 of 20 tables · Page 1 of 3');
+    await page.getByRole('button', { name: 'Tables page 2', exact: true }).click();
+    await expect(page.getByTestId('tables-pagination')).toContainText('Showing 9–16 of 20 tables · Page 2 of 3');
+    await expect(page.getByTestId('table-card-T12')).toContainText('Study Nook 02');
+    await page.getByTestId('tables-search-input').fill('Window Seat');
+    await expect(page.getByTestId('tables-pagination')).toContainText('Showing 1–2 of 2 tables · Page 1 of 1');
+    await expect(page.getByTestId('table-card-T01')).toBeVisible();
+    await page.getByRole('button', { name: 'Clear table search', exact: true }).click();
+    await expect(page.getByTestId('tables-pagination')).toContainText('Page 1 of 3');
+
+    // Item #12: Editable Universal QR Target URL normalizes & propagates to all table QRs + Reset to Default Origin
+    await page.getByTestId('universal-qr-target-input').fill('invalid-url');
+    await page.getByTestId('save-universal-qr-btn').click();
+    await expect(page.getByTestId('universal-qr-url-error')).toBeVisible();
+
+    await page.getByTestId('universal-qr-target-input').fill('https://cafe.starsglu.com/menu/?stale=1');
+    await page.getByTestId('save-universal-qr-btn').click();
+    await expect(page.getByTestId('universal-qr-target-display')).toHaveText(
+      'https://cafe.starsglu.com/menu',
+    );
+    await expect(page.getByTestId('table-card-T04')).toContainText(
+      'https://cafe.starsglu.com/menu?table=T04',
+    );
+
+    // Newly added table T21 derives its QR directly from the saved Universal QR target
     await page.getByRole('button', { name: /Add Table/i }).click();
     await page.getByLabel('Table Code').fill('T21');
+    await page.getByLabel(/Table Label/i).fill('Rooftop Corner');
     await page.getByRole('button', { name: 'Save Table', exact: true }).click();
     const qrModal = page.getByTestId('table-qr-modal');
     await expect(qrModal).toBeVisible();
-    await expect(qrModal).toContainText(`${origin}/menu?table=T21`);
+    await expect(qrModal).toContainText('https://cafe.starsglu.com/menu?table=T21');
     await expect(qrModal.locator('svg[role="img"]')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Download QR SVG', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(qrModal).toBeHidden();
     await expect(page.getByTestId('table-card-T21')).toBeVisible();
+    await expect(page.getByTestId('table-card-T21')).toContainText('Rooftop Corner');
 
-    // Unused table T21 can be deleted cleanly
-    await page.getByRole('button', { name: 'Delete table T21', exact: true }).click();
+    // Reset Universal QR Target back to default origin and verify propagation
+    await page.getByTestId('reset-universal-qr-btn').click();
+    await expect(page.getByTestId('universal-qr-target-display')).toHaveText(`${origin}/menu`);
+
+    // Item #13: Consolidated More Action dropdown menu (QR, Edit label, Deactivate confirmation, Delete confirmation)
+    await admin.openTableMoreAction('T21');
+    await page.getByTestId('table-menu-edit-T21').click();
+    await page.getByLabel(/Table Label/i).fill('Rooftop VIP');
+    await page.getByRole('button', { name: 'Save Table', exact: true }).click();
+    await expect(page.getByTestId('table-card-T21')).toContainText('Rooftop VIP');
+
+    await admin.openTableMoreAction('T21');
+    await page.getByTestId('table-menu-toggle-T21').click();
+    await expect(page.getByTestId('deactivate-table-modal')).toBeVisible();
+    await page.getByRole('button', { name: 'Confirm Deactivate', exact: true }).click();
+    await expect(page.getByTestId('table-card-T21')).toContainText('Inactive');
+
+    await admin.openTableMoreAction('T21');
+    await page.getByTestId('table-menu-toggle-T21').click();
+    await expect(page.getByTestId('table-card-T21')).toContainText('Active');
+
+    // Unused table T21 can be deleted cleanly via More Action -> Delete
+    await admin.openTableMoreAction('T21');
+    await page.getByTestId('table-menu-delete-T21').click();
     await expect(page.getByTestId('delete-table-modal')).toBeVisible();
     await page.getByRole('button', { name: 'Confirm Delete', exact: true }).click();
     await expect(page.getByTestId('table-card-T21')).toHaveCount(0);
 
     // Item #21: Used table T02 (referenced by completedOrder SGC-4M7P3Q) can also be deleted while preserving historical order
-    await page.getByRole('button', { name: 'Delete table T02', exact: true }).click();
+    await page.getByRole('button', { name: 'Tables page 1', exact: true }).click();
+    await admin.openTableMoreAction('T02');
+    await page.getByTestId('table-menu-delete-T02').click();
     await expect(page.getByTestId('delete-table-modal')).toBeVisible();
     await page.getByRole('button', { name: 'Confirm Delete', exact: true }).click();
     await expect(page.getByTestId('table-card-T02')).toHaveCount(0);

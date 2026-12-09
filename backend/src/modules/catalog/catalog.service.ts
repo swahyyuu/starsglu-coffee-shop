@@ -362,7 +362,7 @@ export async function getPublicMenu(pool: Pool, filters: MenuQueryFilters): Prom
     ),
     loadProductsWithOptions(pool, { onlyActiveCategories: true, orderBy: 'recommended' }),
     pool.query<TableDto>(
-      `SELECT id, table_code, is_active
+      `SELECT id, table_code, label, is_active
        FROM cafe_tables
        WHERE is_active = TRUE AND table_code NOT IN ('COUNTER', 'TAKE_AWAY')
        ORDER BY table_code ASC`,

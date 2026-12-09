@@ -2,6 +2,7 @@ import { http, HttpResponse } from 'msw';
 import {
   adminTotpConfirmRequestSchema,
   base32Encode,
+  buildPerTableQrUrl,
   buildTotpOtpAuthUrl,
   createCouponRequestSchema,
   createOrderRequestSchema,
@@ -23,6 +24,8 @@ import {
   updateStaffRequestSchema,
   updateStaffStatusRequestSchema,
   updateStoreSettingsRequestSchema,
+  updateUniversalQrTargetRequestSchema,
+  validateAndNormalizeQrTargetUrl,
   verifyOtpRequestSchema,
   verifyPaymentRequestSchema,
   verifyTotpCode,
@@ -1032,11 +1035,31 @@ export const handlers = [
     const body = await request.json().catch(() => null);
     const parsed = updateStoreSettingsRequestSchema.safeParse(body);
     if (!parsed.success) {
-      return jsonError(400, 'VALIDATION_ERROR', 'Service charge must be a non-negative integer IDR.');
+      return jsonError(
+        400,
+        'VALIDATION_ERROR',
+        parsed.error.issues[0]?.message ?? 'Invalid store settings payload.',
+      );
     }
     const db = getMockDb();
+    let nextQrBaseUrl = db.storeSettings.qr_base_url ?? null;
+    if (parsed.data.qr_base_url !== undefined) {
+      if (parsed.data.qr_base_url === null || parsed.data.qr_base_url.trim() === '') {
+        nextQrBaseUrl = null;
+      } else {
+        const checked = validateAndNormalizeQrTargetUrl(parsed.data.qr_base_url);
+        if (!checked.ok) {
+          return jsonError(400, 'INVALID_QR_TARGET_URL', checked.message);
+        }
+        nextQrBaseUrl = checked.url;
+      }
+    }
     db.storeSettings = {
-      service_charge_idr: parsed.data.service_charge_idr,
+      service_charge_idr:
+        parsed.data.service_charge_idr !== undefined
+          ? parsed.data.service_charge_idr
+          : db.storeSettings.service_charge_idr,
+      qr_base_url: nextQrBaseUrl,
       updated_by: auth.user.id,
       updated_at: new Date().toISOString(),
     };
@@ -1269,15 +1292,62 @@ export const handlers = [
   http.get('/api/v1/admin/tables', () => {
     const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
-    const baseMenuUrl = `${resolvePublicAppOrigin()}/menu`;
+    const db = getMockDb();
+    const savedBase = db.storeSettings.qr_base_url ?? null;
+    const baseMenuUrl = savedBase ?? `${resolvePublicAppOrigin()}/menu`;
     return HttpResponse.json({
-      tables: getMockDb()
-        .tables.filter((t) => t.table_code !== 'COUNTER' && t.table_code !== 'TAKE_AWAY')
+      tables: db.tables
+        .filter((t) => t.table_code !== 'COUNTER' && t.table_code !== 'TAKE_AWAY')
         .map((t) => ({
           ...t,
-          qr_target: `${baseMenuUrl}?table=${encodeURIComponent(t.table_code)}`,
+          qr_target: buildPerTableQrUrl(baseMenuUrl, t.table_code),
         })),
+      universal_qr_url: baseMenuUrl,
       universal_qr_target: baseMenuUrl,
+      qr_base_url: savedBase,
+    });
+  }),
+
+  http.put('/api/v1/admin/tables/universal-qr', async ({ request }) => {
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
+    if ('response' in auth) return auth.response;
+    const body = await request.json().catch(() => null);
+    const parsed = updateUniversalQrTargetRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonError(
+        400,
+        'INVALID_QR_TARGET_URL',
+        parsed.error.issues[0]?.message ?? 'Invalid Universal QR target URL.',
+      );
+    }
+
+    let nextQrBaseUrl: string | null = null;
+    if (parsed.data.qr_base_url !== null && parsed.data.qr_base_url.trim() !== '') {
+      const checked = validateAndNormalizeQrTargetUrl(parsed.data.qr_base_url);
+      if (!checked.ok) {
+        return jsonError(400, 'INVALID_QR_TARGET_URL', checked.message);
+      }
+      nextQrBaseUrl = checked.url;
+    }
+
+    const db = getMockDb();
+    db.storeSettings = {
+      ...db.storeSettings,
+      qr_base_url: nextQrBaseUrl,
+      updated_by: auth.user.id,
+      updated_at: new Date().toISOString(),
+    };
+    const baseMenuUrl = nextQrBaseUrl ?? `${resolvePublicAppOrigin()}/menu`;
+    return HttpResponse.json({
+      tables: db.tables
+        .filter((t) => t.table_code !== 'COUNTER' && t.table_code !== 'TAKE_AWAY')
+        .map((t) => ({
+          ...t,
+          qr_target: buildPerTableQrUrl(baseMenuUrl, t.table_code),
+        })),
+      universal_qr_url: baseMenuUrl,
+      universal_qr_target: baseMenuUrl,
+      qr_base_url: nextQrBaseUrl,
     });
   }),
 
@@ -1287,6 +1357,7 @@ export const handlers = [
     const db = getMockDb();
     const body = (await request.json().catch(() => ({}))) as {
       table_code?: string;
+      label?: string | null;
       is_active?: boolean;
     };
     const code = (body.table_code ?? '').trim().toUpperCase();
@@ -1296,16 +1367,19 @@ export const handlers = [
     if (db.tables.some((t) => t.table_code === code)) {
       return jsonError(409, 'TABLE_EXISTS', `Table ${code} already exists.`);
     }
+    const cleanLabel = typeof body.label === 'string' && body.label.trim() ? body.label.trim().slice(0, 60) : null;
     const created = {
       id: crypto.randomUUID(),
       table_code: code,
+      label: cleanLabel,
       is_active: body.is_active ?? true,
     };
     db.tables.push(created);
+    const baseMenuUrl = db.storeSettings.qr_base_url ?? `${resolvePublicAppOrigin()}/menu`;
     return HttpResponse.json(
       code === 'COUNTER' || code === 'TAKE_AWAY'
         ? created
-        : { ...created, qr_target: `${resolvePublicAppOrigin()}/menu?table=${encodeURIComponent(code)}` },
+        : { ...created, qr_target: buildPerTableQrUrl(baseMenuUrl, code) },
       { status: 201 },
     );
   }),
@@ -1318,6 +1392,7 @@ export const handlers = [
     if (!table) return jsonError(404, 'TABLE_NOT_FOUND', 'Table not found');
     const body = (await request.json().catch(() => ({}))) as {
       table_code?: string;
+      label?: string | null;
       is_active?: boolean;
     };
     if (body.table_code !== undefined) {
@@ -1329,6 +1404,12 @@ export const handlers = [
         return jsonError(409, 'TABLE_EXISTS', `Table ${code} already exists.`);
       }
       table.table_code = code;
+    }
+    if (body.label !== undefined) {
+      table.label =
+        typeof body.label === 'string' && body.label.trim()
+          ? body.label.trim().slice(0, 60)
+          : null;
     }
     if (typeof body.is_active === 'boolean') table.is_active = body.is_active;
     return HttpResponse.json(table);
