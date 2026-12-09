@@ -13,7 +13,10 @@ async function loginCashierApi(request: APIRequestContext): Promise<void> {
     data: { username: CASHIER_USER, password: CASHIER_PASS },
   });
   expect(step1.status()).toBe(200);
-  const challenge = (await step1.json()) as { status: string; challenge_token: string };
+  const challenge = (await step1.json()) as { status: string; challenge_token?: string };
+  if (challenge.status === 'AUTHENTICATED') {
+    return;
+  }
   expect(challenge.status).toBe('TOTP_REQUIRED');
 
   const step2 = await request.post('/api/v1/auth/totp/verify', {

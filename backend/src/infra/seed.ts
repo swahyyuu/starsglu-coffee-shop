@@ -38,13 +38,9 @@ const STAFF_DEV_ID = '44444444-4444-4444-8444-444444444400';
 const STAFF_ADMIN_ID = '44444444-4444-4444-8444-444444444401';
 const STAFF_CASHIER_ID = '44444444-4444-4444-8444-444444444402';
 
-// Non-production deterministic test TOTP secrets (only seeded when NODE_ENV !== 'production')
-const SEED_DEV_TOTP_SECRET =
-  process.env.SEED_DEV_TOTP_SECRET ?? 'STARSGLUDEV2FASECRETTESTKEY23456';
-const SEED_ADMIN_TOTP_SECRET =
-  process.env.SEED_ADMIN_TOTP_SECRET ?? 'STARSGLUADM2FASECRETTESTKEY23456';
-const SEED_CASHIER_TOTP_SECRET =
-  process.env.SEED_CASHIER_TOTP_SECRET ?? 'STARSGLUPOS2FASECRETTESTKEY23456';
+const STAFF_DEV_FULL_NAME = 'Raka Pratama';
+const STAFF_ADMIN_FULL_NAME = 'Sari Wulandari';
+const STAFF_CASHIER_FULL_NAME = 'Rina Kusuma';
 
 interface SeedOption {
   id: string;
@@ -348,6 +344,7 @@ interface SeedOrderSpec {
   orderStatus: OrderStatus;
   paymentMethod: PaymentMethod;
   applyCashRounding: boolean;
+  cancelReason?: string | null;
   couponId: string | null;
   couponCode: string | null;
   couponDiscountType: 'PERCENT' | 'FIXED' | null;
@@ -715,6 +712,37 @@ function buildSeedOrders(): SeedOrderSpec[] {
         },
       ],
     },
+    {
+      id: '88888888-8888-4888-8888-888888888811',
+      orderCode: 'SGC-SEED95',
+      invoiceId: null,
+      invoiceSuffix: null,
+      source: 'CUSTOMER_QR',
+      tableCode: 'T09',
+      customerName: 'Kartika Dewi',
+      orderStatus: 'CANCELLED',
+      paymentMethod: 'QR',
+      applyCashRounding: false,
+      cancelReason: 'AUTO_CANCELLED_UNPAID_30M',
+      couponId: null,
+      couponCode: null,
+      couponDiscountType: null,
+      couponDiscountValue: 0,
+      couponMinSubtotal: 0,
+      cashReceivedIdr: null,
+      paymentReference: null,
+      createdAtIso: isoAgo(180),
+      expiresAtIso: isoAgo(150),
+      items: [
+        {
+          id: '99999999-9999-4999-8999-999999999916',
+          productId: PROD_AMERICANO_ID,
+          quantity: 1,
+          options: [],
+          optionalRequest: null,
+        },
+      ],
+    },
   ];
 }
 
@@ -728,31 +756,22 @@ export async function seedDatabase(pool: Pool): Promise<void> {
   const productById = new Map(SEED_PRODUCTS.map((p) => [p.id, p]));
   const seedOrders = buildSeedOrders();
 
-  const isProduction = process.env.NODE_ENV === 'production';
-
   await withTransaction(pool, async (client) => {
-    // 1. Seed default ACTIVE 3-tier RBAC staff accounts (non-production includes deterministic test TOTP secrets)
+    // 1. Seed default ACTIVE 3-tier RBAC staff accounts (totp_enabled = FALSE on boot for opt-in 2FA via Admin Staff)
     await client.query(
       `INSERT INTO staff_users (
          id, username, email, phone_number, full_name, role, password_hash, status, email_verified_at,
-         totp_secret, totp_enabled, totp_enrolled_at
+         totp_secret, totp_enabled, totp_enrolled_at, totp_backup_codes_hash
        ) VALUES
-         ($1, 'developer', 'developer@starsglu.id', '081200000001', 'Alex Developer', 'DEVELOPER', $2, 'ACTIVE', NOW(), $7, $10, CASE WHEN $10 THEN NOW() ELSE NULL END),
-         ($3, 'admin', 'admin@starsglu.id', '081234567890', 'Sari Admin', 'ADMIN', $4, 'ACTIVE', NOW(), $8, $10, CASE WHEN $10 THEN NOW() ELSE NULL END),
-         ($5, 'cashier', 'cashier@starsglu.id', '081298765432', 'Rina Cashier', 'CASHIER', $6, 'ACTIVE', NOW(), $9, $10, CASE WHEN $10 THEN NOW() ELSE NULL END)
+         ($1, 'developer', 'developer@starsglu.id', '081200000001', $7, 'DEVELOPER', $2, 'ACTIVE', NOW(), NULL, FALSE, NULL, '[]'::jsonb),
+         ($3, 'admin', 'admin@starsglu.id', '081234567890', $8, 'ADMIN', $4, 'ACTIVE', NOW(), NULL, FALSE, NULL, '[]'::jsonb),
+         ($5, 'cashier', 'cashier@starsglu.id', '081298765432', $9, 'CASHIER', $6, 'ACTIVE', NOW(), NULL, FALSE, NULL, '[]'::jsonb)
        ON CONFLICT (username) DO UPDATE
-       SET totp_secret = CASE
-             WHEN $10 AND staff_users.totp_secret IS NULL THEN EXCLUDED.totp_secret
-             ELSE staff_users.totp_secret
-           END,
-           totp_enabled = CASE
-             WHEN $10 AND staff_users.totp_secret IS NULL THEN EXCLUDED.totp_enabled
-             ELSE staff_users.totp_enabled
-           END,
-           totp_enrolled_at = CASE
-             WHEN $10 AND staff_users.totp_secret IS NULL THEN EXCLUDED.totp_enrolled_at
-             ELSE staff_users.totp_enrolled_at
-           END`,
+       SET full_name = EXCLUDED.full_name,
+           totp_secret = NULL,
+           totp_enabled = FALSE,
+           totp_enrolled_at = NULL,
+           totp_backup_codes_hash = '[]'::jsonb`,
       [
         STAFF_DEV_ID,
         devHash,
@@ -760,10 +779,9 @@ export async function seedDatabase(pool: Pool): Promise<void> {
         adminHash,
         STAFF_CASHIER_ID,
         cashierHash,
-        isProduction ? null : SEED_DEV_TOTP_SECRET,
-        isProduction ? null : SEED_ADMIN_TOTP_SECRET,
-        isProduction ? null : SEED_CASHIER_TOTP_SECRET,
-        !isProduction,
+        STAFF_DEV_FULL_NAME,
+        STAFF_ADMIN_FULL_NAME,
+        STAFF_CASHIER_FULL_NAME,
       ],
     );
 
@@ -916,19 +934,20 @@ export async function seedDatabase(pool: Pool): Promise<void> {
         DEFAULT_SERVICE_CHARGE_IDR,
       );
       const netProductSalesIdr = totals.subtotal_idr - totals.discount_idr;
-      const isPaid = orderSpec.orderStatus !== 'WAITING_PAYMENT';
+      const isCancelled = orderSpec.orderStatus === 'CANCELLED';
+      const isPaid = orderSpec.orderStatus !== 'WAITING_PAYMENT' && !isCancelled;
 
       const orderInsert = await client.query<{ id: string }>(
         `INSERT INTO orders (
            id, slip_code, receipt_lookup_code, source, table_code, customer_name,
            order_status, payment_status, payment_method, coupon_id, coupon_code_snapshot,
            subtotal_idr, discount_idr, service_charge_idr, taxable_idr, tax_idr, pre_rounding_total_idr,
-           rounding_adjustment_idr, final_total_idr, expires_at, paid_at, created_at, updated_at
+           rounding_adjustment_idr, final_total_idr, cancel_reason, expires_at, paid_at, created_at, updated_at
          ) VALUES (
            $1, $2, $2, $3, $4, $5,
            $6, $7, $8, $9, $10,
            $11, $12, $13, $14, $15, $16,
-           $17, $18, $19, $20, $21, $21
+           $17, $18, $19, $20, $21, $22, $22
          )
          ON CONFLICT (id) DO NOTHING
          RETURNING id`,
@@ -951,6 +970,7 @@ export async function seedDatabase(pool: Pool): Promise<void> {
           totals.pre_rounding_total_idr,
           totals.rounding_adjustment_idr,
           totals.final_total_idr,
+          orderSpec.cancelReason ?? null,
           orderSpec.expiresAtIso,
           isPaid ? orderSpec.createdAtIso : null,
           orderSpec.createdAtIso,
@@ -964,7 +984,7 @@ export async function seedDatabase(pool: Pool): Promise<void> {
            WHERE id = $1 AND (slip_code <> $2 OR receipt_lookup_code IS DISTINCT FROM $2)`,
           [orderSpec.id, orderSpec.orderCode],
         );
-        if (!isPaid) {
+        if (!isPaid && !isCancelled) {
           // Keep seeded WAITING_PAYMENT fixtures active across multi-day test runs
           await client.query(
             `UPDATE orders SET expires_at = $2
@@ -1112,53 +1132,119 @@ export async function seedDatabase(pool: Pool): Promise<void> {
       }
 
       const auditSuffix = String(idx + 1).padStart(2, '0');
+      const createdByWalkIn = orderSpec.source === 'CASHIER_WALK_IN';
       await client.query(
         `INSERT INTO order_audit_logs (
-           id, order_id, actor_type, actor_user_id, actor_role, action,
+           id, order_id, actor_type, actor_user_id, actor_full_name, actor_role, action,
            before_snapshot_json, after_snapshot_json, metadata_json, created_at
          ) VALUES (
-           $1, $2, $3, $4, $5, 'ORDER_CREATED',
-           NULL, $6::jsonb, NULL, $7
+           $1, $2, $3, $4, $5, $6, 'ORDER_CREATED',
+           NULL, $7::jsonb, $8::jsonb, $9
          )
          ON CONFLICT (id) DO NOTHING`,
         [
           `bbbbbbbb-bbbb-4bbb-8bbb-0000000001${auditSuffix}`,
           orderSpec.id,
-          orderSpec.source === 'CASHIER_WALK_IN' ? 'STAFF' : 'GUEST',
-          orderSpec.source === 'CASHIER_WALK_IN' ? STAFF_CASHIER_ID : null,
-          orderSpec.source === 'CASHIER_WALK_IN' ? 'CASHIER' : 'GUEST',
+          createdByWalkIn ? 'STAFF' : 'GUEST',
+          createdByWalkIn ? STAFF_CASHIER_ID : null,
+          createdByWalkIn ? STAFF_CASHIER_FULL_NAME : 'Guest Customer',
+          createdByWalkIn ? 'CASHIER' : 'GUEST',
           JSON.stringify({
+            order_code: orderSpec.orderCode,
             order_status: 'WAITING_PAYMENT',
+            items_count: resolvedItems.length,
             final_total_idr: totals.final_total_idr,
+          }),
+          JSON.stringify({
+            source: orderSpec.source,
+            table_code: orderSpec.tableCode,
+            payment_method: orderSpec.paymentMethod,
+            coupon_code: orderSpec.couponCode,
           }),
           orderSpec.createdAtIso,
         ],
       );
 
       if (isPaid) {
+        const wibDate = formatWibDateKey(new Date(orderSpec.createdAtIso));
+        const seededInvoiceNumber = orderSpec.invoiceSuffix
+          ? `INV-${wibDate}-${orderSpec.invoiceSuffix}`
+          : null;
+        const cashChange =
+          orderSpec.cashReceivedIdr !== null
+            ? orderSpec.cashReceivedIdr - totals.final_total_idr
+            : null;
         await client.query(
           `INSERT INTO order_audit_logs (
-             id, order_id, actor_type, actor_user_id, actor_role, action,
+             id, order_id, actor_type, actor_user_id, actor_full_name, actor_role, action,
              before_snapshot_json, after_snapshot_json, metadata_json, created_at
            ) VALUES (
-             $1, $2, 'STAFF', $3, 'CASHIER', 'PAYMENT_VERIFIED',
-             '{"order_status":"WAITING_PAYMENT"}'::jsonb, $4::jsonb, NULL, $5
+             $1, $2, 'STAFF', $3, $4, 'CASHIER', 'PAYMENT_VERIFIED',
+             '{"order_status":"WAITING_PAYMENT"}'::jsonb, $5::jsonb, $6::jsonb, $7
            )
            ON CONFLICT (id) DO NOTHING`,
           [
             `bbbbbbbb-bbbb-4bbb-8bbb-0000000002${auditSuffix}`,
             orderSpec.id,
             STAFF_CASHIER_ID,
+            STAFF_CASHIER_FULL_NAME,
             JSON.stringify({
               order_status: orderSpec.orderStatus,
               receipt_lookup_code: orderSpec.orderCode,
+              invoice_number: seededInvoiceNumber,
+              rounding_adjustment_idr: totals.rounding_adjustment_idr,
               final_total_idr: totals.final_total_idr,
+            }),
+            JSON.stringify({
+              payment_method: orderSpec.paymentMethod,
+              dibuletin: orderSpec.applyCashRounding,
+              cash_received_idr: orderSpec.cashReceivedIdr,
+              cash_change_idr: cashChange,
             }),
             orderSpec.createdAtIso,
           ],
         );
+      } else if (isCancelled) {
+        await client.query(
+          `INSERT INTO order_audit_logs (
+             id, order_id, actor_type, actor_user_id, actor_full_name, actor_role, action,
+             before_snapshot_json, after_snapshot_json, metadata_json, created_at
+           ) VALUES (
+             $1, $2, 'SYSTEM', NULL, 'System Worker', 'SYSTEM', 'AUTO_CANCELLED_UNPAID_30M',
+             '{"order_status":"WAITING_PAYMENT","payment_status":"UNPAID"}'::jsonb,
+             '{"order_status":"CANCELLED","cancel_reason":"AUTO_CANCELLED_UNPAID_30M"}'::jsonb,
+             '{"worker":"unpaidAutoCancel"}'::jsonb,
+             $3
+           )
+           ON CONFLICT (id) DO NOTHING`,
+          [`bbbbbbbb-bbbb-4bbb-8bbb-0000000002${auditSuffix}`, orderSpec.id, orderSpec.expiresAtIso],
+        );
       }
     }
+
+    // 7. Seed sample staff & sales export audit entries with immutable actor_full_name snapshots
+    await client.query(
+      `INSERT INTO staff_audit_logs (
+         id, staff_id, target_username, actor_user_id, actor_username, actor_full_name, actor_role, action, summary, created_at
+       ) VALUES
+         ('dddddddd-dddd-4ddd-8ddd-000000000001', $1, 'admin', $2, 'developer', $3, 'DEVELOPER', 'STAFF_EMAIL_OTP_VERIFIED', 'Verified Email OTP for admin; status set to ACTIVE.', '2026-12-01T02:05:00Z'),
+         ('dddddddd-dddd-4ddd-8ddd-000000000002', $4, 'cashier', $1, 'admin', $5, 'ADMIN', 'STAFF_EMAIL_OTP_VERIFIED', 'Verified Email OTP for cashier; status set to ACTIVE.', '2026-12-01T02:10:00Z')
+       ON CONFLICT (id) DO NOTHING`,
+      [STAFF_ADMIN_ID, STAFF_DEV_ID, STAFF_DEV_FULL_NAME, STAFF_CASHIER_ID, STAFF_ADMIN_FULL_NAME],
+    );
+
+    await client.query(
+      `INSERT INTO sales_report_export_logs (
+         id, actor_user_id, actor_username_snapshot, actor_full_name, period, filter_snapshot_json,
+         invoice_count, total_revenue_idr, total_rounding_nominal_idr, exported_at
+       ) VALUES (
+         'eeeeeeee-eeee-4eee-8eee-000000000001', $1, 'developer', $2, 'CUSTOM',
+         '{"format":"PDF","date_mode":"DATE_RANGE","payment_method":"ALL","date_from_wib":"2026-12-02","date_to_wib":"2026-12-05"}'::jsonb,
+         4, 290500, 500, '2026-12-05T10:00:00Z'
+       )
+       ON CONFLICT (id) DO NOTHING`,
+      [STAFF_DEV_ID, STAFF_DEV_FULL_NAME],
+    );
   });
 }
 

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { fetchLatestOtpForEmail } from '../helpers/mailpit';
-import { computeTestTotpCode } from '../helpers/totp';
+import { computeTestTotpCode, decodeTotpSecretFromQrDataUrl } from '../helpers/totp';
 import { AdminPagesPom } from '../poms/AdminPages.pom';
 import { CashierOrdersPagePom } from '../poms/CashierOrdersPage.pom';
 import { CheckOrderPagePom } from '../poms/CheckOrderPage.pom';
@@ -305,10 +305,17 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
       await admin.openOrderAuditTimeline(lastOrderSgcCode);
       const orderAuditDialog = page.getByRole('dialog');
       await expect(orderAuditDialog).toContainText('ORDER_EDITED_BY_CASHIER');
-      await expect(orderAuditDialog).toContainText('PAYMENT_VERIFIED');
       await expect(orderAuditDialog).toContainText(/\d{2}:\d{2}:\d{2} WIB/);
+      await expect(orderAuditDialog).toContainText('Full Name:');
+      await expect(orderAuditDialog.getByTestId('inspect-items-pagination')).toContainText(/Page 1 of \d+/);
+      await expect(orderAuditDialog.getByTestId('audit-timeline-pagination')).toContainText('Page 1 of 2');
+      await orderAuditDialog.getByRole('button', { name: 'Next audit page', exact: true }).click();
+      await expect(orderAuditDialog.getByTestId('audit-timeline-pagination')).toContainText('Page 2 of 2');
+      await expect(orderAuditDialog).toContainText('PAYMENT_VERIFIED');
       await expect(orderAuditDialog).toContainText(/Status transition: WAITING_PAYMENT -> PAID/i);
       await expect(orderAuditDialog).not.toContainText('Meta: {');
+      await orderAuditDialog.getByRole('button', { name: 'Previous audit page', exact: true }).click();
+      await expect(orderAuditDialog.getByTestId('audit-timeline-pagination')).toContainText('Page 1 of 2');
       await page.keyboard.press('Escape');
       await expect(orderAuditDialog).toBeHidden();
     }
@@ -361,9 +368,10 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     expect(xlsxBuffer[0]).toBe(0x50);
     expect(xlsxBuffer[1]).toBe(0x4b);
 
-    await expect(page.getByTestId('pdf-export-history-table')).toContainText('PDF');
-    await expect(page.getByTestId('pdf-export-history-table')).toContainText('XLSX');
-    await expect(page.getByTestId('pdf-export-history-table')).toContainText('admin');
+    // Batch 2.5I Item #8: Sales History Audit is strictly DEVELOPER-only (hidden + 403 for ADMIN)
+    await expect(page.getByTestId('pdf-export-history-table')).toHaveCount(0);
+    const adminSalesAuditProbe = await page.request.get('/api/v1/admin/sales/export-history');
+    expect(adminSalesAuditProbe.status()).toBe(403);
 
     // === Journey 7: Tables QR + Delete + Mailpit Email-OTP Staff Onboarding + RBAC 403 + Deactivation 401 ===
     await admin.navigateSidebar('Tables & QR');
@@ -390,8 +398,13 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
 
     await admin.navigateSidebar('Staff');
     await expect(page).toHaveURL(/\/admin\/staff/);
-    // Item #15: Reset Password input keeps focus smoothly while typing
-    await page.getByTestId('staff-reset-password-cashier').click();
+    await expect(page.getByTestId('staff-audit-log')).toHaveCount(0);
+    const adminStaffAuditProbe = await page.request.get('/api/v1/admin/staff/audit');
+    expect(adminStaffAuditProbe.status()).toBe(403);
+
+    // Item #15: Reset Password via ⋮ menu keeps focus smoothly while typing
+    await admin.openStaffRowMenu('cashier');
+    await page.getByTestId('staff-menu-reset-password-cashier').click();
     const resetPwdInput = page.locator('#reset-pwd-input');
     await expect(resetPwdInput).toBeVisible();
     await resetPwdInput.click();
@@ -401,11 +414,21 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     expect(await page.evaluate(() => document.activeElement?.id)).toBe('reset-pwd-input');
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(resetPwdInput).toBeHidden();
+
+    // Verify ADMIN cannot modify DEVELOPER controls inside ⋮ menu and cannot access /cashier/*
+    await admin.openStaffRowMenu('developer');
+    await expect(page.getByTestId('staff-menu-toggle-status-developer')).toBeDisabled();
+    await expect(page.getByTestId('staff-menu-reset-password-developer')).toBeDisabled();
+    await expect(page.getByTestId('staff-menu-setup-2fa-developer')).toBeDisabled();
+    await expect(page.getByTestId('staff-menu-delete-developer')).toBeDisabled();
+    await page.keyboard.press('Escape');
+
     await admin.openAddStaffModal();
     await admin.fillStaffStep1({
       email: staffEmail,
       phone: '081355500112',
       username: staffUsername,
+      fullName: `Staff ${runSuffix}`,
       role: 'CASHIER',
       password: 'StarsGluStaff#2026',
       retypePassword: 'StarsGluStaff#2026',
@@ -419,24 +442,40 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     const otpCode = await fetchLatestOtpForEmail(staffEmail);
     await admin.submitOtpCode(otpCode);
     await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(page.getByTestId(`staff-row-${staffUsername}`)).toContainText(`Staff ${runSuffix}`);
     await expect(page.getByTestId(`staff-row-${staffUsername}`)).toContainText('Active');
-    await expect(page.getByTestId('staff-audit-log')).toContainText('STAFF_EMAIL_OTP_VERIFIED');
-    expect(unexpected404s).toEqual([]);
-
-    // Verify ADMIN cannot modify DEVELOPER controls on /admin/staff and is blocked from /cashier/*
-    await expect(page.getByTestId('staff-toggle-status-developer')).toBeDisabled();
-    await expect(page.getByTestId('staff-reset-password-developer')).toBeDisabled();
-    await expect(page.getByTestId('staff-reset-2fa-developer')).toBeDisabled();
     await expect(page.getByTestId(`staff-2fa-status-${staffUsername}`)).toContainText(
       '2FA Pending Setup',
     );
+    expect(unexpected404s).toEqual([]);
+
     const adminCashierProbe = await page.request.get('/api/v1/cashier/orders');
     expect(adminCashierProbe.status()).toBe(403);
     await page.goto('/cashier/orders');
     await expect(page).toHaveURL(/\/admin\/dashboard/);
     await page.goto('/admin/staff');
 
-    // Log in as newly activated CASHIER in fresh context -> QR enrollment + 8 backup codes + backup recovery login
+    // Items #5 & #11: Edit Full Name + stacked 2-step Role Change Confirmation (CASHIER -> ADMIN -> CASHIER)
+    await admin.openStaffRowMenu(staffUsername);
+    await page.getByTestId(`staff-menu-edit-${staffUsername}`).click();
+    await page.getByTestId('edit-staff-fullname-input').fill(`Edited ${runSuffix}`);
+    await page.getByTestId('edit-staff-role-select').selectOption('ADMIN');
+    await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
+    await expect(page.getByTestId('role-confirm-step1-modal')).toBeVisible();
+    await page.getByTestId('role-confirm-step1-next').click();
+    await expect(page.getByTestId('role-confirm-step2-modal')).toBeVisible();
+    await page.getByTestId('role-confirm-step2-submit').click();
+    await expect(page.getByTestId('role-confirm-step2-modal')).toBeHidden();
+    await expect(page.getByTestId(`staff-row-${staffUsername}`)).toContainText(`Edited ${runSuffix}`);
+    await expect(page.getByLabel(`Role for ${staffUsername}`)).toHaveValue('ADMIN');
+
+    await page.getByLabel(`Role for ${staffUsername}`).selectOption('CASHIER');
+    await page.getByTestId('role-confirm-step1-next').click();
+    await page.getByTestId('role-confirm-step2-submit').click();
+    await expect(page.getByTestId('role-confirm-step2-modal')).toBeHidden();
+    await expect(page.getByLabel(`Role for ${staffUsername}`)).toHaveValue('CASHIER');
+
+    // Fresh activated CASHIER logs in directly (opt-in 2FA disabled on boot)
     const newCashierContext = await browser.newContext();
     const newCashierPage = await newCashierContext.newPage();
     const newCashierLogin = new StaffLoginPagePom(newCashierPage);
@@ -444,85 +483,111 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
 
     await newCashierLogin.goto();
     await newCashierLogin.submitCredentials(staffUsername, 'StarsGluStaff#2026');
-    await expect(newCashierPage.getByTestId('totp-setup-panel')).toBeVisible();
-    const { manualSecret: staffTotpSecret, backupCodes: staffBackupCodes } =
-      await newCashierLogin.completeTotpEnrollment();
-    expect(staffTotpSecret.length).toBeGreaterThanOrEqual(16);
-    expect(staffBackupCodes).toHaveLength(8);
     await newCashierPos.expectLoaded();
-
-    // Verify 6-digit TOTP login & single-use backup code login against live backend
     await newCashierPage.getByRole('button', { name: 'Logout', exact: true }).click();
-    await newCashierLogin.submitCredentials(staffUsername, 'StarsGluStaff#2026');
-    await newCashierLogin.submitBackupCode(staffBackupCodes[0]!);
-    await newCashierPos.expectLoaded();
 
-    // Admin sees 2FA Active badge, resets 2FA for staffUsername, which revokes their live session immediately
-    await page.reload();
+    // Item #16: Admin enables QR-only 2FA via ⋮ menu -> Setup / Enable 2FA (zero raw secret text exposed)
+    await admin.openStaffRowMenu(staffUsername);
+    await page.getByTestId(`staff-menu-setup-2fa-${staffUsername}`).click();
+    const setupModal = page.getByTestId('admin-totp-setup-modal');
+    await expect(setupModal).toBeVisible();
+    await expect(page.getByTestId('totp-setup-qr')).toBeVisible();
+    await expect(page.getByTestId('totp-manual-secret')).toHaveCount(0);
+    await expect(setupModal).not.toContainText(/Manual Setup Key|Copy Key/i);
+
+    const qrDataUrl = await page.getByTestId('totp-setup-qr').getAttribute('src');
+    const staffTotpSecret = decodeTotpSecretFromQrDataUrl(qrDataUrl!);
+    expect(staffTotpSecret.length).toBeGreaterThanOrEqual(16);
+
+    await page.getByTestId('totp-setup-code-input').fill(computeTestTotpCode(staffTotpSecret));
+    await page.getByTestId('totp-setup-confirm-btn').click();
+    const backupList = page.getByTestId('totp-backup-codes-list');
+    await expect(backupList).toBeVisible();
+    const staffBackupCodes = (await backupList.locator('> div').allInnerTexts()).map((c) => c.trim());
+    expect(staffBackupCodes).toHaveLength(8);
+    await page.getByTestId('totp-backup-saved-checkbox').check();
+    await page.getByTestId('totp-setup-done-btn').click();
+    await expect(setupModal).toBeHidden();
     await expect(page.getByTestId(`staff-2fa-status-${staffUsername}`)).toContainText('2FA Active');
-    await page.getByTestId(`staff-reset-2fa-${staffUsername}`).click();
-    await expect(page.getByTestId('reset-2fa-modal')).toBeVisible();
-    await page.getByRole('button', { name: 'Confirm Reset 2FA', exact: true }).click();
-    await expect(page.getByTestId('reset-2fa-modal')).toBeHidden();
-    await expect(page.getByTestId(`staff-2fa-status-${staffUsername}`)).toContainText(
-      '2FA Pending Setup',
-    );
-    await expect(page.getByTestId('staff-audit-log')).toContainText('TOTP_RESET_BY_ADMIN');
 
-    const postReset2faMe = await newCashierPage.request.get('/api/v1/auth/me');
-    expect(postReset2faMe.status()).toBe(401);
-
-    // Staff member re-enrolls cleanly after Admin Reset 2FA
+    // Now logging in enforces 2FA (backup code + TOTP + invalid rejection + /admin/* 403)
     await newCashierLogin.goto();
     await newCashierLogin.submitCredentials(staffUsername, 'StarsGluStaff#2026');
-    const { manualSecret: reEnrolledSecret } = await newCashierLogin.completeTotpEnrollment();
+    await expect(newCashierPage.getByTestId('totp-verify-panel')).toBeVisible();
+    await newCashierLogin.submitBackupCode(staffBackupCodes[0]!);
     await newCashierPos.expectLoaded();
 
     const adminProbe = await newCashierPage.request.get('/api/v1/admin/dashboard');
     expect(adminProbe.status()).toBe(403);
-
     await newCashierPage.goto('/admin/dashboard');
     await expect(newCashierPage).toHaveURL(/\/cashier\/orders/);
 
-    // Verify invalid TOTP code rejection against live backend via a fresh context on the temporary staff account
     const invalidCodeContext = await browser.newContext();
     const invalidCodePage = await invalidCodeContext.newPage();
     const invalidCodeLogin = new StaffLoginPagePom(invalidCodePage);
     await invalidCodeLogin.goto();
     await invalidCodeLogin.submitCredentials(staffUsername, 'StarsGluStaff#2026');
-    const validTempCode = computeTestTotpCode(reEnrolledSecret);
+    const validTempCode = computeTestTotpCode(staffTotpSecret);
     const badTempCode = validTempCode === '000000' ? '999999' : '000000';
     await invalidCodeLogin.submitTotpCode(badTempCode);
     await invalidCodeLogin.expectError('Incorrect 6-digit Google Authenticator code.');
     await invalidCodeContext.close();
 
-    // Admin deactivates the new CASHIER -> Redis session revoked immediately (401)
-    await page
-      .getByTestId(`staff-toggle-status-${staffUsername}`)
-      .click();
+    // Admin resets/disables 2FA via ⋮ menu -> revokes session (401) & returns badge to Pending Setup
+    await admin.openStaffRowMenu(staffUsername);
+    await page.getByTestId(`staff-menu-reset-2fa-${staffUsername}`).click();
+    await expect(page.getByTestId('reset-2fa-modal')).toBeVisible();
+    await page.getByRole('button', { name: 'Confirm Reset / Disable 2FA', exact: true }).click();
+    await expect(page.getByTestId('reset-2fa-modal')).toBeHidden();
+    await expect(page.getByTestId(`staff-2fa-status-${staffUsername}`)).toContainText(
+      '2FA Pending Setup',
+    );
+    const postReset2faMe = await newCashierPage.request.get('/api/v1/auth/me');
+    expect(postReset2faMe.status()).toBe(401);
+
+    // Direct login works again after Reset / Disable 2FA
+    await newCashierLogin.goto();
+    await newCashierLogin.submitCredentials(staffUsername, 'StarsGluStaff#2026');
+    await newCashierPos.expectLoaded();
+
+    // Admin deactivates via ⋮ menu -> Redis session revoked immediately (401)
+    await admin.openStaffRowMenu(staffUsername);
+    await page.getByTestId(`staff-menu-toggle-status-${staffUsername}`).click();
     await expect(page.getByTestId(`staff-row-${staffUsername}`)).toContainText('Deactivated');
 
     const postRevokeMe = await newCashierPage.request.get('/api/v1/auth/me');
     expect(postRevokeMe.status()).toBe(401);
-
     await newCashierContext.close();
 
-    // Item #4: Delete synthetic test CASHIER account via confirmation modal -> cleans up & records STAFF_DELETED
-    await page.getByTestId(`staff-delete-${staffUsername}`).click();
+    // Delete synthetic test CASHIER account via ⋮ menu -> cleans up table cleanly
+    await admin.openStaffRowMenu(staffUsername);
+    await page.getByTestId(`staff-menu-delete-${staffUsername}`).click();
     await expect(page.getByTestId('delete-staff-modal')).toBeVisible();
     await page.getByRole('button', { name: 'Confirm Delete', exact: true }).click();
     await expect(page.getByTestId(`staff-row-${staffUsername}`)).toHaveCount(0);
-    await expect(page.getByTestId('staff-audit-log')).toContainText('STAFF_DELETED');
 
-    // Log in as DEVELOPER in fresh context & confirm full access across both surfaces
+    // Log in as DEVELOPER in fresh context -> verifies Sales & Staff History Audits (Full Name, date filters, pagination) + switcher
     const devContext = await browser.newContext();
     const devPage = await devContext.newPage();
     const devLogin = new StaffLoginPagePom(devPage);
+    const devAdmin = new AdminPagesPom(devPage);
     const devPos = new CashierOrdersPagePom(devPage);
 
     await devLogin.goto();
     await devLogin.login('developer', 'StarsGluDev#2026');
     await expect(devPage).toHaveURL(/\/admin\/dashboard/);
+
+    await devAdmin.navigateSidebar('Sales');
+    await expect(devPage.getByTestId('pdf-export-history-table')).toBeVisible();
+    await expect(devPage.getByTestId('pdf-export-history-table')).toContainText('Sari Wulandari');
+    await expect(devPage.getByTestId('sales-audit-pagination')).toContainText(/Page 1 of \d+/);
+
+    await devAdmin.navigateSidebar('Staff');
+    await expect(devPage.getByTestId('staff-audit-log')).toBeVisible();
+    await expect(devPage.getByTestId('staff-audit-log')).toContainText('STAFF_DELETED');
+    await expect(devPage.getByTestId('staff-audit-log')).toContainText('Sari Wulandari');
+    await expect(devPage.getByTestId('staff-audit-pagination')).toContainText(/Page 1 of \d+/);
+
     await devPage.getByTestId('surface-switcher-to-cashier').click();
     await devPos.expectLoaded();
     await devPage.getByTestId('surface-switcher-to-admin').click();

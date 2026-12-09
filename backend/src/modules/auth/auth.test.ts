@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   generateTotpCode,
+  type AdminTotpSetupResponse,
   type LoginChallengeResponse,
+  type PaginatedStaffAuditResponse,
   type TotpSetupVerifyResponse,
 } from '@starsglu/contracts';
 import { buildApp } from '../../app.js';
@@ -129,6 +131,7 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
         email: 'weak@starsglu.id',
         phone_number: '081234567801',
         username: 'weak_staff',
+        full_name: 'Weak Staff',
         role: 'CASHIER',
         password: 'password123',
         retype_password: 'password123',
@@ -153,6 +156,7 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
         email: 'mismatch@starsglu.id',
         phone_number: '081234567802',
         username: 'mismatch_staff',
+        full_name: 'Mismatch Staff',
         role: 'CASHIER',
         password: 'StarsGlu#2026',
         retype_password: 'Different#2026',
@@ -169,6 +173,24 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
     const suffix = Date.now().toString().slice(-6);
     const username = `otp_cashier_${suffix}`;
     const email = `${username}@starsglu.id`;
+
+    const missingFullNameRes = await fetch(`${baseUrl}/api/v1/admin/staff`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        cookie: adminCookie,
+      },
+      body: JSON.stringify({
+        email,
+        phone_number: '081234567803',
+        username,
+        full_name: '   ',
+        role: 'CASHIER',
+        password: 'StarsGlu#2026',
+        retype_password: 'StarsGlu#2026',
+      }),
+    });
+    expect(missingFullNameRes.status).toBe(400);
 
     const createRes = await fetch(`${baseUrl}/api/v1/admin/staff`, {
       method: 'POST',
@@ -273,28 +295,35 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
     expect(activated.status).toBe('ACTIVE');
     expect(activated.email_verified_at).not.toBeNull();
 
-    // Now login enters Step 2 TOTP_SETUP_REQUIRED -> enroll 2FA with Google Authenticator QR secret
+    // Batch 2.5I Item #16: Freshly OTP-verified account has totp_enabled=false and logs in directly
     const postVerifyLogin = await fetch(`${baseUrl}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ username, password: 'StarsGlu#2026' }),
     });
     expect(postVerifyLogin.status).toBe(200);
-    expect(postVerifyLogin.headers.get('set-cookie')).toBeNull();
-    const setupChallenge = (await postVerifyLogin.json()) as LoginChallengeResponse;
-    assert.equal(setupChallenge.status, 'TOTP_SETUP_REQUIRED');
+    const newStaffCookie = extractSetCookieHeader(postVerifyLogin);
+    const directChallenge = (await postVerifyLogin.json()) as LoginChallengeResponse;
+    assert.equal(directChallenge.status, 'AUTHENTICATED');
+    expect(directChallenge.user.totp_enabled).toBe(false);
+    expect(directChallenge.user.full_name).toBe('OTP Cashier');
 
-    const setupVerifyRes = await fetch(`${baseUrl}/api/v1/auth/totp/setup-verify`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
+    // Edit Account profile (Full Name) updates staff_users and logs STAFF_PROFILE_UPDATED
+    const editRes = await fetch(`${baseUrl}/api/v1/admin/staff/${created.id}`, {
+      method: 'PATCH',
+      headers: {
+        'content-type': 'application/json',
+        cookie: adminCookie,
+      },
       body: JSON.stringify({
-        challenge_token: setupChallenge.challenge_token,
-        totp_code: generateTotpCode(setupChallenge.setup.manual_secret),
+        full_name: 'OTP Cashier Updated',
+        email,
+        phone_number: '081234567803',
       }),
     });
-    expect(setupVerifyRes.status).toBe(200);
-    const newStaffCookie = extractSetCookieHeader(setupVerifyRes);
-    const totpSecretForUser = setupChallenge.setup.manual_secret;
+    expect(editRes.status).toBe(200);
+    const edited = (await editRes.json()) as { full_name: string };
+    expect(edited.full_name).toBe('OTP Cashier Updated');
 
     // Password reset enforces complexity/match, updates Argon2id hash, and revokes sessions
     const badReset = await fetch(`${baseUrl}/api/v1/admin/staff/${created.id}/reset-password`, {
@@ -333,13 +362,8 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
     });
     expect(meAfterReset.status).toBe(401);
 
-    // Login with new password + 6-digit TOTP succeeds
-    const loginNewPwd = await loginStaffWithTotp(
-      baseUrl,
-      username,
-      'NewValid#2026',
-      totpSecretForUser,
-    );
+    // Login with new password succeeds directly while 2FA is not enabled
+    const loginNewPwd = await loginStaffWithTotp(baseUrl, username, 'NewValid#2026');
     const activeSessionCookie = loginNewPwd.cookie;
 
     // Deactivation revokes all Redis sessions immediately -> next /auth/me returns 401
@@ -408,6 +432,7 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
         email: 'rogue_dev@starsglu.id',
         phone_number: '081234567899',
         username: 'rogue_dev',
+        full_name: 'Rogue Dev',
         role: 'DEVELOPER',
         password: 'StarsGlu#2026',
         retype_password: 'StarsGlu#2026',
@@ -543,7 +568,7 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
     expect(delivered.Snippet).toContain('654321');
   });
 
-  it('GET /api/v1/admin/staff/audit returns staff audit logs for ADMIN/DEVELOPER and 403 for CASHIER', async () => {
+  it('GET /api/v1/admin/staff/audit is DEVELOPER-only (403 for ADMIN/CASHIER) and supports WIB date filtering + pagination (Batch 2.5I Item #8 & #11)', async () => {
     const cashierAuditRes = await fetch(`${baseUrl}/api/v1/admin/staff/audit`, {
       headers: { cookie: cashierCookie },
     });
@@ -552,15 +577,31 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
     const adminAuditRes = await fetch(`${baseUrl}/api/v1/admin/staff/audit`, {
       headers: { cookie: adminCookie },
     });
-    expect(adminAuditRes.status).toBe(200);
-    const logs = (await adminAuditRes.json()) as Array<{
-      action: string;
-      actor_username: string;
-      summary: string;
-    }>;
-    expect(Array.isArray(logs)).toBe(true);
-    expect(logs.some((entry) => entry.action === 'STAFF_CREATED_PENDING_OTP')).toBe(true);
-    expect(logs.some((entry) => entry.action === 'STAFF_EMAIL_OTP_VERIFIED')).toBe(true);
+    expect(adminAuditRes.status).toBe(403);
+
+    const devAuditRes = await fetch(`${baseUrl}/api/v1/admin/staff/audit?page=1&page_size=5`, {
+      headers: { cookie: devCookie },
+    });
+    expect(devAuditRes.status).toBe(200);
+    const payload = (await devAuditRes.json()) as PaginatedStaffAuditResponse;
+    expect(Array.isArray(payload.items)).toBe(true);
+    expect(payload.page).toBe(1);
+    expect(payload.page_size).toBe(5);
+    expect(payload.total).toBeGreaterThanOrEqual(2);
+    expect(payload.total_pages).toBeGreaterThanOrEqual(1);
+    expect(payload.items.some((entry) => entry.action === 'STAFF_EMAIL_OTP_VERIFIED')).toBe(true);
+    expect(payload.items.every((entry) => entry.actor_full_name.trim().length > 0)).toBe(true);
+
+    const specificDateRes = await fetch(
+      `${baseUrl}/api/v1/admin/staff/audit?date_mode=SPECIFIC_DATE&specific_date=2026-12-01&page=1&page_size=10`,
+      { headers: { cookie: devCookie } },
+    );
+    expect(specificDateRes.status).toBe(200);
+    const specificPayload = (await specificDateRes.json()) as PaginatedStaffAuditResponse;
+    expect(specificPayload.items.length).toBeGreaterThanOrEqual(1);
+    expect(
+      specificPayload.items.every((entry) => entry.created_at.startsWith('2026-12-01')),
+    ).toBe(true);
   });
 
   it('enforces role-aware idle timeout defaults: 60 minutes (3600s) for CASHIER and 15 minutes (900s) for ADMIN/DEVELOPER (Item #27)', async () => {
@@ -643,6 +684,7 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
         email: tempEmail,
         phone_number: '081234567888',
         username: tempUsername,
+        full_name: 'Temp Delete Staff',
         role: 'CASHIER',
         password: 'StarsGlu#2026',
         retype_password: 'StarsGlu#2026',
@@ -667,24 +709,15 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
       body: JSON.stringify({ username: tempUsername, password: 'StarsGlu#2026' }),
     });
     expect(tempLogin1.status).toBe(200);
-    const tempChallenge = (await tempLogin1.json()) as LoginChallengeResponse;
-    assert.equal(tempChallenge.status, 'TOTP_SETUP_REQUIRED');
-    const tempSetupRes = await fetch(`${baseUrl}/api/v1/auth/totp/setup-verify`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        challenge_token: tempChallenge.challenge_token,
-        totp_code: generateTotpCode(tempChallenge.setup.manual_secret),
-      }),
-    });
-    expect(tempSetupRes.status).toBe(200);
-    const tempCookie = extractSetCookieHeader(tempSetupRes);
+    const tempLoginBody = (await tempLogin1.json()) as LoginChallengeResponse;
+    assert.equal(tempLoginBody.status, 'AUTHENTICATED');
+    const tempCookie = extractSetCookieHeader(tempLogin1);
 
     // Attach an order_audit_logs row pointing at tempUser.id
     const seededOrderId = '88888888-8888-4888-8888-888888888801';
     const auditLogRes = await pool.query<{ id: string }>(
-      `INSERT INTO order_audit_logs (order_id, actor_type, actor_user_id, actor_role, action)
-       VALUES ($1, 'STAFF', $2, 'CASHIER', 'ORDER_STATUS_CHANGED')
+      `INSERT INTO order_audit_logs (order_id, actor_type, actor_user_id, actor_full_name, actor_role, action)
+       VALUES ($1, 'STAFF', $2, 'Temp Delete Staff', 'CASHIER', 'ORDER_STATUS_CHANGED')
        RETURNING id`,
       [seededOrderId, tempUser.id],
     );
@@ -708,30 +741,31 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
       });
       expect(meAfterDel.status).toBe(401);
 
-      // order_audit_logs row preserved with actor_user_id = NULL + preserved username snapshot
+      // order_audit_logs row preserved with actor_user_id = NULL + preserved username & full_name snapshots
       const preservedAudit = await pool.query<{
         actor_user_id: string | null;
         actor_username_snapshot: string | null;
+        actor_full_name: string;
       }>(
-        `SELECT actor_user_id, actor_username_snapshot FROM order_audit_logs WHERE id = $1`,
+        `SELECT actor_user_id, actor_username_snapshot, actor_full_name FROM order_audit_logs WHERE id = $1`,
         [insertedOrderAuditId],
       );
       expect(preservedAudit.rows[0]?.actor_user_id).toBeNull();
       expect(preservedAudit.rows[0]?.actor_username_snapshot).toBe(tempUsername);
+      expect(preservedAudit.rows[0]?.actor_full_name).toBe('Temp Delete Staff');
 
       // staff_audit_logs recorded STAFF_DELETED and preserved previous logs for tempUsername
-      const staffAuditRes = await fetch(`${baseUrl}/api/v1/admin/staff/audit`, {
+      const staffAuditRes = await fetch(`${baseUrl}/api/v1/admin/staff/audit?page=1&page_size=50`, {
         headers: { cookie: devCookie },
       });
-      const staffLogs = (await staffAuditRes.json()) as Array<{
-        action: string;
-        target_username: string;
-      }>;
+      const staffAuditPayload = (await staffAuditRes.json()) as PaginatedStaffAuditResponse;
       expect(
-        staffLogs.some((l) => l.action === 'STAFF_DELETED' && l.target_username === tempUsername),
+        staffAuditPayload.items.some(
+          (l) => l.action === 'STAFF_DELETED' && l.target_username === tempUsername,
+        ),
       ).toBe(true);
       expect(
-        staffLogs.some(
+        staffAuditPayload.items.some(
           (l) => l.action === 'STAFF_EMAIL_OTP_VERIFIED' && l.target_username === tempUsername,
         ),
       ).toBe(true);
@@ -741,12 +775,12 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
     }
   });
 
-  it('enforces RFC 6238 TOTP 2FA enrollment, 8 backup codes, single-use recovery, rate-limit lockout, and Admin/Developer Reset 2FA RBAC (Batch 2.5G Item #1)', async () => {
-    // 1. Neither /auth/me nor /admin/staff ever exposes totp_secret or totp_backup_codes_hash
+  it('supports opt-in QR-only RFC 6238 TOTP 2FA from Admin Staff, 8 backup codes, single-use recovery, rate-limit lockout, and Reset/Disable 2FA RBAC (Batch 2.5I Item #16)', async () => {
+    // 1. Seeded accounts start with totp_enabled=false; neither /auth/me nor /admin/staff exposes secrets
     const meRes = await fetch(`${baseUrl}/api/v1/auth/me`, { headers: { cookie: devCookie } });
     expect(meRes.status).toBe(200);
     const meJson = (await meRes.json()) as Record<string, unknown>;
-    expect(meJson.totp_enabled).toBe(true);
+    expect(meJson.totp_enabled).toBe(false);
     expect('totp_secret' in meJson).toBe(false);
     expect('totp_backup_codes_hash' in meJson).toBe(false);
 
@@ -760,9 +794,15 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
       expect('totp_backup_codes_hash' in row).toBe(false);
     }
 
-    // 2. ADMIN cannot reset DEVELOPER 2FA (403 FORBIDDEN)
+    // 2. ADMIN cannot initiate or reset DEVELOPER 2FA (403 FORBIDDEN)
     const devRow = staffRows.find((r) => r.role === 'DEVELOPER');
     assert.ok(devRow && typeof devRow.id === 'string');
+    const adminSetupDev2fa = await fetch(`${baseUrl}/api/v1/admin/staff/${devRow.id}/totp/setup`, {
+      method: 'POST',
+      headers: { cookie: adminCookie },
+    });
+    expect(adminSetupDev2fa.status).toBe(403);
+
     const adminResetDev2fa = await fetch(`${baseUrl}/api/v1/admin/staff/${devRow.id}/reset-2fa`, {
       method: 'POST',
       headers: { cookie: adminCookie },
@@ -801,76 +841,84 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
     });
     expect(otpVerifyRes.status).toBe(200);
 
-    // 4. Step 1 login returns TOTP_SETUP_REQUIRED with offline SVG QR + otpauth URI, NO session cookie
-    const step1Setup = await fetch(`${baseUrl}/api/v1/auth/login`, {
+    // 4. Before 2FA is opted-in, login signs in directly without a 2FA wall
+    const pre2faLogin = await fetch(`${baseUrl}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ username, password: 'StarsGlu#2026' }),
     });
-    expect(step1Setup.status).toBe(200);
-    expect(step1Setup.headers.get('set-cookie')).toBeNull();
-    const setupChallenge = (await step1Setup.json()) as LoginChallengeResponse;
-    assert.equal(setupChallenge.status, 'TOTP_SETUP_REQUIRED');
-    expect(setupChallenge.setup.otpauth_url).toContain(
-      `otpauth://totp/StarsGlu%20Cafe:${username}?secret=${setupChallenge.setup.manual_secret}&issuer=StarsGlu%20Cafe`,
-    );
-    expect(setupChallenge.setup.qr_code_data_url.startsWith('data:image/svg+xml;base64,')).toBe(
-      true,
-    );
+    expect(pre2faLogin.status).toBe(200);
+    const pre2faBody = (await pre2faLogin.json()) as LoginChallengeResponse;
+    expect(pre2faBody.status).toBe('AUTHENTICATED');
 
-    // 5. Invalid 6-digit code during setup-verify is rejected (400 INVALID_TOTP_CODE)
-    const validSetupCode = generateTotpCode(setupChallenge.setup.manual_secret);
-    const badSetupCode = validSetupCode === '000000' ? '999999' : '000000';
-    const badSetupRes = await fetch(`${baseUrl}/api/v1/auth/totp/setup-verify`, {
+    // 5. Admin initiates QR-only 2FA setup for the staff member (no raw secret or otpauth_url returned)
+    const setupInitRes = await fetch(`${baseUrl}/api/v1/admin/staff/${created.id}/totp/setup`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { cookie: adminCookie },
+    });
+    expect(setupInitRes.status).toBe(200);
+    const setupInitBody = (await setupInitRes.json()) as AdminTotpSetupResponse & Record<string, unknown>;
+    expect('manual_secret' in setupInitBody).toBe(false);
+    expect('otpauth_url' in setupInitBody).toBe(false);
+    expect(setupInitBody.qr_code_data_url.startsWith('data:image/svg+xml;base64,')).toBe(true);
+
+    const setupRedisRaw = await redis.client.get(`auth:admin-totp:setup:${setupInitBody.setup_token}`);
+    assert.ok(setupRedisRaw);
+    const { pendingSecret } = JSON.parse(setupRedisRaw) as { pendingSecret: string };
+
+    // Invalid 6-digit code during confirm is rejected (400 INVALID_TOTP_CODE)
+    const validSetupCode = generateTotpCode(pendingSecret);
+    const badSetupCode = validSetupCode === '000000' ? '999999' : '000000';
+    const badConfirmRes = await fetch(`${baseUrl}/api/v1/admin/staff/${created.id}/totp/confirm`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
       body: JSON.stringify({
-        challenge_token: setupChallenge.challenge_token,
+        setup_token: setupInitBody.setup_token,
         totp_code: badSetupCode,
       }),
     });
-    expect(badSetupRes.status).toBe(400);
-    expect(((await badSetupRes.json()) as { error: { code: string } }).error.code).toBe(
+    expect(badConfirmRes.status).toBe(400);
+    expect(((await badConfirmRes.json()) as { error: { code: string } }).error.code).toBe(
       'INVALID_TOTP_CODE',
     );
 
-    // 6. Valid code completes enrollment, returns 8 backup codes, and issues session cookie
-    const okSetupRes = await fetch(`${baseUrl}/api/v1/auth/totp/setup-verify`, {
+    // Valid code activates 2FA and returns 8 backup recovery codes
+    const okConfirmRes = await fetch(`${baseUrl}/api/v1/admin/staff/${created.id}/totp/confirm`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
       body: JSON.stringify({
-        challenge_token: setupChallenge.challenge_token,
+        setup_token: setupInitBody.setup_token,
         totp_code: validSetupCode,
       }),
     });
-    expect(okSetupRes.status).toBe(200);
-    const enrolledCookie = extractSetCookieHeader(okSetupRes);
-    const setupBody = (await okSetupRes.json()) as TotpSetupVerifyResponse;
+    expect(okConfirmRes.status).toBe(200);
+    const setupBody = (await okConfirmRes.json()) as TotpSetupVerifyResponse;
     expect(setupBody.user.totp_enabled).toBe(true);
     expect(setupBody.backup_codes.length).toBe(8);
 
-    // Single-use challenge token cannot be replayed
-    const replaySetupRes = await fetch(`${baseUrl}/api/v1/auth/totp/setup-verify`, {
+    // Single-use setup token cannot be replayed
+    const replaySetupRes = await fetch(`${baseUrl}/api/v1/admin/staff/${created.id}/totp/confirm`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
       body: JSON.stringify({
-        challenge_token: setupChallenge.challenge_token,
+        setup_token: setupInitBody.setup_token,
         totp_code: validSetupCode,
       }),
     });
     expect(replaySetupRes.status).toBe(401);
 
-    // 7. Subsequent login returns TOTP_REQUIRED; invalid TOTP rejected; 5th wrong attempt locks out (429 TOTP_LOCKED)
+    // 6. Now login returns TOTP_REQUIRED (no session cookie); invalid TOTP rejected; 5th wrong attempt locks out (429 TOTP_LOCKED)
     const step1Verify = await fetch(`${baseUrl}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ username, password: 'StarsGlu#2026' }),
     });
     expect(step1Verify.status).toBe(200);
+    expect(step1Verify.headers.get('set-cookie')).toBeNull();
     const verifyChallenge = (await step1Verify.json()) as LoginChallengeResponse;
     assert.equal(verifyChallenge.status, 'TOTP_REQUIRED');
 
-    const validLoginCode = generateTotpCode(setupChallenge.setup.manual_secret);
+    const validLoginCode = generateTotpCode(pendingSecret);
     const wrongLoginCode = validLoginCode === '111111' ? '222222' : '111111';
     for (let attempt = 1; attempt <= 4; attempt += 1) {
       const failRes = await fetch(`${baseUrl}/api/v1/auth/totp/verify`, {
@@ -920,6 +968,7 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
       }),
     });
     expect(backupOkRes.status).toBe(200);
+    const enrolledCookie = extractSetCookieHeader(backupOkRes);
 
     // Reusing the same backup recovery code fails (single-use)
     const backupReplayStep1 = await fetch(`${baseUrl}/api/v1/auth/login`, {
@@ -928,6 +977,7 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
       body: JSON.stringify({ username, password: 'StarsGlu#2026' }),
     });
     const backupReplayChallenge = (await backupReplayStep1.json()) as LoginChallengeResponse;
+    assert.equal(backupReplayChallenge.status, 'TOTP_REQUIRED');
     const backupReplayRes = await fetch(`${baseUrl}/api/v1/auth/totp/verify`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -942,7 +992,7 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
       'INVALID_BACKUP_CODE',
     );
 
-    // 8. Admin Reset 2FA clears secret, revokes active sessions, logs TOTP_RESET_BY_ADMIN, and forces re-enrollment
+    // 7. Admin Reset/Disable 2FA clears secret, revokes active sessions, logs TOTP_RESET_BY_ADMIN, and restores direct login
     const reset2faRes = await fetch(`${baseUrl}/api/v1/admin/staff/${created.id}/reset-2fa`, {
       method: 'POST',
       headers: { cookie: adminCookie },
@@ -957,25 +1007,22 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
     });
     expect(meAfterReset2fa.status).toBe(401);
 
-    // Next login requires fresh QR setup
-    const reEnrollStep1 = await fetch(`${baseUrl}/api/v1/auth/login`, {
+    // Next login signs in directly again
+    const postResetLogin = await fetch(`${baseUrl}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ username, password: 'StarsGlu#2026' }),
     });
-    const reEnrollChallenge = (await reEnrollStep1.json()) as LoginChallengeResponse;
-    expect(reEnrollChallenge.status).toBe('TOTP_SETUP_REQUIRED');
+    const postResetChallenge = (await postResetLogin.json()) as LoginChallengeResponse;
+    expect(postResetChallenge.status).toBe('AUTHENTICATED');
 
-    // Audit trail contains TOTP_ENROLLED, TOTP_BACKUP_USED, and TOTP_RESET_BY_ADMIN
-    const auditAfterRes = await fetch(`${baseUrl}/api/v1/admin/staff/audit`, {
+    // Audit trail (DEVELOPER-only) contains TOTP_ENROLLED, TOTP_BACKUP_USED, and TOTP_RESET_BY_ADMIN with actor_full_name
+    const auditAfterRes = await fetch(`${baseUrl}/api/v1/admin/staff/audit?page=1&page_size=50`, {
       headers: { cookie: devCookie },
     });
-    const auditLogs = (await auditAfterRes.json()) as Array<{
-      action: string;
-      target_username: string;
-    }>;
+    const auditPayload = (await auditAfterRes.json()) as PaginatedStaffAuditResponse;
     const actionsForUser = new Set(
-      auditLogs.filter((l) => l.target_username === username).map((l) => l.action),
+      auditPayload.items.filter((l) => l.target_username === username).map((l) => l.action),
     );
     expect(actionsForUser.has('TOTP_ENROLLED')).toBe(true);
     expect(actionsForUser.has('TOTP_BACKUP_USED')).toBe(true);

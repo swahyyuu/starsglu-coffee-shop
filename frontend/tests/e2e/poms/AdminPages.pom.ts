@@ -147,7 +147,8 @@ export class AdminPagesPom {
     email: string;
     phone: string;
     username: string;
-    role: 'ADMIN' | 'CASHIER';
+    fullName?: string;
+    role: 'ADMIN' | 'CASHIER' | 'DEVELOPER';
     password: string;
     retypePassword: string;
   }): Promise<void> {
@@ -155,9 +156,17 @@ export class AdminPagesPom {
     await dialog.getByLabel('Email').fill(data.email);
     await dialog.getByLabel('Phone Number').fill(data.phone);
     await dialog.getByLabel('Username').fill(data.username);
+    await dialog.getByLabel(/Full Name/i).fill(data.fullName ?? `${data.username} Staff`);
     await dialog.getByLabel('Role').selectOption(data.role);
     await dialog.getByLabel('Password', { exact: true }).fill(data.password);
     await dialog.getByLabel('Retype Password', { exact: true }).fill(data.retypePassword);
+  }
+
+  async openStaffRowMenu(username: string): Promise<void> {
+    const trigger = this.page.getByTestId(`staff-actions-menu-${username}`);
+    await trigger.scrollIntoViewIfNeeded();
+    await trigger.click();
+    await expect(this.page.getByTestId(`staff-actions-dropdown-${username}`)).toBeVisible();
   }
 
   async submitOtpCode(code: string): Promise<void> {

@@ -12,6 +12,10 @@ import {
   generateQrSvg,
   generateQrSvgDataUrl,
 } from '../../shared/contracts/qrSvg.ts';
+import {
+  decodeQrPayloadFromDataUrl,
+  decodeTotpSecretFromQrDataUrl,
+} from '../../frontend/tests/e2e/helpers/totp.ts';
 
 // RFC 6238 Appendix B test secret: ASCII "12345678901234567890" -> Base32 "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
 const RFC6238_SHA1_SECRET = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
@@ -66,6 +70,8 @@ test('otpauth URI, backup code normalization, and offline QR SVG generation work
 
   const dataUrl = generateQrSvgDataUrl(uri);
   assert.ok(dataUrl.startsWith('data:image/svg+xml;base64,'));
+  assert.equal(decodeQrPayloadFromDataUrl(dataUrl), uri);
+  assert.equal(decodeTotpSecretFromQrDataUrl(dataUrl), secret);
 
   assert.equal(normalizeBackupCode(' 8k4m-9p2x '), '8K4M9P2X');
 });

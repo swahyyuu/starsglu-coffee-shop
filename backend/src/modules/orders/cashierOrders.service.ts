@@ -264,12 +264,13 @@ export async function createWalkInOrder(
 
     await client.query(
       `INSERT INTO order_audit_logs (
-         order_id, actor_type, actor_user_id, actor_role, action,
+         order_id, actor_type, actor_user_id, actor_full_name, actor_role, action,
          before_snapshot_json, after_snapshot_json, metadata_json
-       ) VALUES ($1, 'STAFF', $2, $3, 'ORDER_CREATED', NULL, $4::jsonb, $5::jsonb)`,
+       ) VALUES ($1, 'STAFF', $2, $3, $4, 'ORDER_CREATED', NULL, $5::jsonb, $6::jsonb)`,
       [
         orderId,
         actor.id,
+        actor.full_name,
         actor.role,
         JSON.stringify({
           order_code: orderCode,
@@ -528,12 +529,13 @@ export async function updateUnpaidOrderItems(
 
     await client.query(
       `INSERT INTO order_audit_logs (
-         order_id, actor_type, actor_user_id, actor_role, action,
+         order_id, actor_type, actor_user_id, actor_full_name, actor_role, action,
          before_snapshot_json, after_snapshot_json, metadata_json
-       ) VALUES ($1, 'STAFF', $2, $3, 'ORDER_EDITED_BY_CASHIER', $4::jsonb, $5::jsonb, $6::jsonb)`,
+       ) VALUES ($1, 'STAFF', $2, $3, $4, 'ORDER_EDITED_BY_CASHIER', $5::jsonb, $6::jsonb, $7::jsonb)`,
       [
         orderId,
         actor.id,
+        actor.full_name,
         actor.role,
         JSON.stringify(beforeSnapshot),
         JSON.stringify(afterSnapshot),
@@ -736,12 +738,13 @@ export async function verifyOrderPayment(
 
     await client.query(
       `INSERT INTO order_audit_logs (
-         order_id, actor_type, actor_user_id, actor_role, action,
+         order_id, actor_type, actor_user_id, actor_full_name, actor_role, action,
          before_snapshot_json, after_snapshot_json, metadata_json
-       ) VALUES ($1, 'STAFF', $2, $3, 'PAYMENT_VERIFIED', $4::jsonb, $5::jsonb, $6::jsonb)`,
+       ) VALUES ($1, 'STAFF', $2, $3, $4, 'PAYMENT_VERIFIED', $5::jsonb, $6::jsonb, $7::jsonb)`,
       [
         orderId,
         actor.id,
+        actor.full_name,
         actor.role,
         JSON.stringify({ order_status: 'WAITING_PAYMENT', payment_status: 'UNPAID' }),
         JSON.stringify({
@@ -822,12 +825,13 @@ export async function cancelUnpaidOrder(
 
     await client.query(
       `INSERT INTO order_audit_logs (
-         order_id, actor_type, actor_user_id, actor_role, action,
+         order_id, actor_type, actor_user_id, actor_full_name, actor_role, action,
          before_snapshot_json, after_snapshot_json, metadata_json
-       ) VALUES ($1, 'STAFF', $2, $3, 'ORDER_CANCELLED', $4::jsonb, $5::jsonb, $6::jsonb)`,
+       ) VALUES ($1, 'STAFF', $2, $3, $4, 'ORDER_CANCELLED', $5::jsonb, $6::jsonb, $7::jsonb)`,
       [
         orderId,
         actor.id,
+        actor.full_name,
         actor.role,
         JSON.stringify({ order_status: order.order_status, payment_status: order.payment_status }),
         JSON.stringify({ order_status: 'CANCELLED', cancel_reason: cancelReason }),
@@ -898,12 +902,13 @@ export async function transitionCashierOrderStatus(
 
     await client.query(
       `INSERT INTO order_audit_logs (
-         order_id, actor_type, actor_user_id, actor_role, action,
+         order_id, actor_type, actor_user_id, actor_full_name, actor_role, action,
          before_snapshot_json, after_snapshot_json, metadata_json
-       ) VALUES ($1, 'STAFF', $2, $3, 'ORDER_STATUS_CHANGED', $4::jsonb, $5::jsonb, NULL)`,
+       ) VALUES ($1, 'STAFF', $2, $3, $4, 'ORDER_STATUS_CHANGED', $5::jsonb, $6::jsonb, NULL)`,
       [
         orderId,
         actor.id,
+        actor.full_name,
         actor.role,
         JSON.stringify({ order_status: order.order_status }),
         JSON.stringify({ order_status: payload.order_status }),

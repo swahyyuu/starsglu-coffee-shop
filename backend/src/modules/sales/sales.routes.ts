@@ -9,6 +9,7 @@ import {
 
 export async function salesRoutes(app: FastifyInstance): Promise<void> {
   const adminOnly = requireStaffRole(['ADMIN', 'DEVELOPER']);
+  const developerOnly = requireStaffRole(['DEVELOPER']);
 
   app.get('/api/v1/admin/dashboard', { preHandler: adminOnly }, async (request, reply) => {
     const { pool } = app.starsgluInfra;
@@ -60,10 +61,10 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
 
   app.get(
     '/api/v1/admin/sales/export-history',
-    { preHandler: adminOnly },
-    async (_request, reply) => {
+    { preHandler: developerOnly },
+    async (request, reply) => {
       const { pool } = app.starsgluInfra;
-      const history = await listSalesExportHistory(pool);
+      const history = await listSalesExportHistory(pool, request.query);
       return reply.code(200).send(history);
     },
   );

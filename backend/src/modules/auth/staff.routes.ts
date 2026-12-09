@@ -1,8 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import { requireStaffRole } from './auth.guard.js';
 import {
+  confirmStaffTotpSetup,
   createStaffUser,
   deleteStaffUser,
+  initiateStaffTotpSetup,
   listStaffAuditLogs,
   listStaffUsers,
   resendStaffOtp,
@@ -10,11 +12,13 @@ import {
   resetStaffTotp,
   updateStaffRole,
   updateStaffStatus,
+  updateStaffUser,
   verifyStaffOtp,
 } from './staff.service.js';
 
 export async function staffRoutes(app: FastifyInstance): Promise<void> {
   const adminOnly = requireStaffRole(['ADMIN', 'DEVELOPER']);
+  const developerOnly = requireStaffRole(['DEVELOPER']);
 
   app.get('/api/v1/admin/staff', { preHandler: adminOnly }, async (_request, reply) => {
     const { pool } = app.starsgluInfra;
@@ -22,9 +26,9 @@ export async function staffRoutes(app: FastifyInstance): Promise<void> {
     return reply.code(200).send(users);
   });
 
-  app.get('/api/v1/admin/staff/audit', { preHandler: adminOnly }, async (_request, reply) => {
+  app.get('/api/v1/admin/staff/audit', { preHandler: developerOnly }, async (request, reply) => {
     const { pool } = app.starsgluInfra;
-    const logs = await listStaffAuditLogs(pool);
+    const logs = await listStaffAuditLogs(pool, request.query);
     return reply.code(200).send(logs);
   });
 
@@ -33,6 +37,52 @@ export async function staffRoutes(app: FastifyInstance): Promise<void> {
     const created = await createStaffUser(pool, redis, mailer, request.staffUser!, request.body);
     return reply.code(201).send(created);
   });
+
+  app.patch<{ Params: { id: string } }>(
+    '/api/v1/admin/staff/:id',
+    { preHandler: adminOnly },
+    async (request, reply) => {
+      const { pool } = app.starsgluInfra;
+      const updated = await updateStaffUser(
+        pool,
+        request.staffUser!,
+        request.params.id,
+        request.body,
+      );
+      return reply.code(200).send(updated);
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/admin/staff/:id/totp/setup',
+    { preHandler: adminOnly },
+    async (request, reply) => {
+      const { pool, redis } = app.starsgluInfra;
+      const setup = await initiateStaffTotpSetup(
+        pool,
+        redis,
+        request.staffUser!,
+        request.params.id,
+      );
+      return reply.code(200).send(setup);
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/admin/staff/:id/totp/confirm',
+    { preHandler: adminOnly },
+    async (request, reply) => {
+      const { pool, redis } = app.starsgluInfra;
+      const result = await confirmStaffTotpSetup(
+        pool,
+        redis,
+        request.staffUser!,
+        request.params.id,
+        request.body,
+      );
+      return reply.code(200).send(result);
+    },
+  );
 
   app.post<{ Params: { id: string } }>(
     '/api/v1/admin/staff/:id/verify-otp',

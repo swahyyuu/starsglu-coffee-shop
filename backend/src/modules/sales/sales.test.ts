@@ -4,7 +4,7 @@ import type {
   DashboardResponse,
   OrderAuditLogDto,
   OrderDto,
-  SalesExportLogDto,
+  PaginatedSalesExportHistoryResponse,
   SalesSummaryResponse,
 } from '@starsglu/contracts';
 import { buildApp } from '../../app.js';
@@ -20,6 +20,7 @@ describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)'
   const app = buildApp({ logger: false, pool, redis: redis.client });
 
   let baseUrl = '';
+  let devCookie = '';
   let adminCookie = '';
   let cashierCookie = '';
   let adminUserId = '';
@@ -41,6 +42,14 @@ describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)'
     await seedDatabase(pool);
 
     baseUrl = await app.listen({ port: 0, host: '127.0.0.1' });
+
+    const devAuth = await loginStaffWithTotp(
+      baseUrl,
+      'developer',
+      'StarsGluDev#2026',
+      TEST_TOTP_SECRETS.developer,
+    );
+    devCookie = devAuth.cookie;
 
     const adminAuth = await loginStaffWithTotp(
       baseUrl,
@@ -469,16 +478,25 @@ describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)'
     expect(header).toBe('%PDF-');
     expect(pdfBytes.byteLength).toBeGreaterThan(500);
 
-    const historyRes = await fetch(`${baseUrl}/api/v1/admin/sales/export-history`, {
+    // Batch 2.5I Item #8: ADMIN receives 403 FORBIDDEN on export-history; DEVELOPER gets paginated response with actor_full_name
+    const adminHistoryRes = await fetch(`${baseUrl}/api/v1/admin/sales/export-history`, {
       headers: { cookie: adminCookie },
     });
-    expect(historyRes.status).toBe(200);
-    const history = (await historyRes.json()) as SalesExportLogDto[];
-    expect(history.length).toBeGreaterThanOrEqual(1);
+    expect(adminHistoryRes.status).toBe(403);
 
-    const latest = history[0]!;
+    const historyRes = await fetch(`${baseUrl}/api/v1/admin/sales/export-history?page=1&page_size=10`, {
+      headers: { cookie: devCookie },
+    });
+    expect(historyRes.status).toBe(200);
+    const historyPayload = (await historyRes.json()) as PaginatedSalesExportHistoryResponse;
+    expect(historyPayload.items.length).toBeGreaterThanOrEqual(1);
+    expect(historyPayload.page).toBe(1);
+    expect(historyPayload.page_size).toBe(10);
+
+    const latest = historyPayload.items[0]!;
     createdExportLogIds.push(latest.id);
     expect(latest.actor_username).toBe('admin');
+    expect(latest.actor_full_name).toBe('Sari Wulandari');
     expect(latest.period).toBe('TODAY');
     expect(latest.invoice_count).toBe(2);
     expect(latest.total_revenue_idr).toBe(95_988);
@@ -521,22 +539,33 @@ describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)'
     expect(xlsxBytes[1]).toBe(0x4b); // 'K' (ZIP container for .xlsx)
     expect(xlsxBytes.byteLength).toBeGreaterThan(500);
 
-    const historyAfterRes = await fetch(`${baseUrl}/api/v1/admin/sales/export-history`, {
-      headers: { cookie: adminCookie },
-    });
-    const historyAfter = (await historyAfterRes.json()) as SalesExportLogDto[];
-    createdExportLogIds.push(historyAfter[0]!.id, historyAfter[1]!.id);
-    expect(historyAfter[0]!.filter_snapshot_json).toMatchObject({
+    const historyAfterRes = await fetch(
+      `${baseUrl}/api/v1/admin/sales/export-history?page=1&page_size=10`,
+      { headers: { cookie: devCookie } },
+    );
+    const historyAfter = (await historyAfterRes.json()) as PaginatedSalesExportHistoryResponse;
+    createdExportLogIds.push(historyAfter.items[0]!.id, historyAfter.items[1]!.id);
+    expect(historyAfter.items[0]!.filter_snapshot_json).toMatchObject({
       format: 'XLSX',
       date_from_wib: '2026-12-07',
       date_to_wib: '2026-12-07',
     });
-    expect(historyAfter[0]!.total_revenue_idr).toBe(95_988);
-    expect(historyAfter[1]!.filter_snapshot_json).toMatchObject({
+    expect(historyAfter.items[0]!.total_revenue_idr).toBe(95_988);
+    expect(historyAfter.items[1]!.filter_snapshot_json).toMatchObject({
       format: 'PDF',
       date_from_wib: '2026-12-06',
       date_to_wib: '2026-12-07',
     });
+
+    // Date-filtered export history query
+    const filteredHistoryRes = await fetch(
+      `${baseUrl}/api/v1/admin/sales/export-history?date_mode=SPECIFIC_DATE&specific_date=2026-12-05&page=1&page_size=10`,
+      { headers: { cookie: devCookie } },
+    );
+    expect(filteredHistoryRes.status).toBe(200);
+    const filteredHistory = (await filteredHistoryRes.json()) as PaginatedSalesExportHistoryResponse;
+    expect(filteredHistory.items.length).toBeGreaterThanOrEqual(1);
+    expect(filteredHistory.items[0]!.actor_full_name).toBe('Raka Pratama');
   });
 
   it('restricts GET /api/v1/admin/orders strictly to COMPLETED and CANCELLED endpoint orders (Item #20)', async () => {
@@ -577,8 +606,11 @@ describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)'
       'ORDER_EDITED_BY_CASHIER',
       'AUTO_CANCELLED_UNPAID_30M',
     ]);
+    expect(logs[0]?.actor_full_name).toBe('Guest Customer');
     expect(logs[1]?.actor_username).toBe('admin');
+    expect(logs[1]?.actor_full_name).toBe('Sari Wulandari');
     expect(logs[2]?.actor_type).toBe('SYSTEM');
+    expect(logs[2]?.actor_full_name).toBe('System Worker');
 
     const missingRes = await fetch(
       `${baseUrl}/api/v1/admin/orders/00000000-0000-4000-8000-000000000000/audit`,

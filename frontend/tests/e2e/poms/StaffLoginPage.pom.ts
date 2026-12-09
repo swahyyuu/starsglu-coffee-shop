@@ -34,47 +34,17 @@ export class StaffLoginPagePom {
     await this.page.getByRole('button', { name: 'Verify & Sign In', exact: true }).click();
   }
 
-  async completeTotpEnrollment(
-    explicitCode?: string,
-  ): Promise<{ manualSecret: string; backupCodes: string[] }> {
-    const qrImg = this.page.getByTestId('totp-setup-qr');
-    await expect(qrImg).toBeVisible();
-    const manualSecret = (await this.page.getByTestId('totp-manual-secret').innerText()).trim();
-    const nowMs = await this.page.evaluate(() => Date.now());
-    const code = explicitCode ?? computeTestTotpCode(manualSecret, nowMs);
-
-    await this.page.getByTestId('totp-setup-code-input').fill(code);
-    await this.page.getByRole('button', { name: 'Verify & Enable 2FA', exact: true }).click();
-
-    const backupPanel = this.page.getByTestId('totp-backup-codes-list');
-    await expect(backupPanel).toBeVisible();
-    const backupCodes = await backupPanel.locator('> div').allInnerTexts();
-
-    const continueBtn = this.page.getByRole('button', { name: 'Continue to Workspace', exact: true });
-    await expect(continueBtn).toBeDisabled();
-    await this.page.getByTestId('totp-backup-saved-checkbox').check();
-    await expect(continueBtn).toBeEnabled();
-    await continueBtn.click();
-
-    return { manualSecret, backupCodes: backupCodes.map((c) => c.trim()) };
-  }
-
   async login(username: string, password: string, opts?: StaffLoginOptions): Promise<void> {
     await this.submitCredentials(username, password);
 
     const verifyPanel = this.page.getByTestId('totp-verify-panel');
-    const setupPanel = this.page.getByTestId('totp-setup-panel');
     const authErrorBanner = this.page.getByTestId('auth-error-banner');
     const inlineValidation = this.page.locator('#staff-username-error, #staff-password-error');
+    const dashboardOrPos = this.page.locator('main#admin-main, main, [data-testid="cashier-pos-root"]');
 
     await expect(
-      verifyPanel.or(setupPanel).or(authErrorBanner).or(inlineValidation).first(),
+      verifyPanel.or(authErrorBanner).or(inlineValidation).or(dashboardOrPos).first(),
     ).toBeVisible();
-
-    if (await setupPanel.isVisible().catch(() => false)) {
-      await this.completeTotpEnrollment(opts?.totpCode);
-      return;
-    }
 
     if (await verifyPanel.isVisible().catch(() => false)) {
       const secret = opts?.totpSecret ?? getTestTotpSecretForIdentifier(username);

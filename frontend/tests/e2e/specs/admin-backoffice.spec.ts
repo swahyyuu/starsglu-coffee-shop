@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { computeTestTotpCode } from '../helpers/totp';
+import { computeTestTotpCode, decodeTotpSecretFromQrDataUrl } from '../helpers/totp';
 import { AdminPagesPom } from '../poms/AdminPages.pom';
 import { StaffLoginPagePom } from '../poms/StaffLoginPage.pom';
 
@@ -197,8 +197,12 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     const orderDialog = page.getByRole('dialog');
     await expect(orderDialog).toContainText('ORDER_EDITED_BY_CASHIER');
     await expect(orderDialog).toContainText('PAYMENT_VERIFIED');
-    // V1.2 #10: History Audit timeline uses seconds-precision HH:MM:SS WIB timestamps
+    // V1.2 #10 & #12: Seconds-precision WIB timestamps + Full Name displayed in History Audit
     await expect(orderDialog).toContainText(/\d{2}:\d{2}:\d{2} WIB/);
+    await expect(orderDialog).toContainText('Full Name:');
+    // V1.2 #9: Compact < / > arrow pagination inside Order Inspect (line items & audit timeline)
+    await expect(orderDialog.getByTestId('inspect-items-pagination')).toContainText(/Page 1 of \d+/);
+    await expect(orderDialog.getByTestId('audit-timeline-pagination')).toContainText(/Page 1 of \d+/);
     // Item #16: Human-readable chronological timeline (no raw JSON blob dumps)
     await expect(orderDialog).toContainText(/Cashier edited unpaid order|Status transition: WAITING_PAYMENT -> PAID/i);
     await expect(orderDialog).not.toContainText('"beforeSnapshot"');
@@ -258,14 +262,17 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
       dateMode: 'From Date – To Date',
       format: 'PDF (.pdf)',
     });
-    await expect(page.getByTestId('pdf-export-history-table')).toContainText('PDF');
-    await expect(page.getByTestId('pdf-export-history-table')).toContainText('admin');
-
     await admin.exportSalesReport({
       dateMode: 'Specific Date',
       format: 'Excel (.xlsx)',
     });
-    await expect(page.getByTestId('pdf-export-history-table')).toContainText('XLSX');
+    // Batch 2.5I Item #8: Sales History Audit is strictly DEVELOPER-only (hidden + 403 for ADMIN)
+    await expect(page.getByTestId('pdf-export-history-table')).toHaveCount(0);
+    const adminSalesAuditProbe = await page.evaluate(async () => {
+      const res = await fetch('/api/v1/admin/sales/export-history');
+      return res.status;
+    });
+    expect(adminSalesAuditProbe).toBe(403);
 
     // Journey 7 (Tables & Universal /menu QR + Item #21: Delete even when used by historical orders)
     await admin.navigateSidebar('Tables & QR');
@@ -307,23 +314,53 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await admin.navigateSidebar('Staff');
     await expect(page).toHaveURL(/\/admin\/staff/);
 
-    // Self-deactivation/self-delete for current admin and DEVELOPER controls are disabled/protected
-    await expect(page.getByTestId('staff-toggle-status-admin')).toBeDisabled();
-    await expect(page.getByTestId('staff-delete-admin')).toBeDisabled();
-    await expect(page.getByTestId('staff-toggle-status-developer')).toBeDisabled();
-    await expect(page.getByTestId('staff-delete-developer')).toBeDisabled();
-    await expect(page.getByTestId('staff-reset-password-developer')).toBeDisabled();
-    await expect(page.getByTestId('staff-reset-2fa-developer')).toBeDisabled();
-    await expect(page.getByTestId('staff-2fa-status-admin')).toContainText('2FA Active');
-    await expect(page.getByTestId('staff-2fa-status-cashier')).toContainText('2FA Active');
+    // Self-deactivation/self-delete for current admin and DEVELOPER controls are protected; Staff History Audit is DEVELOPER-only (#8)
+    await expect(page.getByTestId('staff-audit-log')).toHaveCount(0);
+    const adminStaffAuditProbe = await page.evaluate(async () => {
+      const res = await fetch('/api/v1/admin/staff/audit');
+      return res.status;
+    });
+    expect(adminStaffAuditProbe).toBe(403);
+
     await expect(page.getByLabel('Role for developer')).toBeDisabled();
+    await expect(page.getByTestId('staff-2fa-status-admin')).toContainText('2FA Pending Setup');
+    await expect(page.getByTestId('staff-2fa-status-cashier')).toContainText('2FA Pending Setup');
+
+    // Item #15: Compact ⋮ Actions Menu protects DEVELOPER controls for ADMIN & closes on Escape
+    await admin.openStaffRowMenu('developer');
+    await expect(page.getByTestId('staff-menu-toggle-status-developer')).toBeDisabled();
+    await expect(page.getByTestId('staff-menu-reset-password-developer')).toBeDisabled();
+    await expect(page.getByTestId('staff-menu-setup-2fa-developer')).toBeDisabled();
+    await expect(page.getByTestId('staff-menu-delete-developer')).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('staff-actions-dropdown-developer')).toHaveCount(0);
+
+    await admin.openStaffRowMenu('admin');
+    await expect(page.getByTestId('staff-menu-toggle-status-admin')).toBeDisabled();
+    await expect(page.getByTestId('staff-menu-delete-admin')).toBeDisabled();
+    await page.keyboard.press('Escape');
 
     await admin.openAddStaffModal();
-    // Weak password blocked by live checklist
+    // Require Full Name + strong password before enabling Step 1 submit
     await admin.fillStaffStep1({
       email: 'bima.cashier@starsglu.id',
       phone: '081355500112',
       username: 'bima_pos',
+      fullName: '',
+      role: 'CASHIER',
+      password: 'StarsGlu#2026',
+      retypePassword: 'StarsGlu#2026',
+    });
+    await expect(
+      page.getByRole('dialog').getByRole('button', { name: 'Create & Send OTP', exact: true }),
+    ).toBeDisabled();
+
+    // Fill Full Name but weak password blocked by live checklist
+    await admin.fillStaffStep1({
+      email: 'bima.cashier@starsglu.id',
+      phone: '081355500112',
+      username: 'bima_pos',
+      fullName: 'Bima Pratama',
       role: 'CASHIER',
       password: 'password123',
       retypePassword: 'password123',
@@ -352,14 +389,34 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await admin.submitOtpCode('999999');
     await expect(page.getByRole('dialog')).toContainText('Incorrect 6-digit verification code.');
 
-    // Valid OTP 123456 activates user and records audit entry
+    // Valid OTP 123456 activates user with Full Name shown
     await admin.submitOtpCode('123456');
     await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(page.getByTestId('staff-row-bima_pos')).toContainText('Bima Pratama');
     await expect(page.getByTestId('staff-row-bima_pos')).toContainText('Active');
-    await expect(page.getByTestId('staff-audit-log')).toContainText('STAFF_EMAIL_OTP_VERIFIED');
 
-    // Item #15: Reset Password input keeps focus smoothly when typing character-by-character
-    await page.getByTestId('staff-reset-password-cashier').click();
+    // Items #5 & #11: Edit Full Name via ⋮ menu + Stacked 2-Step Role Confirmation (CASHIER -> ADMIN)
+    await admin.openStaffRowMenu('bima_pos');
+    await page.getByTestId('staff-menu-edit-bima_pos').click();
+    await expect(page.getByTestId('edit-staff-modal')).toBeVisible();
+    await page.getByTestId('edit-staff-fullname-input').fill('Bima Nugroho');
+    await page.getByTestId('edit-staff-role-select').selectOption('ADMIN');
+    await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
+
+    // Step 1 -> Step 2 stacked confirmation
+    await expect(page.getByTestId('role-confirm-step1-modal')).toBeVisible();
+    await expect(page.getByTestId('role-confirm-step1-modal')).toContainText('CASHIER');
+    await expect(page.getByTestId('role-confirm-step1-modal')).toContainText('ADMIN');
+    await page.getByTestId('role-confirm-step1-next').click();
+    await expect(page.getByTestId('role-confirm-step2-modal')).toBeVisible();
+    await page.getByTestId('role-confirm-step2-submit').click();
+    await expect(page.getByTestId('role-confirm-step2-modal')).toBeHidden();
+    await expect(page.getByTestId('staff-row-bima_pos')).toContainText('Bima Nugroho');
+    await expect(page.getByLabel('Role for bima_pos')).toHaveValue('ADMIN');
+
+    // Item #15: Reset Password via ⋮ menu keeps focus smoothly when typing character-by-character
+    await admin.openStaffRowMenu('cashier');
+    await page.getByTestId('staff-menu-reset-password-cashier').click();
     const resetPwdInput = page.locator('#reset-pwd-input');
     await expect(resetPwdInput).toBeVisible();
     await resetPwdInput.click();
@@ -371,12 +428,12 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(resetPwdInput).toBeHidden();
 
-    // Item #4 & #23: Delete newly created staff account behind confirmation modal + log STAFF_DELETED
-    await page.getByTestId('staff-delete-bima_pos').click();
+    // Item #4 & #23: Delete newly created staff account via ⋮ menu confirmation modal
+    await admin.openStaffRowMenu('bima_pos');
+    await page.getByTestId('staff-menu-delete-bima_pos').click();
     await expect(page.getByTestId('delete-staff-modal')).toBeVisible();
     await page.getByRole('button', { name: 'Confirm Delete', exact: true }).click();
     await expect(page.getByTestId('staff-row-bima_pos')).toHaveCount(0);
-    await expect(page.getByTestId('staff-audit-log')).toContainText('STAFF_DELETED');
     expect(unexpected404s).toEqual([]);
   });
 
@@ -410,7 +467,7 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     }
   });
 
-  test('@mock Batch 2.5G Item #1: First-time QR enrollment, 8 backup codes, TOTP verification, single-use backup login, and Admin Reset 2FA RBAC', async ({
+  test('@mock Batch 2.5I (#8, #9, #11, #12, #15, #16): Opt-in QR-only 2FA from Admin Staff, Developer-only filtered & paginated audits, and Order Inspect arrow pagination', async ({
     page,
   }) => {
     const admin = new AdminPagesPom(page);
@@ -418,9 +475,8 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await loginAsAdmin(page);
     await admin.expectDashboardLoaded();
 
-    // Verify ADMIN cannot reset DEVELOPER 2FA via UI or direct API
+    // Verify ADMIN cannot reset DEVELOPER 2FA via direct API
     await admin.navigateSidebar('Staff');
-    await expect(page.getByTestId('staff-reset-2fa-developer')).toBeDisabled();
     const devResetProbe = await page.evaluate(async () => {
       const staffRes = await fetch('/api/v1/admin/staff');
       const staff = (await staffRes.json()) as Array<{ id: string; role: string }>;
@@ -430,12 +486,13 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     });
     expect(devResetProbe).toBe(403);
 
-    // Create & verify Email-OTP for a new CASHIER staff member
+    // Create & verify Email-OTP for a new CASHIER staff member -> direct login works on boot (2FA opt-in)
     await admin.openAddStaffModal();
     await admin.fillStaffStep1({
       email: 'totp.cashier@starsglu.id',
       phone: '081355500999',
       username: 'totp_cashier',
+      fullName: 'Dewi Anggraini',
       role: 'CASHIER',
       password: 'StarsGlu#2026',
       retypePassword: 'StarsGlu#2026',
@@ -449,33 +506,43 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await expect(page.getByTestId('staff-2fa-status-totp_cashier')).toContainText(
       '2FA Pending Setup',
     );
-    await expect(page.getByTestId('staff-reset-2fa-totp_cashier')).toBeDisabled();
 
-    // Log out and sign in as totp_cashier -> Step 1 lands on Google Authenticator Setup
+    // Log out and sign in as totp_cashier directly WITHOUT 2FA gate
     await page.getByRole('button', { name: 'Logout', exact: true }).click();
     await expect(page).toHaveURL(/\/login/);
-
     await loginPom.submitCredentials('totp_cashier', 'StarsGlu#2026');
-    await expect(page.getByTestId('totp-setup-panel')).toBeVisible();
-    await expect(page.getByTestId('totp-setup-qr')).toBeVisible();
-    const qrLoaded = await page
-      .getByTestId('totp-setup-qr')
-      .evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0);
-    expect(qrLoaded).toBe(true);
+    await expect(page).toHaveURL(/\/cashier\/orders/);
 
-    const manualSecret = (await page.getByTestId('totp-manual-secret').innerText()).trim();
-    expect(manualSecret.length).toBeGreaterThanOrEqual(16);
-    const validSetupCode = computeTestTotpCode(manualSecret);
+    // Log in as ADMIN -> open Admin Staff -> Setup / Enable 2FA via ⋮ menu (QR image ONLY, zero raw secret key)
+    await page.getByRole('button', { name: 'Logout', exact: true }).click();
+    await loginPom.login('admin', 'StarsGlu#2026');
+    await admin.expectDashboardLoaded();
+    await admin.navigateSidebar('Staff');
+
+    await admin.openStaffRowMenu('totp_cashier');
+    await page.getByTestId('staff-menu-setup-2fa-totp_cashier').click();
+    const setupModal = page.getByTestId('admin-totp-setup-modal');
+    await expect(setupModal).toBeVisible();
+    await expect(page.getByTestId('totp-setup-qr')).toBeVisible();
+    await expect(page.getByTestId('totp-manual-secret')).toHaveCount(0);
+    await expect(setupModal).not.toContainText(/Manual Setup Key|Copy Key/i);
+
+    const qrDataUrl = await page.getByTestId('totp-setup-qr').getAttribute('src');
+    expect(qrDataUrl).toBeTruthy();
+    const qrSecret = decodeTotpSecretFromQrDataUrl(qrDataUrl!);
+    expect(qrSecret.length).toBeGreaterThanOrEqual(16);
+
+    const validSetupCode = computeTestTotpCode(qrSecret);
     const badSetupCode = validSetupCode === '000000' ? '999999' : '000000';
 
     // Invalid 6-digit code during enrollment is rejected
     await page.getByTestId('totp-setup-code-input').fill(badSetupCode);
-    await page.getByRole('button', { name: 'Verify & Enable 2FA', exact: true }).click();
-    await loginPom.expectError('Incorrect 6-digit Google Authenticator code.');
+    await page.getByTestId('totp-setup-confirm-btn').click();
+    await expect(setupModal).toContainText('Incorrect 6-digit Google Authenticator code.');
 
-    // Valid code displays 8 backup recovery codes + enforces "I have saved my recovery codes"
+    // Valid code displays 8 backup recovery codes + enforces checkbox
     await page.getByTestId('totp-setup-code-input').fill(validSetupCode);
-    await page.getByRole('button', { name: 'Verify & Enable 2FA', exact: true }).click();
+    await page.getByTestId('totp-setup-confirm-btn').click();
 
     const backupList = page.getByTestId('totp-backup-codes-list');
     await expect(backupList).toBeVisible();
@@ -484,20 +551,21 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await expect(page.getByRole('button', { name: 'Copy Codes', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Download (.txt)', exact: true })).toBeVisible();
 
-    const continueBtn = page.getByRole('button', { name: 'Continue to Workspace', exact: true });
-    await expect(continueBtn).toBeDisabled();
+    const doneBtn = page.getByTestId('totp-setup-done-btn');
+    await expect(doneBtn).toBeDisabled();
     await page.getByTestId('totp-backup-saved-checkbox').check();
-    await expect(continueBtn).toBeEnabled();
-    await continueBtn.click();
-    await expect(page).toHaveURL(/\/cashier\/orders/);
+    await expect(doneBtn).toBeEnabled();
+    await doneBtn.click();
+    await expect(setupModal).toBeHidden();
+    await expect(page.getByTestId('staff-2fa-status-totp_cashier')).toContainText('2FA Active');
 
-    // Log out, re-login -> standard 2FA prompt -> invalid code rejected -> single-use backup code succeeds
+    // Now logging in as totp_cashier enforces 2FA (TOTP_REQUIRED) -> rejects wrong code, allows backup code & TOTP
     await page.getByRole('button', { name: 'Logout', exact: true }).click();
     await expect(page).toHaveURL(/\/login/);
 
     await loginPom.submitCredentials('totp_cashier', 'StarsGlu#2026');
     await expect(page.getByTestId('totp-verify-panel')).toBeVisible();
-    const validLoginCode = computeTestTotpCode(manualSecret);
+    const validLoginCode = computeTestTotpCode(qrSecret);
     const badLoginCode = validLoginCode === '111111' ? '222222' : '111111';
     await loginPom.submitTotpCode(badLoginCode);
     await loginPom.expectError('Incorrect 6-digit Google Authenticator code.');
@@ -514,29 +582,71 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
 
     // Switching back to Authenticator code succeeds
     await page.getByTestId('totp-toggle-backup-mode').click();
-    await loginPom.submitTotpCode(computeTestTotpCode(manualSecret));
+    await loginPom.submitTotpCode(computeTestTotpCode(qrSecret));
     await expect(page).toHaveURL(/\/cashier\/orders/);
 
-    // Admin resets 2FA for totp_cashier -> badge flips to 2FA Pending Setup & audit logs TOTP_RESET_BY_ADMIN
+    // DEVELOPER resets 2FA for totp_cashier via ⋮ menu AND verifies Developer-only date-filtered paginated Sales & Staff History Audits (#8, #11, #12)
     await page.getByRole('button', { name: 'Logout', exact: true }).click();
     await expect(page).toHaveURL(/\/login/);
-    await loginPom.login('admin', 'StarsGlu#2026');
+    await loginPom.login('developer', 'StarsGlu#2026');
     await admin.expectDashboardLoaded();
+
+    await admin.navigateSidebar('Sales');
+    const salesAuditSection = page.getByTestId('pdf-export-history-table');
+    await expect(salesAuditSection).toBeVisible();
+    await expect(salesAuditSection).toContainText('Full Name');
+    await expect(salesAuditSection).toContainText('Raka Pratama');
+    await expect(page.getByTestId('sales-audit-mode-ALL')).toBeVisible();
+    await expect(page.getByTestId('sales-audit-mode-SPECIFIC_DATE')).toBeVisible();
+    await expect(page.getByTestId('sales-audit-mode-DATE_RANGE')).toBeVisible();
+    await expect(page.getByTestId('sales-audit-pagination')).toContainText(/Page 1 of \d+/);
+
+    // Date range filter with future dates shows empty state cleanly, All restores entries
+    await page.getByTestId('sales-audit-mode-SPECIFIC_DATE').click();
+    await page.getByTestId('sales-audit-specific-date').fill('2099-01-01');
+    await expect(salesAuditSection).toContainText('No matching sales export records');
+    await page.getByTestId('sales-audit-mode-ALL').click();
+    await expect(salesAuditSection).toContainText('Raka Pratama');
+
     await admin.navigateSidebar('Staff');
     await expect(page.getByTestId('staff-2fa-status-totp_cashier')).toContainText('2FA Active');
 
-    await page.getByTestId('staff-reset-2fa-totp_cashier').click();
+    await admin.openStaffRowMenu('totp_cashier');
+    await page.getByTestId('staff-menu-reset-2fa-totp_cashier').click();
     await expect(page.getByTestId('reset-2fa-modal')).toBeVisible();
-    await page.getByRole('button', { name: 'Confirm Reset 2FA', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm Reset / Disable 2FA', exact: true }).click();
     await expect(page.getByTestId('reset-2fa-modal')).toBeHidden();
     await expect(page.getByTestId('staff-2fa-status-totp_cashier')).toContainText(
       '2FA Pending Setup',
     );
-    await expect(page.getByTestId('staff-audit-log')).toContainText('TOTP_RESET_BY_ADMIN');
 
-    // Reset user is prompted to re-enroll QR on next sign-in
+    const staffAuditSection = page.getByTestId('staff-audit-log');
+    await expect(staffAuditSection).toBeVisible();
+    await expect(staffAuditSection).toContainText('Full Name');
+    await expect(staffAuditSection).toContainText('TOTP_ENROLLED');
+    await expect(staffAuditSection).toContainText('TOTP_RESET_BY_ADMIN');
+    await expect(staffAuditSection).toContainText('Raka Pratama');
+    await expect(page.getByTestId('staff-audit-mode-ALL')).toBeVisible();
+    await expect(page.getByTestId('staff-audit-mode-SPECIFIC_DATE')).toBeVisible();
+    await expect(page.getByTestId('staff-audit-mode-DATE_RANGE')).toBeVisible();
+    await expect(page.getByTestId('staff-audit-pagination')).toContainText(/Page 1 of \d+/);
+
+    await page.getByTestId('staff-audit-mode-DATE_RANGE').click();
+    await page.getByTestId('staff-audit-from-date').fill('2099-01-01');
+    await page.getByTestId('staff-audit-to-date').fill('2099-01-02');
+    await expect(staffAuditSection).toContainText('No matching staff audit records');
+    await page.getByTestId('staff-audit-mode-ALL').click();
+
+    // Compact < / > arrow pagination inside Admin Order Details Inspect (#9)
+    await admin.navigateSidebar('Orders');
+    await admin.openOrderAuditTimeline('SGC-4M7P3Q');
+    await expect(page.getByTestId('inspect-items-pagination')).toContainText(/Page 1 of \d+/);
+    await expect(page.getByTestId('audit-timeline-pagination')).toContainText('Page 1 of 1');
+    await page.keyboard.press('Escape');
+
+    // Reset user signs in directly again without 2FA wall
     await page.getByRole('button', { name: 'Logout', exact: true }).click();
     await loginPom.submitCredentials('totp_cashier', 'StarsGlu#2026');
-    await expect(page.getByTestId('totp-setup-panel')).toBeVisible();
+    await expect(page).toHaveURL(/\/cashier\/orders/);
   });
 });

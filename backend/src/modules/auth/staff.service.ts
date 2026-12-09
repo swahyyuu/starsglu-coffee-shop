@@ -4,18 +4,28 @@ import type { Pool } from 'pg';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import {
+  adminTotpConfirmRequestSchema,
   PHONE_ID_REGEX,
   staffRoleSchema,
+  TOTP_BACKUP_CODE_COUNT,
+  TOTP_CHALLENGE_TTL_SECONDS,
+  TOTP_LOCKOUT_SECONDS,
+  TOTP_MAX_FAILED_ATTEMPTS,
+  updateStaffRequestSchema,
   updateStaffRoleRequestSchema,
   updateStaffStatusRequestSchema,
   USERNAME_REGEX,
   uuidSchema,
   validatePasswordStrength,
   verifyOtpRequestSchema,
+  type AdminTotpSetupResponse,
   type DeleteStaffResponse,
+  type PaginatedStaffAuditResponse,
   type StaffAuditLogDto,
   type StaffUserDto,
+  type TotpSetupVerifyResponse,
 } from '@starsglu/contracts';
+import { buildWibTimestampRangeWhere, parseAuditHistoryQuery } from '../../infra/auditFilters.js';
 import { withTransaction } from '../../infra/db.js';
 import { AppError } from '../../infra/errors.js';
 import type { Mailer } from '../../infra/mailer.js';
@@ -24,7 +34,16 @@ import {
   revokeAllUserSessions,
   type StaffUserRow,
 } from './auth.guard.js';
+import { totpFailedRedisKey } from './auth.service.js';
 import { recordStaffAuditLog } from './staffAudit.js';
+import {
+  buildOtpAuthUri,
+  generateBackupRecoveryCodes,
+  generateTotpQrDataUrl,
+  generateTotpSecret,
+  hashBackupCode,
+  verifyTotpCode,
+} from './totp.service.js';
 
 const STAFF_OTP_TTL_SECONDS = 600;
 const STAFF_OTP_RESEND_COOLDOWN_SECONDS = 60;
@@ -34,7 +53,7 @@ const createStaffProfileFieldsSchema = z.object({
   email: z.string().trim().email(),
   phone_number: z.string().trim().regex(PHONE_ID_REGEX),
   username: z.string().trim().regex(USERNAME_REGEX),
-  full_name: z.string().trim().min(1).max(100).optional(),
+  full_name: z.string().trim().min(1, 'Full Name is required.').max(120),
   role: staffRoleSchema,
 });
 
@@ -90,6 +109,7 @@ interface StaffAuditRow {
   target_username: string;
   actor_user_id: string | null;
   actor_username: string;
+  actor_full_name: string;
   actor_role: string;
   action: string;
   summary: string;
@@ -98,25 +118,56 @@ interface StaffAuditRow {
 
 const STAFF_PUBLIC_COLUMNS = `id, username, email, phone_number, full_name, role, status, email_verified_at, created_at, totp_enabled, totp_enrolled_at`;
 
-export async function listStaffAuditLogs(pool: Pool): Promise<StaffAuditLogDto[]> {
-  const result = await pool.query<StaffAuditRow>(
-    `SELECT id, staff_id, target_username, actor_user_id, actor_username, actor_role, action, summary, created_at
-     FROM staff_audit_logs
-     ORDER BY created_at DESC
-     LIMIT 200`,
+export async function listStaffAuditLogs(
+  pool: Pool,
+  rawQuery?: unknown,
+): Promise<PaginatedStaffAuditResponse> {
+  const filter = parseAuditHistoryQuery(rawQuery);
+  const values: unknown[] = [];
+  const whereClause = buildWibTimestampRangeWhere('l.created_at', filter, values);
+
+  const countRes = await pool.query<{ total: number }>(
+    `SELECT COUNT(*)::int AS total FROM staff_audit_logs l ${whereClause}`,
+    values,
   );
-  return result.rows.map((row) => ({
+  const total = countRes.rows[0]?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / filter.pageSize));
+
+  const limitParam = `$${values.length + 1}`;
+  const offsetParam = `$${values.length + 2}`;
+  const result = await pool.query<StaffAuditRow>(
+    `SELECT l.id, l.staff_id, l.target_username, l.actor_user_id, l.actor_username,
+            COALESCE(NULLIF(BTRIM(l.actor_full_name), ''), su.full_name, l.actor_username) AS actor_full_name,
+            l.actor_role, l.action, l.summary, l.created_at
+     FROM staff_audit_logs l
+     LEFT JOIN staff_users su ON su.id = l.actor_user_id
+     ${whereClause}
+     ORDER BY l.created_at DESC, l.id DESC
+     LIMIT ${limitParam} OFFSET ${offsetParam}`,
+    [...values, filter.pageSize, filter.offset],
+  );
+
+  const items: StaffAuditLogDto[] = result.rows.map((row) => ({
     id: row.id,
     staff_id: row.staff_id,
     target_username: row.target_username,
     actor_user_id: row.actor_user_id,
     actor_username: row.actor_username,
+    actor_full_name: row.actor_full_name,
     actor_role: row.actor_role,
     action: row.action,
     summary: row.summary,
     created_at:
       row.created_at instanceof Date ? row.created_at.toISOString() : new Date(row.created_at).toISOString(),
   }));
+
+  return {
+    items,
+    page: filter.page,
+    page_size: filter.pageSize,
+    total,
+    total_pages: totalPages,
+  };
 }
 
 export async function listStaffUsers(pool: Pool): Promise<StaffUserDto[]> {
@@ -188,7 +239,7 @@ export async function createStaffUser(
            username, email, phone_number, full_name, role, password_hash, status
          ) VALUES ($1, $2, $3, $4, $5, $6, 'PENDING_EMAIL_VERIFICATION')
          RETURNING ${STAFF_PUBLIC_COLUMNS}`,
-        [username, email.toLowerCase(), phone_number, full_name ?? username, role, passwordHash],
+        [username, email.toLowerCase(), phone_number, full_name, role, passwordHash],
       );
       const row = insertRes.rows[0]!;
       createdUserId = row.id;
@@ -534,6 +585,296 @@ export async function updateStaffRole(
   return mapStaffUserRow(updated.rows[0]!);
 }
 
+function adminTotpSetupKey(setupToken: string): string {
+  return `auth:admin-totp:setup:${setupToken}`;
+}
+
+export async function updateStaffUser(
+  pool: Pool,
+  actor: StaffUserDto,
+  rawStaffId: string,
+  rawBody: unknown,
+): Promise<StaffUserDto> {
+  const staffId = assertValidStaffId(rawStaffId);
+  const parsed = updateStaffRequestSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      parsed.error.issues[0]?.message ?? 'Invalid staff account update details.',
+      { issues: parsed.error.issues },
+    );
+  }
+
+  const { email, phone_number, full_name, role } = parsed.data;
+  const normalizedEmail = email.toLowerCase();
+
+  try {
+    return await withTransaction(pool, async (client) => {
+      const existingRes = await client.query<StaffUserRow>(
+        `SELECT ${STAFF_PUBLIC_COLUMNS}
+         FROM staff_users
+         WHERE id = $1
+         FOR UPDATE`,
+        [staffId],
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'STAFF_NOT_FOUND', 'Staff user not found.');
+      }
+      assertActorCanManageTarget(actor, existing);
+
+      const nextRole = role ?? existing.role;
+      if (nextRole === 'DEVELOPER' && actor.role !== 'DEVELOPER') {
+        throw new AppError(
+          403,
+          'FORBIDDEN',
+          'Only DEVELOPER accounts can assign the DEVELOPER role.',
+        );
+      }
+      if (staffId === actor.id && nextRole !== existing.role) {
+        throw new AppError(409, 'CANNOT_SELF_DEMOTE', 'You cannot change your own active role.');
+      }
+
+      const upd = await client.query<StaffUserRow>(
+        `UPDATE staff_users
+         SET email = $2,
+             phone_number = $3,
+             full_name = $4,
+             role = $5,
+             updated_at = NOW()
+         WHERE id = $1
+         RETURNING ${STAFF_PUBLIC_COLUMNS}`,
+        [staffId, normalizedEmail, phone_number, full_name, nextRole],
+      );
+      const saved = upd.rows[0]!;
+
+      const changes: string[] = [];
+      if (existing.full_name !== saved.full_name) {
+        changes.push(`full name "${existing.full_name}" -> "${saved.full_name}"`);
+      }
+      if (existing.email !== saved.email) {
+        changes.push(`email ${existing.email} -> ${saved.email}`);
+      }
+      if (existing.phone_number !== saved.phone_number) {
+        changes.push(`phone ${existing.phone_number} -> ${saved.phone_number}`);
+      }
+
+      if (changes.length > 0) {
+        await recordStaffAuditLog(client, {
+          staffId: saved.id,
+          targetUsername: saved.username,
+          actor,
+          action: 'STAFF_PROFILE_UPDATED',
+          summary: `Updated account @${saved.username}: ${changes.join(', ')}.`,
+        });
+      }
+      if (existing.role !== saved.role) {
+        await recordStaffAuditLog(client, {
+          staffId: saved.id,
+          targetUsername: saved.username,
+          actor,
+          action: 'STAFF_ROLE_CHANGED',
+          summary: `Changed ${saved.username} role from ${existing.role} to ${saved.role}.`,
+        });
+      }
+
+      return mapStaffUserRow(saved);
+    });
+  } catch (err) {
+    const pgErr = err as { code?: string; constraint?: string };
+    if (pgErr.code === '23505' && pgErr.constraint?.includes('email')) {
+      throw new AppError(409, 'EMAIL_ALREADY_EXISTS', 'A staff account with this email already exists.');
+    }
+    throw err;
+  }
+}
+
+export async function initiateStaffTotpSetup(
+  pool: Pool,
+  redis: Redis,
+  actor: StaffUserDto,
+  rawStaffId: string,
+): Promise<AdminTotpSetupResponse> {
+  const staffId = assertValidStaffId(rawStaffId);
+  const res = await pool.query<StaffUserRow>(
+    `SELECT ${STAFF_PUBLIC_COLUMNS}
+     FROM staff_users
+     WHERE id = $1`,
+    [staffId],
+  );
+  const target = res.rows[0];
+  if (!target) {
+    throw new AppError(404, 'STAFF_NOT_FOUND', 'Staff user not found.');
+  }
+  assertActorCanManageTarget(actor, target);
+
+  if (target.status !== 'ACTIVE') {
+    throw new AppError(
+      409,
+      'ACCOUNT_NOT_ACTIVE',
+      'Only ACTIVE staff accounts can enable Google Authenticator 2FA.',
+    );
+  }
+  if (target.totp_enabled) {
+    throw new AppError(409, 'TOTP_ALREADY_ENABLED', '2FA is already enabled for this account.');
+  }
+
+  const pendingSecret = generateTotpSecret();
+  const otpauthUrl = buildOtpAuthUri(target.username, pendingSecret);
+  const qrCodeDataUrl = generateTotpQrDataUrl(otpauthUrl);
+  const setupToken = crypto.randomBytes(32).toString('hex');
+
+  await redis.set(
+    adminTotpSetupKey(setupToken),
+    JSON.stringify({
+      targetUserId: target.id,
+      actorUserId: actor.id,
+      pendingSecret,
+    }),
+    'EX',
+    TOTP_CHALLENGE_TTL_SECONDS,
+  );
+
+  return {
+    setup_token: setupToken,
+    expires_in_seconds: TOTP_CHALLENGE_TTL_SECONDS,
+    qr_code_data_url: qrCodeDataUrl,
+  };
+}
+
+export async function confirmStaffTotpSetup(
+  pool: Pool,
+  redis: Redis,
+  actor: StaffUserDto,
+  rawStaffId: string,
+  rawBody: unknown,
+): Promise<TotpSetupVerifyResponse> {
+  const staffId = assertValidStaffId(rawStaffId);
+  const parsed = adminTotpConfirmRequestSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    throw new AppError(
+      400,
+      'INVALID_TOTP_FORMAT',
+      'Valid setup_token and 6-digit Google Authenticator code are required.',
+    );
+  }
+
+  const setupRaw = await redis.get(adminTotpSetupKey(parsed.data.setup_token));
+  if (!setupRaw) {
+    throw new AppError(
+      401,
+      'TOTP_CHALLENGE_EXPIRED',
+      '2FA QR setup session has expired. Please reopen Setup / Enable 2FA.',
+    );
+  }
+
+  let setupData: { targetUserId?: string; pendingSecret?: string } | null = null;
+  try {
+    setupData = JSON.parse(setupRaw) as { targetUserId?: string; pendingSecret?: string };
+  } catch {
+    setupData = null;
+  }
+
+  if (!setupData || setupData.targetUserId !== staffId || !setupData.pendingSecret) {
+    throw new AppError(
+      401,
+      'TOTP_CHALLENGE_EXPIRED',
+      'Invalid 2FA setup token for this staff account.',
+    );
+  }
+
+  const failKey = totpFailedRedisKey(staffId);
+  const currentFails = Number((await redis.get(failKey)) ?? '0');
+  if (currentFails >= TOTP_MAX_FAILED_ATTEMPTS) {
+    throw new AppError(
+      429,
+      'TOTP_LOCKED',
+      'Too many failed 2FA attempts. Please wait 5 minutes before trying again.',
+    );
+  }
+
+  if (!verifyTotpCode(setupData.pendingSecret, parsed.data.totp_code)) {
+    const nextFails = await redis.incr(failKey);
+    if (nextFails === 1) {
+      await redis.expire(failKey, TOTP_LOCKOUT_SECONDS);
+    }
+    if (nextFails >= TOTP_MAX_FAILED_ATTEMPTS) {
+      await redis.del(adminTotpSetupKey(parsed.data.setup_token));
+      throw new AppError(
+        429,
+        'TOTP_LOCKED',
+        'Too many failed 2FA attempts. Please wait 5 minutes before trying again.',
+      );
+    }
+    throw new AppError(400, 'INVALID_TOTP_CODE', 'Incorrect 6-digit Google Authenticator code.', {
+      attempts_remaining: Math.max(0, TOTP_MAX_FAILED_ATTEMPTS - nextFails),
+    });
+  }
+
+  const backupCodes = generateBackupRecoveryCodes(TOTP_BACKUP_CODE_COUNT);
+  const backupHashes = backupCodes.map(hashBackupCode);
+
+  const savedUser = await withTransaction(pool, async (client) => {
+    const existingRes = await client.query<StaffUserRow>(
+      `SELECT ${STAFF_PUBLIC_COLUMNS}
+       FROM staff_users
+       WHERE id = $1
+       FOR UPDATE`,
+      [staffId],
+    );
+    const target = existingRes.rows[0];
+    if (!target) {
+      throw new AppError(404, 'STAFF_NOT_FOUND', 'Staff user not found.');
+    }
+    assertActorCanManageTarget(actor, target);
+    if (target.status !== 'ACTIVE') {
+      throw new AppError(409, 'ACCOUNT_NOT_ACTIVE', 'Only ACTIVE staff accounts can enable 2FA.');
+    }
+    if (target.totp_enabled) {
+      throw new AppError(409, 'TOTP_ALREADY_ENABLED', '2FA is already enabled for this account.');
+    }
+
+    const consumed = await redis.del(adminTotpSetupKey(parsed.data.setup_token));
+    if (consumed !== 1) {
+      throw new AppError(
+        401,
+        'TOTP_CHALLENGE_EXPIRED',
+        '2FA QR setup session has already been used or expired.',
+      );
+    }
+
+    const upd = await client.query<StaffUserRow>(
+      `UPDATE staff_users
+       SET totp_secret = $2,
+           totp_enabled = TRUE,
+           totp_enrolled_at = NOW(),
+           totp_backup_codes_hash = $3::jsonb,
+           updated_at = NOW()
+       WHERE id = $1
+       RETURNING ${STAFF_PUBLIC_COLUMNS}`,
+      [staffId, setupData!.pendingSecret!, JSON.stringify(backupHashes)],
+    );
+    const saved = upd.rows[0]!;
+
+    await recordStaffAuditLog(client, {
+      staffId: saved.id,
+      targetUsername: saved.username,
+      actor,
+      action: 'TOTP_ENROLLED',
+      summary: `Enabled Google Authenticator 2FA for @${saved.username} (${saved.role}); generated ${TOTP_BACKUP_CODE_COUNT} backup recovery codes.`,
+    });
+
+    return mapStaffUserRow(saved);
+  });
+
+  await redis.del(failKey);
+  return {
+    user: savedUser,
+    backup_codes: backupCodes,
+  };
+}
+
 export async function resetStaffTotp(
   pool: Pool,
   redis: Redis,
@@ -632,12 +973,13 @@ export async function deleteStaffUser(
       }
     }
 
-    // Preserve historical username snapshots before ON DELETE SET NULL clears actor_user_id/cashier_user_id
+    // Preserve historical username & full name snapshots before ON DELETE SET NULL clears actor_user_id/cashier_user_id
     await client.query(
       `UPDATE order_audit_logs
-       SET actor_username_snapshot = COALESCE(actor_username_snapshot, $2)
+       SET actor_username_snapshot = COALESCE(actor_username_snapshot, $2),
+           actor_full_name = COALESCE(NULLIF(BTRIM(actor_full_name), ''), $3)
        WHERE actor_user_id = $1`,
-      [staffId, target.username],
+      [staffId, target.username, target.full_name],
     );
     await client.query(
       `UPDATE invoices
@@ -653,9 +995,10 @@ export async function deleteStaffUser(
     );
     await client.query(
       `UPDATE sales_report_export_logs
-       SET actor_username_snapshot = COALESCE(actor_username_snapshot, $2)
+       SET actor_username_snapshot = COALESCE(actor_username_snapshot, $2),
+           actor_full_name = COALESCE(NULLIF(BTRIM(actor_full_name), ''), $3)
        WHERE actor_user_id = $1`,
-      [staffId, target.username],
+      [staffId, target.username, target.full_name],
     );
 
     await client.query(`DELETE FROM staff_users WHERE id = $1`, [staffId]);

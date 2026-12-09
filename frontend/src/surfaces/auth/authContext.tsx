@@ -10,7 +10,6 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import type {
   LoginChallengeResponse,
   StaffUserDto,
-  TotpSetupVerifyResponse,
 } from '@starsglu/contracts';
 import {
   ApiClientError,
@@ -178,22 +177,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(
     async (username: string, password: string): Promise<LoginChallengeResponse> => {
-      return apiFetch<LoginChallengeResponse>('/api/v1/auth/login', {
+      const result = await apiFetch<LoginChallengeResponse>('/api/v1/auth/login', {
         method: 'POST',
         body: JSON.stringify({ username, password }),
       });
+      if (result.status === 'AUTHENTICATED') {
+        applyAuthenticatedProfile(result.user);
+      }
+      return result;
     },
-    [],
-  );
-
-  const verifyTotpSetup = useCallback(
-    async (challengeToken: string, totpCode: string): Promise<TotpSetupVerifyResponse> => {
-      return apiFetch<TotpSetupVerifyResponse>('/api/v1/auth/totp/setup-verify', {
-        method: 'POST',
-        body: JSON.stringify({ challenge_token: challengeToken, totp_code: totpCode }),
-      });
-    },
-    [],
+    [applyAuthenticatedProfile],
   );
 
   const verifyTotpLogin = useCallback(
@@ -315,7 +308,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loggedOutExplicitly,
       timedOutReason,
       login,
-      verifyTotpSetup,
       verifyTotpLogin,
       completeAuthenticatedLogin,
       logout,
@@ -328,7 +320,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loggedOutExplicitly,
       timedOutReason,
       login,
-      verifyTotpSetup,
       verifyTotpLogin,
       completeAuthenticatedLogin,
       logout,

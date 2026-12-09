@@ -96,6 +96,7 @@ export function StaffOnboardingModal({
 
   const canSubmitStep1 =
     email.trim().length > 0 &&
+    fullName.trim().length > 0 &&
     PHONE_ID_REGEX.test(phoneNumber.trim()) &&
     USERNAME_REGEX.test(username.trim()) &&
     strength.valid &&
@@ -105,6 +106,10 @@ export function StaffOnboardingModal({
     event.preventDefault();
     setStep1Error(null);
 
+    if (!fullName.trim()) {
+      setStep1Error('Full name is required.');
+      return;
+    }
     if (!PHONE_ID_REGEX.test(phoneNumber.trim())) {
       setStep1Error('Phone number must be a valid Indonesian number (e.g. 081234567890).');
       return;
@@ -130,7 +135,7 @@ export function StaffOnboardingModal({
           email: email.trim(),
           phone_number: phoneNumber.trim(),
           username: username.trim(),
-          ...(fullName.trim() ? { full_name: fullName.trim() } : {}),
+          full_name: fullName.trim(),
           role,
           password,
           retype_password: retypePassword,
@@ -299,14 +304,16 @@ export function StaffOnboardingModal({
 
             <div>
               <label htmlFor="staff-fullname" className="block text-xs font-semibold text-text-primary mb-1">
-                Full Name (Optional)
+                Full Name <span className="text-status-danger-text">*</span>
               </label>
               <input
                 id="staff-fullname"
+                data-testid="staff-fullname-input"
                 type="text"
+                required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                placeholder="Display name"
+                placeholder="Bima Pratama"
                 className="w-full h-[44px] px-3 rounded-sm border border-border-strong text-sm"
               />
             </div>

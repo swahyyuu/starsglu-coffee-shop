@@ -4,13 +4,11 @@ import type { Pool } from 'pg';
 import type { Redis } from 'ioredis';
 import {
   OTP_CODE_REGEX,
-  TOTP_BACKUP_CODE_COUNT,
   TOTP_CHALLENGE_TTL_SECONDS,
   TOTP_LOCKOUT_SECONDS,
   TOTP_MAX_FAILED_ATTEMPTS,
   type LoginChallengeResponse,
   type StaffUserDto,
-  type TotpSetupVerifyResponse,
 } from '@starsglu/contracts';
 import { withTransaction } from '../../infra/db.js';
 import { AppError } from '../../infra/errors.js';
@@ -22,11 +20,6 @@ import {
 } from './auth.guard.js';
 import { recordStaffAuditLog } from './staffAudit.js';
 import {
-  buildOtpAuthUri,
-  generateBackupRecoveryCodes,
-  generateTotpQrDataUrl,
-  generateTotpSecret,
-  hashBackupCode,
   verifyAndConsumeBackupCodeHash,
   verifyTotpCode,
 } from './totp.service.js';
@@ -39,8 +32,7 @@ interface StaffAuthRow extends StaffUserRow {
 
 interface TotpChallengePayload {
   userId: string;
-  mode: 'SETUP' | 'VERIFY';
-  pendingSecret?: string;
+  mode: 'VERIFY';
 }
 
 const LOGIN_MAX_FAILED_ATTEMPTS = 15;
@@ -50,7 +42,7 @@ function challengeRedisKey(token: string): string {
   return `auth:totp:challenge:${token}`;
 }
 
-function totpFailedRedisKey(userId: string): string {
+export function totpFailedRedisKey(userId: string): string {
   return `auth:totp:failed:${userId}`;
 }
 
@@ -106,7 +98,7 @@ async function recordTotpFailure(
 async function readTotpChallenge(
   redis: Redis,
   challengeToken: string,
-  expectedMode: 'SETUP' | 'VERIFY',
+  expectedMode: 'VERIFY',
 ): Promise<TotpChallengePayload> {
   const raw = await redis.get(challengeRedisKey(challengeToken));
   if (!raw) {
@@ -148,7 +140,7 @@ export async function loginStaff(
   pool: Pool,
   redis: Redis,
   params: { username: string; password: string; ip: string },
-): Promise<LoginChallengeResponse> {
+): Promise<{ sessionId?: string; response: LoginChallengeResponse }> {
   const rateKey = `auth:login:failed:${params.ip}`;
   const currentFails = Number((await redis.get(rateKey)) ?? '0');
   if (currentFails >= LOGIN_MAX_FAILED_ATTEMPTS) {
@@ -193,6 +185,20 @@ export async function loginStaff(
     throw new AppError(403, 'ACCOUNT_DEACTIVATED', 'This staff account has been deactivated.');
   }
 
+  await redis.del(rateKey);
+
+  // Batch 2.5I Item #16: Manual opt-in 2FA — accounts without totp_enabled sign in directly
+  if (!row.totp_enabled || !row.totp_secret) {
+    const { sessionId, user } = await issueStaffSession(redis, row);
+    return {
+      sessionId,
+      response: {
+        status: 'AUTHENTICATED',
+        user,
+      },
+    };
+  }
+
   const totpFails = Number((await redis.get(totpFailedRedisKey(row.id))) ?? '0');
   if (totpFails >= TOTP_MAX_FAILED_ATTEMPTS) {
     throw new AppError(
@@ -202,40 +208,7 @@ export async function loginStaff(
     );
   }
 
-  await redis.del(rateKey);
-
   const challengeToken = crypto.randomBytes(32).toString('hex');
-  if (!row.totp_enabled || !row.totp_secret) {
-    const pendingSecret = generateTotpSecret();
-    const otpauthUrl = buildOtpAuthUri(row.username, pendingSecret);
-    const qrCodeDataUrl = generateTotpQrDataUrl(otpauthUrl);
-
-    const payload: TotpChallengePayload = {
-      userId: row.id,
-      mode: 'SETUP',
-      pendingSecret,
-    };
-    await redis.set(
-      challengeRedisKey(challengeToken),
-      JSON.stringify(payload),
-      'EX',
-      TOTP_CHALLENGE_TTL_SECONDS,
-    );
-
-    return {
-      status: 'TOTP_SETUP_REQUIRED',
-      challenge_token: challengeToken,
-      expires_in_seconds: TOTP_CHALLENGE_TTL_SECONDS,
-      username: row.username,
-      role: row.role,
-      setup: {
-        manual_secret: pendingSecret,
-        otpauth_url: otpauthUrl,
-        qr_code_data_url: qrCodeDataUrl,
-      },
-    };
-  }
-
   const payload: TotpChallengePayload = {
     userId: row.id,
     mode: 'VERIFY',
@@ -248,95 +221,12 @@ export async function loginStaff(
   );
 
   return {
-    status: 'TOTP_REQUIRED',
-    challenge_token: challengeToken,
-    expires_in_seconds: TOTP_CHALLENGE_TTL_SECONDS,
-    username: row.username,
-    role: row.role,
-  };
-}
-
-export async function verifyTotpSetup(
-  pool: Pool,
-  redis: Redis,
-  params: { challengeToken: string; totpCode: string },
-): Promise<{ sessionId: string; response: TotpSetupVerifyResponse }> {
-  const challenge = await readTotpChallenge(redis, params.challengeToken, 'SETUP');
-  const pendingSecret = challenge.pendingSecret;
-  if (!pendingSecret) {
-    throw new AppError(
-      401,
-      'TOTP_CHALLENGE_EXPIRED',
-      'Invalid 2FA setup session. Please sign in again.',
-    );
-  }
-
-  if (!verifyTotpCode(pendingSecret, params.totpCode)) {
-    await recordTotpFailure(redis, challenge.userId, params.challengeToken);
-  }
-
-  const backupCodes = generateBackupRecoveryCodes(TOTP_BACKUP_CODE_COUNT);
-  const backupHashes = backupCodes.map(hashBackupCode);
-
-  const updatedRow = await withTransaction(pool, async (client) => {
-    const userRes = await client.query<StaffUserRow>(
-      `SELECT id, username, email, phone_number, full_name, role, status,
-              email_verified_at, created_at, totp_enabled, totp_enrolled_at
-       FROM staff_users
-       WHERE id = $1
-       FOR UPDATE`,
-      [challenge.userId],
-    );
-    const current = userRes.rows[0];
-    if (!current || current.status !== 'ACTIVE') {
-      throw new AppError(403, 'ACCOUNT_DEACTIVATED', 'This staff account is not active.');
-    }
-    if (current.totp_enabled) {
-      throw new AppError(409, 'TOTP_ALREADY_ENABLED', '2FA is already enabled for this account.');
-    }
-
-    const consumed = await redis.del(challengeRedisKey(params.challengeToken));
-    if (consumed !== 1) {
-      throw new AppError(
-        401,
-        'TOTP_CHALLENGE_EXPIRED',
-        '2FA setup challenge has already been used or expired.',
-      );
-    }
-
-    const upd = await client.query<StaffUserRow>(
-      `UPDATE staff_users
-       SET totp_secret = $2,
-           totp_enabled = TRUE,
-           totp_enrolled_at = NOW(),
-           totp_backup_codes_hash = $3::jsonb,
-           updated_at = NOW()
-       WHERE id = $1
-       RETURNING id, username, email, phone_number, full_name, role, status,
-                 email_verified_at, created_at, totp_enabled, totp_enrolled_at`,
-      [challenge.userId, pendingSecret, JSON.stringify(backupHashes)],
-    );
-    const saved = upd.rows[0]!;
-
-    await recordStaffAuditLog(client, {
-      staffId: saved.id,
-      targetUsername: saved.username,
-      actor: { id: saved.id, username: saved.username, role: saved.role },
-      action: 'TOTP_ENROLLED',
-      summary: `Enrolled Google Authenticator 2FA for @${saved.username}; generated ${TOTP_BACKUP_CODE_COUNT} backup recovery codes.`,
-    });
-
-    return saved;
-  });
-
-  await redis.del(totpFailedRedisKey(updatedRow.id));
-  const { sessionId, user } = await issueStaffSession(redis, updatedRow);
-
-  return {
-    sessionId,
     response: {
-      user,
-      backup_codes: backupCodes,
+      status: 'TOTP_REQUIRED',
+      challenge_token: challengeToken,
+      expires_in_seconds: TOTP_CHALLENGE_TTL_SECONDS,
+      username: row.username,
+      role: row.role,
     },
   };
 }
@@ -398,7 +288,7 @@ export async function verifyTotpLogin(
     await recordStaffAuditLog(pool, {
       staffId: row.id,
       targetUsername: row.username,
-      actor: { id: row.id, username: row.username, role: row.role },
+      actor: { id: row.id, username: row.username, full_name: row.full_name, role: row.role },
       action: 'TOTP_VERIFIED',
       summary: `Verified Google Authenticator 2FA code during sign-in for @${row.username}.`,
     });
@@ -454,7 +344,7 @@ export async function verifyTotpLogin(
     await recordStaffAuditLog(client, {
       staffId: row.id,
       targetUsername: row.username,
-      actor: { id: row.id, username: row.username, role: row.role },
+      actor: { id: row.id, username: row.username, full_name: row.full_name, role: row.role },
       action: 'TOTP_BACKUP_USED',
       summary: `Signed in using a single-use backup recovery code for @${row.username} (${consumedBackup.remainingHashes.length} remaining).`,
     });

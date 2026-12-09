@@ -1,11 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Coins, Download, FileSpreadsheet, FileText, Landmark, ReceiptText, Settings2 } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Coins,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  Landmark,
+  ReceiptText,
+  Settings2,
+} from 'lucide-react';
 import {
   formatIdr,
   formatWibDateKey,
   formatWibDateTime,
+  type AuditDateMode,
+  type PaginatedSalesExportHistoryResponse,
   type SalesExportFormat,
-  type SalesExportLogDto,
   type SalesPeriod,
   type SalesSummaryResponse,
   type StoreSettingsDto,
@@ -28,11 +39,18 @@ function getTodayWibIso(): string {
 
 export function AdminSalesPage() {
   const { user, logout } = useAuth();
+  const isDeveloper = user?.role === 'DEVELOPER';
   const [period, setPeriod] = useState<SalesPeriod>('TODAY');
   const [paymentMethod, setPaymentMethod] = useState<'ALL' | 'QR' | 'CASH'>('ALL');
 
   const [summary, setSummary] = useState<SalesSummaryResponse | null>(null);
-  const [exportHistory, setExportHistory] = useState<SalesExportLogDto[]>([]);
+  const [historyData, setHistoryData] = useState<PaginatedSalesExportHistoryResponse | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyDateMode, setHistoryDateMode] = useState<AuditDateMode>('ALL');
+  const [historySpecificDate, setHistorySpecificDate] = useState<string>(() => getTodayWibIso());
+  const [historyDateFrom, setHistoryDateFrom] = useState<string>(() => getTodayWibIso());
+  const [historyDateTo, setHistoryDateTo] = useState<string>(() => getTodayWibIso());
+  const [historyPage, setHistoryPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,20 +72,18 @@ export function AdminSalesPage() {
   const [exportFormat, setExportFormat] = useState<SalesExportFormat>('PDF');
   const [exportModalError, setExportModalError] = useState<string | null>(null);
 
-  const loadSalesAndHistory = useCallback(async () => {
+  const loadSalesSummary = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const params = new URLSearchParams({ period });
       if (paymentMethod !== 'ALL') params.set('payment_method', paymentMethod);
 
-      const [salesRes, historyRes, settingsRes] = await Promise.all([
+      const [salesRes, settingsRes] = await Promise.all([
         apiFetch<SalesSummaryResponse>(`/api/v1/admin/sales?${params.toString()}`),
-        apiFetch<SalesExportLogDto[]>('/api/v1/admin/sales/export-history'),
         apiFetch<StoreSettingsDto>('/api/v1/admin/settings'),
       ]);
       setSummary(salesRes);
-      setExportHistory(historyRes);
       setCurrentServiceChargeIdr(settingsRes.service_charge_idr);
       setServiceChargeInput(String(settingsRes.service_charge_idr));
     } catch (err) {
@@ -76,6 +92,42 @@ export function AdminSalesPage() {
       setLoading(false);
     }
   }, [period, paymentMethod]);
+
+  const loadExportHistory = useCallback(async () => {
+    if (!isDeveloper) {
+      setHistoryData(null);
+      return;
+    }
+    setHistoryLoading(true);
+    try {
+      const params = new URLSearchParams({
+        date_mode: historyDateMode,
+        page: String(historyPage),
+        page_size: '10',
+      });
+      if (historyDateMode === 'SPECIFIC_DATE') {
+        params.set('specific_date', historySpecificDate);
+      } else if (historyDateMode === 'DATE_RANGE') {
+        params.set('date_from', historyDateFrom);
+        params.set('date_to', historyDateTo);
+      }
+      const res = await apiFetch<PaginatedSalesExportHistoryResponse>(
+        `/api/v1/admin/sales/export-history?${params.toString()}`,
+      );
+      setHistoryData(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load sales export history.');
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [
+    isDeveloper,
+    historyDateMode,
+    historySpecificDate,
+    historyDateFrom,
+    historyDateTo,
+    historyPage,
+  ]);
 
   const handleRequestSaveServiceCharge = () => {
     setServiceChargeValidationError(null);
@@ -114,8 +166,12 @@ export function AdminSalesPage() {
   };
 
   useEffect(() => {
-    void loadSalesAndHistory();
-  }, [loadSalesAndHistory]);
+    void loadSalesSummary();
+  }, [loadSalesSummary]);
+
+  useEffect(() => {
+    void loadExportHistory();
+  }, [loadExportHistory]);
 
   const openExportModal = () => {
     const today = getTodayWibIso();
@@ -185,8 +241,9 @@ export function AdminSalesPage() {
       anchor.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 
-      const historyRes = await apiFetch<SalesExportLogDto[]>('/api/v1/admin/sales/export-history');
-      setExportHistory(historyRes);
+      if (isDeveloper) {
+        await loadExportHistory();
+      }
       setExportModalOpen(false);
     } catch (err) {
       setExportModalError(err instanceof Error ? err.message : 'Failed to export sales report.');
@@ -213,7 +270,7 @@ export function AdminSalesPage() {
       }
     >
       <div className="space-y-5">
-        {error ? <ErrorBanner message={error} onRetry={() => void loadSalesAndHistory()} /> : null}
+        {error ? <ErrorBanner message={error} onRetry={() => void loadSalesSummary()} /> : null}
 
         {/* Period & Filter Bar */}
         <section className="rounded-lg bg-surface border border-border-subtle p-4 flex flex-wrap items-center justify-between gap-3">
@@ -558,96 +615,222 @@ export function AdminSalesPage() {
           </div>
         )}
 
-        {/* Report Export Audit History */}
-        <section
-          data-testid="pdf-export-history-table"
-          className="rounded-lg bg-surface border border-border-subtle overflow-hidden"
-        >
-          <div className="px-5 py-4 border-b border-border-subtle flex items-center justify-between gap-2">
-            <div>
-              <h2 className="font-display text-base font-semibold text-text-primary">
-                Report Export History
-              </h2>
-              <p className="text-xs text-text-secondary">
-                Immutable sales_report_export_logs recording every PDF and Excel (.xlsx) download
-              </p>
+        {/* Developer-Only Report Export Audit History */}
+        {isDeveloper ? (
+          <section
+            data-testid="pdf-export-history-table"
+            className="rounded-lg bg-surface border border-border-subtle overflow-hidden"
+          >
+            <div className="px-5 py-4 border-b border-border-subtle flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-base font-semibold text-text-primary">
+                  Sales History Audit
+                </h2>
+                <p className="text-xs text-text-secondary">
+                  Developer-only immutable audit ledger tracking every PDF and Excel (.xlsx) sales export
+                </p>
+              </div>
+              <FileText className="w-4 h-4 text-text-muted" aria-hidden="true" />
             </div>
-            <FileText className="w-4 h-4 text-text-muted" aria-hidden="true" />
-          </div>
 
-          {exportHistory.length === 0 ? (
-            <div className="p-6">
-              <EmptyState
-                title="No report exports recorded yet"
-                description="Click Export Report above to download a PDF or Excel report and log an audit entry."
-                icon={<FileText className="w-5 h-5" aria-hidden="true" />}
-              />
+            <div className="px-5 py-3 border-b border-border-subtle bg-surface-subtle/50 flex flex-wrap items-end gap-3">
+              <div className="inline-flex rounded-sm border border-border-strong bg-surface p-0.5">
+                {(['ALL', 'SPECIFIC_DATE', 'DATE_RANGE'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    data-testid={`sales-audit-mode-${mode}`}
+                    onClick={() => {
+                      setHistoryDateMode(mode);
+                      setHistoryPage(1);
+                    }}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-sm transition-colors cursor-pointer ${
+                      historyDateMode === mode
+                        ? 'bg-storm-green text-text-inverse'
+                        : 'text-text-secondary hover:bg-surface-subtle'
+                    }`}
+                  >
+                    {mode === 'ALL'
+                      ? 'All'
+                      : mode === 'SPECIFIC_DATE'
+                        ? 'Specific Date'
+                        : 'From Date – To Date'}
+                  </button>
+                ))}
+              </div>
+
+              {historyDateMode === 'SPECIFIC_DATE' ? (
+                <div>
+                  <label htmlFor="sales-audit-specific-date" className="block text-[11px] font-semibold text-text-muted mb-1">
+                    Date (WIB)
+                  </label>
+                  <input
+                    id="sales-audit-specific-date"
+                    data-testid="sales-audit-specific-date"
+                    type="date"
+                    value={historySpecificDate}
+                    onChange={(e) => {
+                      setHistorySpecificDate(e.target.value);
+                      setHistoryPage(1);
+                    }}
+                    className="h-9 px-2.5 rounded-sm border border-border-strong bg-surface text-xs text-text-primary tabular-nums"
+                  />
+                </div>
+              ) : null}
+
+              {historyDateMode === 'DATE_RANGE' ? (
+                <>
+                  <div>
+                    <label htmlFor="sales-audit-from-date" className="block text-[11px] font-semibold text-text-muted mb-1">
+                      From Date (WIB)
+                    </label>
+                    <input
+                      id="sales-audit-from-date"
+                      data-testid="sales-audit-from-date"
+                      type="date"
+                      value={historyDateFrom}
+                      onChange={(e) => {
+                        setHistoryDateFrom(e.target.value);
+                        setHistoryPage(1);
+                      }}
+                      className="h-9 px-2.5 rounded-sm border border-border-strong bg-surface text-xs text-text-primary tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="sales-audit-to-date" className="block text-[11px] font-semibold text-text-muted mb-1">
+                      To Date (WIB)
+                    </label>
+                    <input
+                      id="sales-audit-to-date"
+                      data-testid="sales-audit-to-date"
+                      type="date"
+                      value={historyDateTo}
+                      onChange={(e) => {
+                        setHistoryDateTo(e.target.value);
+                        setHistoryPage(1);
+                      }}
+                      className="h-9 px-2.5 rounded-sm border border-border-strong bg-surface text-xs text-text-primary tabular-nums"
+                    />
+                  </div>
+                </>
+              ) : null}
             </div>
-          ) : (
-            <div className="overflow-x-auto" tabIndex={0}>
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-surface-subtle border-b border-border-subtle text-[12px] font-semibold uppercase tracking-wide text-text-muted">
-                    <th scope="col" className="py-3 px-4">
-                      Exported At (WIB)
-                    </th>
-                    <th scope="col" className="py-3 px-4">
-                      Actor
-                    </th>
-                    <th scope="col" className="py-3 px-4">
-                      Format &amp; Date Scope
-                    </th>
-                    <th scope="col" className="py-3 px-4 text-right">
-                      Invoices
-                    </th>
-                    <th scope="col" className="py-3 px-4 text-right">
-                      Rounding Nominal
-                    </th>
-                    <th scope="col" className="py-3 px-4 text-right">
-                      Total Revenue
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border-subtle text-sm tabular-nums">
-                  {exportHistory.map((log) => {
-                    const snap = log.filter_snapshot_json ?? {};
-                    const fmt = typeof snap.format === 'string' ? snap.format : 'PDF';
-                    const fromWib = typeof snap.date_from_wib === 'string' ? snap.date_from_wib : null;
-                    const toWib = typeof snap.date_to_wib === 'string' ? snap.date_to_wib : null;
-                    const scopeLabel =
-                      fromWib && toWib
-                        ? fromWib === toWib
-                          ? `${fmt} · ${fromWib}`
-                          : `${fmt} · ${fromWib} → ${toWib}`
-                        : `${fmt} · ${log.period}`;
-                    return (
-                      <tr key={log.id} className="h-[52px]">
-                        <td className="py-3 px-4 text-xs text-text-secondary whitespace-nowrap">
-                          {formatWibDateTime(log.exported_at)}
-                        </td>
-                        <td className="py-3 px-4 font-semibold text-text-primary">
-                          {log.actor_username ?? 'admin'}
-                        </td>
-                        <td className="py-3 px-4">
-                          <StatusPill status="IN_PROGRESS" label={scopeLabel} />
-                        </td>
-                        <td className="py-3 px-4 text-right text-text-secondary">
-                          {log.invoice_count}
-                        </td>
-                        <td className="py-3 px-4 text-right font-medium text-accent-text">
-                          {formatIdr(log.total_rounding_nominal_idr)}
-                        </td>
-                        <td className="py-3 px-4 text-right font-semibold text-text-primary">
-                          {formatIdr(log.total_revenue_idr)}
-                        </td>
+
+            {historyLoading ? (
+              <div className="p-4">
+                <Skeleton variant="table-row" count={3} />
+              </div>
+            ) : !historyData || historyData.items.length === 0 ? (
+              <div className="p-6">
+                <EmptyState
+                  title="No matching sales export records"
+                  description="Try adjusting the date filter or export a sales report above."
+                  icon={<FileText className="w-5 h-5" aria-hidden="true" />}
+                />
+              </div>
+            ) : (
+              <>
+                <div className="overflow-x-auto" tabIndex={0}>
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-surface-subtle border-b border-border-subtle text-[12px] font-semibold uppercase tracking-wide text-text-muted">
+                        <th scope="col" className="py-3 px-4">
+                          Exported At (WIB)
+                        </th>
+                        <th scope="col" className="py-3 px-4">
+                          Full Name
+                        </th>
+                        <th scope="col" className="py-3 px-4">
+                          Actor
+                        </th>
+                        <th scope="col" className="py-3 px-4">
+                          Format &amp; Date Scope
+                        </th>
+                        <th scope="col" className="py-3 px-4 text-right">
+                          Invoices
+                        </th>
+                        <th scope="col" className="py-3 px-4 text-right">
+                          Rounding Nominal
+                        </th>
+                        <th scope="col" className="py-3 px-4 text-right">
+                          Total Revenue
+                        </th>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
+                    </thead>
+                    <tbody className="divide-y divide-border-subtle text-sm tabular-nums">
+                      {historyData.items.map((log) => {
+                        const snap = log.filter_snapshot_json ?? {};
+                        const fmt = typeof snap.format === 'string' ? snap.format : 'PDF';
+                        const fromWib = typeof snap.date_from_wib === 'string' ? snap.date_from_wib : null;
+                        const toWib = typeof snap.date_to_wib === 'string' ? snap.date_to_wib : null;
+                        const scopeLabel =
+                          fromWib && toWib
+                            ? fromWib === toWib
+                              ? `${fmt} · ${fromWib}`
+                              : `${fmt} · ${fromWib} → ${toWib}`
+                            : `${fmt} · ${log.period}`;
+                        return (
+                          <tr key={log.id} className="h-[52px]">
+                            <td className="py-3 px-4 text-xs text-text-secondary whitespace-nowrap">
+                              {formatWibDateTime(log.exported_at)}
+                            </td>
+                            <td className="py-3 px-4 font-semibold text-text-primary whitespace-nowrap">
+                              {log.actor_full_name || log.actor_username || '—'}
+                            </td>
+                            <td className="py-3 px-4 font-mono text-xs text-text-secondary whitespace-nowrap">
+                              {log.actor_username ? `@${log.actor_username}` : '—'}
+                            </td>
+                            <td className="py-3 px-4">
+                              <StatusPill status="IN_PROGRESS" label={scopeLabel} />
+                            </td>
+                            <td className="py-3 px-4 text-right text-text-secondary">
+                              {log.invoice_count}
+                            </td>
+                            <td className="py-3 px-4 text-right font-medium text-accent-text">
+                              {formatIdr(log.total_rounding_nominal_idr)}
+                            </td>
+                            <td className="py-3 px-4 text-right font-semibold text-text-primary">
+                              {formatIdr(log.total_revenue_idr)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div
+                  data-testid="sales-audit-pagination"
+                  className="px-5 py-3 border-t border-border-subtle bg-surface-subtle/40 flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary tabular-nums"
+                >
+                  <span>
+                    Page {historyData.page} of {historyData.total_pages} ({historyData.total} total)
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={historyData.page <= 1}
+                      leftIcon={<ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />}
+                      onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
+                    >
+                      Previous
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={historyData.page >= historyData.total_pages}
+                      rightIcon={<ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />}
+                      onClick={() => setHistoryPage((p) => Math.min(historyData.total_pages, p + 1))}
+                    >
+                      Next
+                    </Button>
+                  </div>
+                </div>
+              </>
+            )}
+          </section>
+        ) : null}
       </div>
 
       {/* Double Confirmation Modal for Service Charge Update (Item #2) */}

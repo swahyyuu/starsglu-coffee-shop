@@ -67,6 +67,7 @@ interface OrderAuditRow {
   actor_type: OrderAuditLogDto['actor_type'];
   actor_user_id: string | null;
   actor_username: string | null;
+  actor_full_name: string;
   actor_role: string | null;
   action: string;
   before_snapshot_json: Record<string, unknown> | null;
@@ -181,7 +182,17 @@ export async function adminOrdersRoutes(app: FastifyInstance): Promise<void> {
 
       const logsRes = await pool.query<OrderAuditRow>(
         `SELECT l.id, l.order_id, l.actor_type, l.actor_user_id,
-                COALESCE(l.actor_username_snapshot, su.username) AS actor_username, l.actor_role, l.action,
+                COALESCE(l.actor_username_snapshot, su.username) AS actor_username,
+                COALESCE(
+                  NULLIF(BTRIM(l.actor_full_name), ''),
+                  su.full_name,
+                  CASE
+                    WHEN l.actor_type = 'SYSTEM' THEN 'System Worker'
+                    WHEN l.actor_type = 'GUEST' THEN 'Guest Customer'
+                    ELSE COALESCE(l.actor_username_snapshot, 'Staff')
+                  END
+                ) AS actor_full_name,
+                l.actor_role, l.action,
                 l.before_snapshot_json, l.after_snapshot_json, l.metadata_json, l.created_at
          FROM order_audit_logs l
          LEFT JOIN staff_users su ON su.id = l.actor_user_id
@@ -196,6 +207,7 @@ export async function adminOrdersRoutes(app: FastifyInstance): Promise<void> {
         actor_type: row.actor_type,
         actor_user_id: row.actor_user_id,
         actor_username: row.actor_username,
+        actor_full_name: row.actor_full_name,
         actor_role: row.actor_role,
         action: row.action,
         before_snapshot_json: row.before_snapshot_json,

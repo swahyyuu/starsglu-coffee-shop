@@ -1,5 +1,6 @@
 import { http, HttpResponse } from 'msw';
 import {
+  adminTotpConfirmRequestSchema,
   base32Encode,
   buildTotpOtpAuthUrl,
   createCouponRequestSchema,
@@ -17,9 +18,9 @@ import {
   TOTP_CHALLENGE_TTL_SECONDS,
   TOTP_MAX_FAILED_ATTEMPTS,
   totpLoginVerifyRequestSchema,
-  totpSetupVerifyRequestSchema,
   updateOrderItemsRequestSchema,
   updateOrderStatusRequestSchema,
+  updateStaffRequestSchema,
   updateStaffStatusRequestSchema,
   updateStoreSettingsRequestSchema,
   verifyOtpRequestSchema,
@@ -138,6 +139,51 @@ function generateMockTotpSecret(): string {
   const bytes = new Uint8Array(20);
   crypto.getRandomValues(bytes);
   return base32Encode(bytes);
+}
+
+function filterAndPaginateAudit<T>(
+  items: T[],
+  getIsoTimestamp: (item: T) => string,
+  url: URL,
+) {
+  const dateMode = url.searchParams.get('date_mode') ?? 'ALL';
+  const specificDate = (url.searchParams.get('specific_date') ?? '').trim();
+  const dateFrom = (url.searchParams.get('date_from') ?? '').trim();
+  const dateTo = (url.searchParams.get('date_to') ?? '').trim();
+  const page = Math.max(1, Number.parseInt(url.searchParams.get('page') ?? '1', 10) || 1);
+  const pageSize = Math.min(
+    100,
+    Math.max(1, Number.parseInt(url.searchParams.get('page_size') ?? '10', 10) || 10),
+  );
+
+  const toWibDate = (iso: string) => {
+    const key = formatWibDateKey(new Date(iso));
+    return `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`;
+  };
+
+  let filtered = items;
+  if (dateMode === 'SPECIFIC_DATE' && specificDate) {
+    filtered = items.filter((item) => toWibDate(getIsoTimestamp(item)) === specificDate);
+  } else if (dateMode === 'DATE_RANGE' && (dateFrom || dateTo)) {
+    const from = dateFrom || dateTo;
+    const to = dateTo || dateFrom;
+    filtered = items.filter((item) => {
+      const d = toWibDate(getIsoTimestamp(item));
+      return d >= from && d <= to;
+    });
+  }
+
+  const total = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const offset = (page - 1) * pageSize;
+
+  return {
+    items: filtered.slice(offset, offset + pageSize),
+    page,
+    page_size: pageSize,
+    total,
+    total_pages: totalPages,
+  };
 }
 
 function generateMockBackupCodes(count: number = TOTP_BACKUP_CODE_COUNT): string[] {
@@ -361,6 +407,18 @@ export const handlers = [
       return jsonError(403, 'ACCOUNT_DEACTIVATED', 'This staff account has been deactivated.');
     }
 
+    // Opt-in 2FA: accounts with totp_enabled=false sign in directly
+    if (!user.totp_enabled || !db.staffTotpSecrets[user.id]) {
+      setAuthenticatedStaffId(user.id);
+      return HttpResponse.json({
+        status: 'AUTHENTICATED',
+        user: {
+          ...user,
+          idle_timeout_seconds: getMockIdleTimeoutSeconds(user.role),
+        },
+      });
+    }
+
     if ((db.totpFailedAttempts[user.id] ?? 0) >= TOTP_MAX_FAILED_ATTEMPTS) {
       return jsonError(
         429,
@@ -371,32 +429,6 @@ export const handlers = [
 
     const challengeToken = crypto.randomUUID();
     const expiresAtMs = Date.now() + TOTP_CHALLENGE_TTL_SECONDS * 1000;
-
-    if (!user.totp_enabled || !db.staffTotpSecrets[user.id]) {
-      const pendingSecret = generateMockTotpSecret();
-      const otpauthUrl = buildTotpOtpAuthUrl(user.username, pendingSecret);
-      const qrCodeDataUrl = generateQrSvgDataUrl(otpauthUrl);
-
-      db.totpChallenges[challengeToken] = {
-        userId: user.id,
-        mode: 'SETUP',
-        pendingSecret,
-        expiresAtMs,
-      };
-
-      return HttpResponse.json({
-        status: 'TOTP_SETUP_REQUIRED',
-        challenge_token: challengeToken,
-        expires_in_seconds: TOTP_CHALLENGE_TTL_SECONDS,
-        username: user.username,
-        role: user.role,
-        setup: {
-          manual_secret: pendingSecret,
-          otpauth_url: otpauthUrl,
-          qr_code_data_url: qrCodeDataUrl,
-        },
-      });
-    }
 
     db.totpChallenges[challengeToken] = {
       userId: user.id,
@@ -410,90 +442,6 @@ export const handlers = [
       expires_in_seconds: TOTP_CHALLENGE_TTL_SECONDS,
       username: user.username,
       role: user.role,
-    });
-  }),
-
-  http.post('/api/v1/auth/totp/setup-verify', async ({ request }) => {
-    const db = getMockDb();
-    const body = await request.json().catch(() => null);
-    const parsed = totpSetupVerifyRequestSchema.safeParse(body);
-    if (!parsed.success) {
-      return jsonError(
-        400,
-        'INVALID_TOTP_FORMAT',
-        'Valid challenge_token and 6-digit authenticator code are required.',
-      );
-    }
-
-    const challenge = db.totpChallenges[parsed.data.challenge_token];
-    if (!challenge || challenge.mode !== 'SETUP' || Date.now() > challenge.expiresAtMs) {
-      delete db.totpChallenges[parsed.data.challenge_token];
-      return jsonError(
-        401,
-        'TOTP_CHALLENGE_EXPIRED',
-        'Your 2FA setup session has expired. Please sign in again.',
-      );
-    }
-
-    const user = db.staffUsers.find((u) => u.id === challenge.userId);
-    if (!user || user.status !== 'ACTIVE') {
-      delete db.totpChallenges[parsed.data.challenge_token];
-      return jsonError(403, 'ACCOUNT_DEACTIVATED', 'This staff account is not active.');
-    }
-
-    const fails = db.totpFailedAttempts[user.id] ?? 0;
-    if (fails >= TOTP_MAX_FAILED_ATTEMPTS) {
-      return jsonError(
-        429,
-        'TOTP_LOCKED',
-        'Too many failed 2FA attempts. Please wait 5 minutes before trying again.',
-      );
-    }
-
-    if (!challenge.pendingSecret || !verifyTotpCode(challenge.pendingSecret, parsed.data.totp_code)) {
-      const nextFails = fails + 1;
-      db.totpFailedAttempts[user.id] = nextFails;
-      if (nextFails >= TOTP_MAX_FAILED_ATTEMPTS) {
-        delete db.totpChallenges[parsed.data.challenge_token];
-        return jsonError(
-          429,
-          'TOTP_LOCKED',
-          'Too many failed 2FA attempts. Please wait 5 minutes before trying again.',
-        );
-      }
-      return jsonError(400, 'INVALID_TOTP_CODE', 'Incorrect 6-digit Google Authenticator code.', {
-        attempts_remaining: TOTP_MAX_FAILED_ATTEMPTS - nextFails,
-      });
-    }
-
-    delete db.totpChallenges[parsed.data.challenge_token];
-    delete db.totpFailedAttempts[user.id];
-
-    const backupCodes = generateMockBackupCodes(TOTP_BACKUP_CODE_COUNT);
-    db.staffTotpSecrets[user.id] = challenge.pendingSecret;
-    db.staffBackupCodes[user.id] = backupCodes.map(normalizeBackupCode);
-    user.totp_enabled = true;
-    user.totp_enrolled_at = new Date().toISOString();
-
-    db.staffAuditLogs.unshift({
-      id: crypto.randomUUID(),
-      staff_id: user.id,
-      target_username: user.username,
-      actor_user_id: user.id,
-      actor_username: user.username,
-      actor_role: user.role,
-      action: 'TOTP_ENROLLED',
-      summary: `Enrolled Google Authenticator 2FA for @${user.username}; generated ${TOTP_BACKUP_CODE_COUNT} backup recovery codes.`,
-      created_at: new Date().toISOString(),
-    });
-
-    setAuthenticatedStaffId(user.id);
-    return HttpResponse.json({
-      user: {
-        ...user,
-        idle_timeout_seconds: getMockIdleTimeoutSeconds(user.role),
-      },
-      backup_codes: backupCodes,
     });
   }),
 
@@ -576,6 +524,7 @@ export const handlers = [
         target_username: user.username,
         actor_user_id: user.id,
         actor_username: user.username,
+        actor_full_name: user.full_name,
         actor_role: user.role,
         action: 'TOTP_VERIFIED',
         summary: `Verified Google Authenticator 2FA code during sign-in for @${user.username}.`,
@@ -615,6 +564,7 @@ export const handlers = [
         target_username: user.username,
         actor_user_id: user.id,
         actor_username: user.username,
+        actor_full_name: user.full_name,
         actor_role: user.role,
         action: 'TOTP_BACKUP_USED',
         summary: `Signed in using a single-use backup recovery code for @${user.username} (${storedCodes.length} remaining).`,
@@ -632,44 +582,6 @@ export const handlers = [
   http.post('/api/v1/auth/logout', () => {
     setAuthenticatedStaffId(null);
     return HttpResponse.json({ ok: true });
-  }),
-
-  http.post('/api/v1/admin/staff/:id/reset-2fa', ({ params }) => {
-    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
-    if ('response' in auth) return auth.response;
-    const db = getMockDb();
-    const staff = db.staffUsers.find((u) => u.id === String(params.id));
-    if (!staff) return jsonError(404, 'STAFF_NOT_FOUND', 'Staff user not found');
-    if (staff.role === 'DEVELOPER' && auth.user.role !== 'DEVELOPER') {
-      return jsonError(
-        403,
-        'FORBIDDEN',
-        'ADMIN accounts cannot modify or reset DEVELOPER accounts.',
-      );
-    }
-
-    staff.totp_enabled = false;
-    staff.totp_enrolled_at = null;
-    delete db.staffTotpSecrets[staff.id];
-    delete db.staffBackupCodes[staff.id];
-    delete db.totpFailedAttempts[staff.id];
-    if (db.currentStaffId === staff.id) {
-      setAuthenticatedStaffId(null);
-    }
-
-    db.staffAuditLogs.unshift({
-      id: crypto.randomUUID(),
-      staff_id: staff.id,
-      target_username: staff.username,
-      actor_user_id: auth.user.id,
-      actor_username: auth.user.username,
-      actor_role: auth.user.role,
-      action: 'TOTP_RESET_BY_ADMIN',
-      summary: `Reset Google Authenticator 2FA for @${staff.username} (${staff.role}); cleared secret & backup codes and revoked active sessions.`,
-      created_at: new Date().toISOString(),
-    });
-
-    return HttpResponse.json(staff);
   }),
 
   http.get('/api/v1/auth/me', () => {
@@ -1247,6 +1159,7 @@ export const handlers = [
       id: crypto.randomUUID(),
       actor_user_id: auth.user.id,
       actor_username: auth.user.username,
+      actor_full_name: auth.user.full_name,
       period: summary.period,
       filter_snapshot_json: {
         format,
@@ -1318,6 +1231,7 @@ export const handlers = [
       id: crypto.randomUUID(),
       actor_user_id: auth.user.id,
       actor_username: auth.user.username,
+      actor_full_name: auth.user.full_name,
       period: summary.period,
       filter_snapshot_json: {
         format: 'PDF',
@@ -1343,10 +1257,13 @@ export const handlers = [
     });
   }),
 
-  http.get('/api/v1/admin/sales/export-history', () => {
-    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
+  http.get('/api/v1/admin/sales/export-history', ({ request }) => {
+    const auth = requireStaff(['DEVELOPER']);
     if ('response' in auth) return auth.response;
-    return HttpResponse.json(getMockDb().salesExportLogs);
+    const url = new URL(request.url);
+    return HttpResponse.json(
+      filterAndPaginateAudit(getMockDb().salesExportLogs, (item) => item.exported_at, url),
+    );
   }),
 
   http.get('/api/v1/admin/tables', () => {
@@ -1451,10 +1368,188 @@ export const handlers = [
     return HttpResponse.json(getMockDb().staffUsers);
   }),
 
-  http.get('/api/v1/admin/staff/audit', () => {
+  http.get('/api/v1/admin/staff/audit', ({ request }) => {
+    const auth = requireStaff(['DEVELOPER']);
+    if ('response' in auth) return auth.response;
+    const url = new URL(request.url);
+    return HttpResponse.json(
+      filterAndPaginateAudit(getMockDb().staffAuditLogs, (item) => item.created_at, url),
+    );
+  }),
+
+  http.post('/api/v1/admin/staff/:id/totp/setup', ({ params }) => {
     const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
-    return HttpResponse.json(getMockDb().staffAuditLogs);
+    const db = getMockDb();
+    const staff = db.staffUsers.find((u) => u.id === String(params.id));
+    if (!staff) return jsonError(404, 'STAFF_NOT_FOUND', 'Staff user not found');
+    if (staff.role === 'DEVELOPER' && auth.user.role !== 'DEVELOPER') {
+      return jsonError(403, 'FORBIDDEN', 'ADMIN accounts cannot modify DEVELOPER accounts.');
+    }
+    if (staff.status !== 'ACTIVE') {
+      return jsonError(409, 'ACCOUNT_NOT_ACTIVE', 'Only ACTIVE staff accounts can enable 2FA.');
+    }
+    if (staff.totp_enabled) {
+      return jsonError(409, 'TOTP_ALREADY_ENABLED', '2FA is already enabled for this account.');
+    }
+
+    const pendingSecret = generateMockTotpSecret();
+    const otpauthUrl = buildTotpOtpAuthUrl(staff.username, pendingSecret);
+    const qrCodeDataUrl = generateQrSvgDataUrl(otpauthUrl);
+    const setupToken = crypto.randomUUID();
+    db.adminTotpSetups[setupToken] = {
+      targetUserId: staff.id,
+      actorUserId: auth.user.id,
+      pendingSecret,
+      expiresAtMs: Date.now() + TOTP_CHALLENGE_TTL_SECONDS * 1000,
+    };
+
+    return HttpResponse.json({
+      setup_token: setupToken,
+      expires_in_seconds: TOTP_CHALLENGE_TTL_SECONDS,
+      qr_code_data_url: qrCodeDataUrl,
+    });
+  }),
+
+  http.post('/api/v1/admin/staff/:id/totp/confirm', async ({ params, request }) => {
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
+    if ('response' in auth) return auth.response;
+    const db = getMockDb();
+    const staff = db.staffUsers.find((u) => u.id === String(params.id));
+    if (!staff) return jsonError(404, 'STAFF_NOT_FOUND', 'Staff user not found');
+    if (staff.role === 'DEVELOPER' && auth.user.role !== 'DEVELOPER') {
+      return jsonError(403, 'FORBIDDEN', 'ADMIN accounts cannot modify DEVELOPER accounts.');
+    }
+
+    const body = await request.json().catch(() => null);
+    const parsed = adminTotpConfirmRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonError(400, 'INVALID_TOTP_FORMAT', 'Valid setup_token and 6-digit code are required.');
+    }
+
+    const setupRecord = db.adminTotpSetups[parsed.data.setup_token];
+    if (!setupRecord || setupRecord.targetUserId !== staff.id || Date.now() > setupRecord.expiresAtMs) {
+      delete db.adminTotpSetups[parsed.data.setup_token];
+      return jsonError(401, 'TOTP_CHALLENGE_EXPIRED', '2FA QR setup session has expired.');
+    }
+
+    const fails = db.totpFailedAttempts[staff.id] ?? 0;
+    if (fails >= TOTP_MAX_FAILED_ATTEMPTS) {
+      return jsonError(
+        429,
+        'TOTP_LOCKED',
+        'Too many failed 2FA attempts. Please wait 5 minutes before trying again.',
+      );
+    }
+
+    if (!verifyTotpCode(setupRecord.pendingSecret, parsed.data.totp_code)) {
+      const nextFails = fails + 1;
+      db.totpFailedAttempts[staff.id] = nextFails;
+      if (nextFails >= TOTP_MAX_FAILED_ATTEMPTS) {
+        delete db.adminTotpSetups[parsed.data.setup_token];
+        return jsonError(
+          429,
+          'TOTP_LOCKED',
+          'Too many failed 2FA attempts. Please wait 5 minutes before trying again.',
+        );
+      }
+      return jsonError(400, 'INVALID_TOTP_CODE', 'Incorrect 6-digit Google Authenticator code.', {
+        attempts_remaining: TOTP_MAX_FAILED_ATTEMPTS - nextFails,
+      });
+    }
+
+    delete db.adminTotpSetups[parsed.data.setup_token];
+    delete db.totpFailedAttempts[staff.id];
+
+    const backupCodes = generateMockBackupCodes(TOTP_BACKUP_CODE_COUNT);
+    db.staffTotpSecrets[staff.id] = setupRecord.pendingSecret;
+    db.staffBackupCodes[staff.id] = backupCodes.map(normalizeBackupCode);
+    staff.totp_enabled = true;
+    staff.totp_enrolled_at = new Date().toISOString();
+
+    db.staffAuditLogs.unshift({
+      id: crypto.randomUUID(),
+      staff_id: staff.id,
+      target_username: staff.username,
+      actor_user_id: auth.user.id,
+      actor_username: auth.user.username,
+      actor_full_name: auth.user.full_name,
+      actor_role: auth.user.role,
+      action: 'TOTP_ENROLLED',
+      summary: `Enabled Google Authenticator 2FA for @${staff.username} (${staff.role}); generated ${TOTP_BACKUP_CODE_COUNT} backup recovery codes.`,
+      created_at: new Date().toISOString(),
+    });
+
+    return HttpResponse.json({ user: staff, backup_codes: backupCodes });
+  }),
+
+  http.patch('/api/v1/admin/staff/:id', async ({ params, request }) => {
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
+    if ('response' in auth) return auth.response;
+    const db = getMockDb();
+    const staff = db.staffUsers.find((u) => u.id === String(params.id));
+    if (!staff) return jsonError(404, 'STAFF_NOT_FOUND', 'Staff user not found');
+    if (staff.role === 'DEVELOPER' && auth.user.role !== 'DEVELOPER') {
+      return jsonError(403, 'FORBIDDEN', 'ADMIN accounts cannot modify DEVELOPER accounts.');
+    }
+
+    const body = await request.json().catch(() => null);
+    const parsed = updateStaffRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonError(
+        400,
+        'VALIDATION_ERROR',
+        parsed.error.issues[0]?.message ?? 'Invalid staff account update details.',
+      );
+    }
+
+    const nextRole = parsed.data.role ?? staff.role;
+    if (nextRole === 'DEVELOPER' && auth.user.role !== 'DEVELOPER') {
+      return jsonError(403, 'FORBIDDEN', 'Only DEVELOPER accounts can assign the DEVELOPER role.');
+    }
+    if (staff.id === auth.user.id && nextRole !== staff.role) {
+      return jsonError(409, 'CANNOT_SELF_DEMOTE', 'You cannot change your own active role.');
+    }
+    const emailLower = parsed.data.email.toLowerCase();
+    if (db.staffUsers.some((u) => u.id !== staff.id && u.email.toLowerCase() === emailLower)) {
+      return jsonError(409, 'EMAIL_ALREADY_EXISTS', 'A staff account with this email already exists.');
+    }
+
+    const prevFullName = staff.full_name;
+    const prevRole = staff.role;
+    staff.full_name = parsed.data.full_name;
+    staff.email = emailLower;
+    staff.phone_number = parsed.data.phone_number;
+    staff.role = nextRole;
+
+    db.staffAuditLogs.unshift({
+      id: crypto.randomUUID(),
+      staff_id: staff.id,
+      target_username: staff.username,
+      actor_user_id: auth.user.id,
+      actor_username: auth.user.username,
+      actor_full_name: auth.user.full_name,
+      actor_role: auth.user.role,
+      action: 'STAFF_PROFILE_UPDATED',
+      summary: `Updated account @${staff.username} (full name "${prevFullName}" -> "${staff.full_name}").`,
+      created_at: new Date().toISOString(),
+    });
+    if (prevRole !== nextRole) {
+      db.staffAuditLogs.unshift({
+        id: crypto.randomUUID(),
+        staff_id: staff.id,
+        target_username: staff.username,
+        actor_user_id: auth.user.id,
+        actor_username: auth.user.username,
+        actor_full_name: auth.user.full_name,
+        actor_role: auth.user.role,
+        action: 'STAFF_ROLE_CHANGED',
+        summary: `Changed ${staff.username} role from ${prevRole} to ${nextRole}.`,
+        created_at: new Date().toISOString(),
+      });
+    }
+
+    return HttpResponse.json(staff);
   }),
 
   http.post('/api/v1/admin/staff', async ({ request }) => {
@@ -1485,6 +1580,7 @@ export const handlers = [
       target_username: result.staff.username,
       actor_user_id: auth.user.id,
       actor_username: auth.user.username,
+      actor_full_name: auth.user.full_name,
       actor_role: auth.user.role,
       action: 'STAFF_CREATED_PENDING_OTP',
       summary: `Created ${result.staff.role} account ${result.staff.username} (${result.staff.email}); dispatched 6-digit Email OTP.`,
@@ -1537,6 +1633,7 @@ export const handlers = [
       target_username: staff.username,
       actor_user_id: auth.user.id,
       actor_username: auth.user.username,
+      actor_full_name: auth.user.full_name,
       actor_role: auth.user.role,
       action: 'STAFF_EMAIL_OTP_VERIFIED',
       summary: `Verified Email OTP for ${staff.username}; status set to ACTIVE.`,
@@ -1567,6 +1664,7 @@ export const handlers = [
       target_username: staff.username,
       actor_user_id: auth.user.id,
       actor_username: auth.user.username,
+      actor_full_name: auth.user.full_name,
       actor_role: auth.user.role,
       action: 'STAFF_OTP_RESENT',
       summary: `Re-sent 6-digit Email OTP to ${staff.email}.`,
@@ -1621,6 +1719,7 @@ export const handlers = [
       target_username: staff.username,
       actor_user_id: auth.user.id,
       actor_username: auth.user.username,
+      actor_full_name: auth.user.full_name,
       actor_role: auth.user.role,
       action: 'STAFF_PASSWORD_RESET',
       summary: `Reset password for ${staff.username} (${staff.role}).`,
@@ -1658,6 +1757,7 @@ export const handlers = [
       target_username: staff.username,
       actor_user_id: auth.user.id,
       actor_username: auth.user.username,
+      actor_full_name: auth.user.full_name,
       actor_role: auth.user.role,
       action: 'TOTP_RESET_BY_ADMIN',
       summary: `Reset Google Authenticator 2FA for @${staff.username} (${staff.role}); cleared secret & backup codes and revoked active sessions.`,
@@ -1700,6 +1800,7 @@ export const handlers = [
       target_username: staff.username,
       actor_user_id: auth.user.id,
       actor_username: auth.user.username,
+      actor_full_name: auth.user.full_name,
       actor_role: auth.user.role,
       action: 'STAFF_ROLE_CHANGED',
       summary: `Changed ${staff.username} role from ${prevRole} to ${body.role}.`,
@@ -1741,6 +1842,7 @@ export const handlers = [
       target_username: staff.username,
       actor_user_id: auth.user.id,
       actor_username: auth.user.username,
+      actor_full_name: auth.user.full_name,
       actor_role: auth.user.role,
       action: 'STAFF_STATUS_CHANGED',
       summary: `Updated ${staff.username} status from ${prevStatus} to ${parsed.data.status}.`,
@@ -1780,10 +1882,11 @@ export const handlers = [
     delete db.staffPasswords[target.id];
     delete db.staffOtps[target.id];
 
-    // Preserve historical snapshots (actor_user_id -> null, username retained)
+    // Preserve historical snapshots (actor_user_id -> null, username & full name retained)
     for (const log of db.orderAuditLogs) {
       if (log.actor_user_id === target.id) {
         log.actor_username = log.actor_username ?? target.username;
+        log.actor_full_name = log.actor_full_name || target.full_name;
         log.actor_user_id = null;
       }
     }
@@ -1796,6 +1899,7 @@ export const handlers = [
     for (const log of db.salesExportLogs) {
       if (log.actor_user_id === target.id) {
         log.actor_username = log.actor_username ?? target.username;
+        log.actor_full_name = log.actor_full_name || target.full_name;
         log.actor_user_id = null;
       }
     }
@@ -1810,6 +1914,7 @@ export const handlers = [
       target_username: target.username,
       actor_user_id: auth.user.id,
       actor_username: auth.user.username,
+      actor_full_name: auth.user.full_name,
       actor_role: auth.user.role,
       action: 'STAFF_DELETED',
       summary: `Deleted ${target.role} account @${target.username} (${target.email}); historical audit & invoice snapshots preserved.`,

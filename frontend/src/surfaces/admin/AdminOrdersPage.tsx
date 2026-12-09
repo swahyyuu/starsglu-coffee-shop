@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Banknote, Eye, QrCode, ReceiptText, Search } from 'lucide-react';
+import { Banknote, ChevronLeft, ChevronRight, Eye, QrCode, ReceiptText, Search } from 'lucide-react';
 import {
   formatIdr,
   formatWibDateTime,
@@ -205,6 +205,9 @@ export function AdminOrdersPage() {
   const [auditEntries, setAuditEntries] = useState<AuditTimelineEntry[]>([]);
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
+  const [itemsPage, setItemsPage] = useState(1);
+
+  const INSPECT_ITEMS_PER_PAGE = 4;
 
   const loadOrders = useCallback(async () => {
     setLoading(true);
@@ -235,6 +238,7 @@ export function AdminOrdersPage() {
 
   const openOrderAudit = useCallback(async (order: OrderDto) => {
     setSelectedOrder(order);
+    setItemsPage(1);
     setAuditLoading(true);
     setAuditError(null);
     try {
@@ -242,15 +246,23 @@ export function AdminOrdersPage() {
       setAuditEntries(
         logs.map((l) => {
           const formatted = formatHumanOrderAudit(l);
+          const actorLabel =
+            l.actor_type === 'SYSTEM'
+              ? 'System Worker'
+              : l.actor_type === 'GUEST'
+                ? 'Guest Customer'
+                : (l.actor_username ?? 'Staff');
           return {
             id: l.id,
             action: l.action,
-            actorLabel:
-              l.actor_type === 'SYSTEM'
+            actorLabel,
+            actorFullName:
+              l.actor_full_name ||
+              (l.actor_type === 'SYSTEM'
                 ? 'System Worker'
                 : l.actor_type === 'GUEST'
                   ? 'Guest Customer'
-                  : (l.actor_username ?? 'Staff'),
+                  : (l.actor_username ?? 'Staff')),
             actorRole: l.actor_role ?? l.actor_type,
             createdAt: l.created_at,
             summary: formatted.summary,
@@ -264,6 +276,17 @@ export function AdminOrdersPage() {
       setAuditLoading(false);
     }
   }, []);
+
+  const totalItemPages = selectedOrder
+    ? Math.max(1, Math.ceil(selectedOrder.items.length / INSPECT_ITEMS_PER_PAGE))
+    : 1;
+  const safeItemsPage = Math.min(itemsPage, totalItemPages);
+  const pagedOrderItems = selectedOrder
+    ? selectedOrder.items.slice(
+        (safeItemsPage - 1) * INSPECT_ITEMS_PER_PAGE,
+        safeItemsPage * INSPECT_ITEMS_PER_PAGE,
+      )
+    : [];
 
   const headerSummary = selectedOrder ? (
     <div className="rounded-md bg-surface-subtle/60 border border-border-subtle p-3.5 space-y-3">
@@ -280,7 +303,38 @@ export function AdminOrdersPage() {
       </div>
 
       <div className="space-y-1.5 border-t border-border-subtle pt-2.5 text-xs">
-        {selectedOrder.items.map((item) => (
+        <div
+          data-testid="inspect-items-pagination"
+          className="flex items-center justify-between gap-2 pb-1 text-[11px] text-text-muted tabular-nums"
+        >
+          <span className="font-semibold text-text-secondary">
+            Line Items ({selectedOrder.items.length})
+          </span>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              aria-label="Previous items page"
+              disabled={safeItemsPage <= 1}
+              onClick={() => setItemsPage((p) => Math.max(1, p - 1))}
+              className="inline-flex items-center justify-center w-6 h-6 rounded-sm border border-border-strong bg-surface text-text-primary hover:bg-surface-subtle disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+            <span className="px-1 font-medium text-text-secondary">
+              Page {safeItemsPage} of {totalItemPages}
+            </span>
+            <button
+              type="button"
+              aria-label="Next items page"
+              disabled={safeItemsPage >= totalItemPages}
+              onClick={() => setItemsPage((p) => Math.min(totalItemPages, p + 1))}
+              className="inline-flex items-center justify-center w-6 h-6 rounded-sm border border-border-strong bg-surface text-text-primary hover:bg-surface-subtle disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+        {pagedOrderItems.map((item) => (
           <div key={item.id} className="flex items-start justify-between gap-2">
             <div>
               <p className="font-semibold text-text-primary">
@@ -541,6 +595,7 @@ export function AdminOrdersPage() {
         entries={auditEntries}
         headerSummary={headerSummary}
         includeSeconds
+        pageSize={4}
       />
     </AdminShell>
   );

@@ -701,9 +701,9 @@ export async function createCustomerOrder(
 
       await client.query(
         `INSERT INTO order_audit_logs (
-           order_id, actor_type, actor_user_id, actor_role, action,
+           order_id, actor_type, actor_user_id, actor_full_name, actor_role, action,
            before_snapshot_json, after_snapshot_json, metadata_json
-         ) VALUES ($1, 'GUEST', NULL, NULL, 'ORDER_CREATED', NULL, $2::jsonb, $3::jsonb)`,
+         ) VALUES ($1, 'GUEST', NULL, 'Guest Customer', NULL, 'ORDER_CREATED', NULL, $2::jsonb, $3::jsonb)`,
         [
           orderId,
           JSON.stringify({

@@ -2,7 +2,6 @@ import { createContext, useContext } from 'react';
 import type {
   LoginChallengeResponse,
   StaffUserDto,
-  TotpSetupVerifyResponse,
 } from '@starsglu/contracts';
 
 export interface AuthContextValue {
@@ -11,7 +10,6 @@ export interface AuthContextValue {
   loggedOutExplicitly: boolean;
   timedOutReason: boolean;
   login: (username: string, password: string) => Promise<LoginChallengeResponse>;
-  verifyTotpSetup: (challengeToken: string, totpCode: string) => Promise<TotpSetupVerifyResponse>;
   verifyTotpLogin: (
     challengeToken: string,
     code: string,

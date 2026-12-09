@@ -7,6 +7,7 @@ export interface ModalProps {
   title: string;
   description?: string;
   maxWidthClass?: string;
+  zIndexClass?: string;
   closeOnBackdrop?: boolean;
   footer?: ReactNode;
   children: ReactNode;
@@ -15,12 +16,15 @@ export interface ModalProps {
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+const openModalStack: symbol[] = [];
+
 export function Modal({
   open,
   onClose,
   title,
   description,
   maxWidthClass = 'max-w-[480px]',
+  zIndexClass = 'z-50',
   closeOnBackdrop = true,
   footer,
   children,
@@ -32,6 +36,7 @@ export function Modal({
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
+  const modalTokenRef = useRef<symbol>(Symbol('modal'));
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -39,6 +44,9 @@ export function Modal({
 
   useEffect(() => {
     if (!open) return;
+
+    const modalToken = modalTokenRef.current;
+    openModalStack.push(modalToken);
 
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -54,6 +62,7 @@ export function Modal({
     }, 0);
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (openModalStack[openModalStack.length - 1] !== modalToken) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         onCloseRef.current();
@@ -81,6 +90,10 @@ export function Modal({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => {
+      const idx = openModalStack.lastIndexOf(modalToken);
+      if (idx !== -1) {
+        openModalStack.splice(idx, 1);
+      }
       window.clearTimeout(focusTimer);
       window.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = prevOverflow;
@@ -92,7 +105,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className={`fixed inset-0 ${zIndexClass} flex items-center justify-center p-4`}
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}

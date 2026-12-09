@@ -244,5 +244,10 @@
 
 *(Verified Batch 2.5H: `19/19` unit tests, `7/7` backend Vitest files / `46/46` tests, `typecheck`/`lint` (`0` warnings)/`build` across `shared/`, `backend/`, `frontend/`, `48/48` Playwright `@mock`, and `8/8` Playwright `@live` (`USE_MOCKS=false`).)*
 
-### Batch 2.5I — Queued V1.2 Backlog (`#5, #8, #9, #11, #12, #14, #15, #16`)
-- [ ] **Items #5, #8, #9, #11, #12, #14, #15, #16:** Queued for Batch 2.5I.
+### Batch 2.5I — Final V1.2 Features & Hardening (`#5, #8, #9, #11, #12, #14, #15, #16`)
+- [x] **Items #11 & #12 (`full_name` & `actor_full_name` Audit Snapshots):** Added `006_staff_full_name_and_audit_fullname.sql`, required `Full Name` in Create/Edit Staff (`StaffOnboardingModal.tsx`, `AdminStaffPage.tsx`, `PATCH /api/v1/admin/staff/:id`), and added `Full Name` across Order Inspect, Sales History Audit, and Staff History Audit.
+- [x] **Items #15 & #5 (Three-Dots `⋮` Menu & Stacked Role Confirmation):** Replaced wide Staff table action buttons with a keyboard-accessible portal `⋮` dropdown menu and stacked two-step Role Change Confirmation (`Step 1` -> `Step 2`: `"Yes, Change Authorization Role"`).
+- [x] **Item #16 (Opt-In QR-Only 2FA via Admin Staff):** Switched default `totp_enabled = false` for fresh/seeded accounts, moved QR-only Google Authenticator setup (no raw Base32 secret exposed in UI or API) + 8 backup codes to Admin Staff `Setup / Enable 2FA`, and preserved `Reset / Disable 2FA` + RBAC `403` guard.
+- [x] **Item #8 (Developer-Only Filtered & Paginated History Audits):** Enforced `DEVELOPER`-only (`403` + hidden UI for `ADMIN`) on Sales History Audit & Staff History Audit with `All`, `Specific Date` (WIB), `From Date – To Date` (WIB), and pagination (`Previous`/`Next`).
+- [x] **Item #9 (Order Inspect Arrow Pagination):** Added compact `<` / `>` (`Page X of Y`) pagination (`4` rows/page) for order line items and History Audit timeline in `AdminOrdersPage.tsx` and `AuditDrawer.tsx`.
+- [x] **Item #14 (Demo Seed & Root `README.md`):** Polished idempotent demo data (`seed.ts`, `mocks/db.ts`) and added Quick Start (Local Demo) instructions in `README.md`. Verified: `19/19` unit tests, `46/46` backend Vitest (`7/7` files), `typecheck`/`lint` (`0` warnings)/`build` across `shared/`, `backend/`, `frontend/`, `48/48` Playwright `@mock`, `8/8` Playwright `@live` (`USE_MOCKS=false`), and incremental `/graphify` (`914` nodes, `2344` edges, `0` cycles, `0` boundary violations).

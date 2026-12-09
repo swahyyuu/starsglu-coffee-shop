@@ -69,9 +69,9 @@ export async function runUnpaidAutoCancelOnce(
 
         await client.query(
           `INSERT INTO order_audit_logs (
-             order_id, actor_type, actor_user_id, actor_role, action,
+             order_id, actor_type, actor_user_id, actor_full_name, actor_role, action,
              before_snapshot_json, after_snapshot_json, metadata_json
-           ) VALUES ($1, 'SYSTEM', NULL, 'SYSTEM', 'AUTO_CANCELLED_UNPAID_30M', $2::jsonb, $3::jsonb, $4::jsonb)`,
+           ) VALUES ($1, 'SYSTEM', NULL, 'System Worker', 'SYSTEM', 'AUTO_CANCELLED_UNPAID_30M', $2::jsonb, $3::jsonb, $4::jsonb)`,
           [
             order.id,
             JSON.stringify({

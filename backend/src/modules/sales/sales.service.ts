@@ -6,6 +6,7 @@ import {
   formatWibDateKey,
   type DashboardRange,
   type DashboardResponse,
+  type PaginatedSalesExportHistoryResponse,
   type RevenueByCategoryItem,
   type RevenueSeriesPoint,
   type SalesExportFormat,
@@ -15,35 +16,25 @@ import {
   type StaffUserDto,
   type TopProductSales,
 } from '@starsglu/contracts';
+import {
+  addDaysWibIso,
+  buildWibTimestampRangeWhere,
+  isValidWibCalendarDate,
+  parseAuditHistoryQuery,
+} from '../../infra/auditFilters.js';
 import { AppError } from '../../infra/errors.js';
 import { loadOrdersByIds, mapInvoiceRow, type InvoiceRow } from '../orders/orders.service.js';
 import { getServiceChargeIdr } from '../settings/settings.service.js';
 import { generateSalesReportXlsx } from './salesExcel.js';
 import { generateSalesReportPdf } from './salesPdf.js';
 
-const WIB_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
-
 function formatWibIsoDate(date: Date): string {
   const key = formatWibDateKey(date);
   return `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`;
 }
 
-function isValidCalendarDate(dateStr: string): boolean {
-  if (!WIB_DATE_REGEX.test(dateStr)) return false;
-  const [y, m, d] = dateStr.split('-').map(Number);
-  const dt = new Date(Date.UTC(y!, m! - 1, d!));
-  return (
-    dt.getUTCFullYear() === y &&
-    dt.getUTCMonth() === m! - 1 &&
-    dt.getUTCDate() === d
-  );
-}
-
-function addDaysIso(dateStr: string, deltaDays: number): string {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  const dt = new Date(Date.UTC(y!, m! - 1, d! + deltaDays));
-  return dt.toISOString().slice(0, 10);
-}
+const isValidCalendarDate = isValidWibCalendarDate;
+const addDaysIso = addDaysWibIso;
 
 function startOfIsoWeekIso(dateStr: string): string {
   const [y, m, d] = dateStr.split('-').map(Number);
@@ -218,8 +209,9 @@ function parseSalesFilterInput(rawInput: unknown, errorMessage: string): {
 
 interface ExportLogRow {
   id: string;
-  actor_user_id: string;
+  actor_user_id: string | null;
   actor_username: string | null;
+  actor_full_name: string;
   period: SalesPeriod;
   filter_snapshot_json: Record<string, unknown>;
   invoice_count: number;
@@ -651,17 +643,19 @@ export async function exportSalesReport(
   };
 
   const exportId = crypto.randomUUID();
+  const actorFullName = actor.full_name?.trim() || actor.username;
   const insertRes = await pool.query<ExportLogRow>(
     `INSERT INTO sales_report_export_logs (
-       id, actor_user_id, actor_username_snapshot, period, filter_snapshot_json,
+       id, actor_user_id, actor_username_snapshot, actor_full_name, period, filter_snapshot_json,
        invoice_count, total_revenue_idr, total_rounding_nominal_idr, exported_at
-     ) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9)
-     RETURNING id, actor_user_id, period, filter_snapshot_json,
+     ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10)
+     RETURNING id, actor_user_id, actor_full_name, period, filter_snapshot_json,
                invoice_count, total_revenue_idr, total_rounding_nominal_idr, exported_at`,
     [
       exportId,
       actor.id,
       actor.username,
+      actorFullName,
       summary.period,
       JSON.stringify(filterSnapshot),
       summary.invoice_count,
@@ -676,6 +670,7 @@ export async function exportSalesReport(
     id: row.id,
     actor_user_id: row.actor_user_id,
     actor_username: actor.username,
+    actor_full_name: row.actor_full_name || actorFullName,
     period: row.period,
     filter_snapshot_json: row.filter_snapshot_json,
     invoice_count: row.invoice_count,
@@ -713,22 +708,42 @@ export async function exportSalesPdfReport(
   };
 }
 
-export async function listSalesExportHistory(pool: Pool): Promise<SalesExportLogDto[]> {
+export async function listSalesExportHistory(
+  pool: Pool,
+  rawQuery?: unknown,
+): Promise<PaginatedSalesExportHistoryResponse> {
+  const filter = parseAuditHistoryQuery(rawQuery);
+  const values: unknown[] = [];
+  const whereClause = buildWibTimestampRangeWhere('l.exported_at', filter, values);
+
+  const countRes = await pool.query<{ total: number }>(
+    `SELECT COUNT(*)::int AS total FROM sales_report_export_logs l ${whereClause}`,
+    values,
+  );
+  const total = countRes.rows[0]?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / filter.pageSize));
+
+  const limitParam = `$${values.length + 1}`;
+  const offsetParam = `$${values.length + 2}`;
   const res = await pool.query<ExportLogRow>(
     `SELECT l.id, l.actor_user_id,
             COALESCE(l.actor_username_snapshot, su.username) AS actor_username,
+            COALESCE(NULLIF(BTRIM(l.actor_full_name), ''), su.full_name, l.actor_username_snapshot, '') AS actor_full_name,
             l.period, l.filter_snapshot_json, l.invoice_count, l.total_revenue_idr,
             l.total_rounding_nominal_idr, l.exported_at
      FROM sales_report_export_logs l
      LEFT JOIN staff_users su ON su.id = l.actor_user_id
-     ORDER BY l.exported_at DESC
-     LIMIT 100`,
+     ${whereClause}
+     ORDER BY l.exported_at DESC, l.id DESC
+     LIMIT ${limitParam} OFFSET ${offsetParam}`,
+    [...values, filter.pageSize, filter.offset],
   );
 
-  return res.rows.map((row) => ({
+  const items: SalesExportLogDto[] = res.rows.map((row) => ({
     id: row.id,
     actor_user_id: row.actor_user_id,
     ...(row.actor_username ? { actor_username: row.actor_username } : {}),
+    actor_full_name: row.actor_full_name,
     period: row.period,
     filter_snapshot_json: row.filter_snapshot_json,
     invoice_count: row.invoice_count,
@@ -739,4 +754,12 @@ export async function listSalesExportHistory(pool: Pool): Promise<SalesExportLog
         ? row.exported_at.toISOString()
         : new Date(row.exported_at).toISOString(),
   }));
+
+  return {
+    items,
+    page: filter.page,
+    page_size: filter.pageSize,
+    total,
+    total_pages: totalPages,
+  };
 }

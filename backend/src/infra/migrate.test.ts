@@ -49,9 +49,18 @@ describe('PostgreSQL schema migration and deterministic seed (US-08)', () => {
     }
 
     const migrationRows = await pool.query<{ filename: string }>(
-      `SELECT filename FROM schema_migrations WHERE filename IN ('001_init.sql', '002_stage25_delta.sql', '003_staff_audit_logs.sql', '004_batch25f.sql', '005_staff_totp_2fa.sql') ORDER BY filename`,
+      `SELECT filename FROM schema_migrations WHERE filename IN ('001_init.sql', '002_stage25_delta.sql', '003_staff_audit_logs.sql', '004_batch25f.sql', '005_staff_totp_2fa.sql', '006_staff_full_name_and_audit_fullname.sql') ORDER BY filename`,
     );
-    expect(migrationRows.rowCount).toBe(5);
+    expect(migrationRows.rowCount).toBe(6);
+
+    const auditFullNameColsRes = await pool.query<{ table_name: string }>(
+      `SELECT table_name
+       FROM information_schema.columns
+       WHERE table_schema = 'public'
+         AND column_name = 'actor_full_name'
+         AND table_name IN ('order_audit_logs', 'sales_report_export_logs', 'staff_audit_logs')`,
+    );
+    expect(auditFullNameColsRes.rowCount).toBe(3);
 
     const totpColsRes = await pool.query<{ column_name: string }>(
       `SELECT column_name
@@ -211,6 +220,6 @@ describe('PostgreSQL schema migration and deterministic seed (US-08)', () => {
     const seededOrdersRes = await pool.query<{ count: string }>(
       `SELECT COUNT(*)::text AS count FROM orders WHERE id::text LIKE '88888888-8888-4888-8888-8888888888%'`,
     );
-    expect(Number(seededOrdersRes.rows[0]?.count ?? '0')).toBe(10);
+    expect(Number(seededOrdersRes.rows[0]?.count ?? '0')).toBe(11);
   });
 });

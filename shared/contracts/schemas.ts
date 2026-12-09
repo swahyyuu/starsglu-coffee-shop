@@ -444,6 +444,7 @@ export const orderAuditLogDtoSchema = z.object({
   actor_type: actorTypeSchema,
   actor_user_id: uuidSchema.nullable(),
   actor_username: z.string().nullable().optional(),
+  actor_full_name: z.string().default(''),
   actor_role: z.string().nullable(),
   action: z.string().min(1),
   before_snapshot_json: z.record(z.string(), z.unknown()).nullable(),
@@ -470,6 +471,7 @@ export const salesExportLogDtoSchema = z.object({
   id: uuidSchema,
   actor_user_id: uuidSchema.nullable(),
   actor_username: z.string().optional(),
+  actor_full_name: z.string().default(''),
   period: salesPeriodSchema,
   filter_snapshot_json: z.record(z.string(), z.unknown()),
   invoice_count: z.number().int().min(0),
@@ -485,12 +487,36 @@ export const staffAuditLogDtoSchema = z.object({
   target_username: z.string().min(1),
   actor_user_id: uuidSchema.nullable(),
   actor_username: z.string().min(1),
+  actor_full_name: z.string().default(''),
   actor_role: z.string().min(1),
   action: z.string().min(1),
   summary: z.string().min(1),
   created_at: z.string(),
 });
 export type StaffAuditLogDto = z.infer<typeof staffAuditLogDtoSchema>;
+
+export const auditDateModeSchema = z.enum(['ALL', 'SPECIFIC_DATE', 'DATE_RANGE']);
+export type AuditDateMode = z.infer<typeof auditDateModeSchema>;
+
+export const paginatedSalesExportHistoryResponseSchema = z.object({
+  items: z.array(salesExportLogDtoSchema),
+  page: z.number().int().min(1),
+  page_size: z.number().int().min(1),
+  total: z.number().int().min(0),
+  total_pages: z.number().int().min(1),
+});
+export type PaginatedSalesExportHistoryResponse = z.infer<
+  typeof paginatedSalesExportHistoryResponseSchema
+>;
+
+export const paginatedStaffAuditResponseSchema = z.object({
+  items: z.array(staffAuditLogDtoSchema),
+  page: z.number().int().min(1),
+  page_size: z.number().int().min(1),
+  total: z.number().int().min(0),
+  total_pages: z.number().int().min(1),
+});
+export type PaginatedStaffAuditResponse = z.infer<typeof paginatedStaffAuditResponseSchema>;
 
 export const deleteStaffResponseSchema = z.object({
   deleted: z.literal(true),
@@ -570,7 +596,7 @@ export const staffUserDtoSchema = z.object({
   username: z.string().regex(USERNAME_REGEX),
   email: z.string().email(),
   phone_number: z.string().regex(PHONE_ID_REGEX),
-  full_name: z.string().min(1).max(100),
+  full_name: z.string().min(1).max(120),
   role: staffRoleSchema,
   status: staffStatusSchema,
   email_verified_at: z.string().nullable(),
@@ -587,21 +613,10 @@ export const loginRequestSchema = z.object({
 });
 export type LoginRequest = z.infer<typeof loginRequestSchema>;
 
-export const totpSetupPayloadSchema = z.object({
-  manual_secret: z.string().min(16),
-  otpauth_url: z.string().min(1),
-  qr_code_data_url: z.string().min(1),
-});
-export type TotpSetupPayload = z.infer<typeof totpSetupPayloadSchema>;
-
 export const loginChallengeResponseSchema = z.discriminatedUnion('status', [
   z.object({
-    status: z.literal('TOTP_SETUP_REQUIRED'),
-    challenge_token: z.string().min(1),
-    expires_in_seconds: z.number().int().positive(),
-    username: z.string().min(1),
-    role: staffRoleSchema,
-    setup: totpSetupPayloadSchema,
+    status: z.literal('AUTHENTICATED'),
+    user: staffUserDtoSchema,
   }),
   z.object({
     status: z.literal('TOTP_REQUIRED'),
@@ -613,11 +628,18 @@ export const loginChallengeResponseSchema = z.discriminatedUnion('status', [
 ]);
 export type LoginChallengeResponse = z.infer<typeof loginChallengeResponseSchema>;
 
-export const totpSetupVerifyRequestSchema = z.object({
-  challenge_token: z.string().min(1),
+export const adminTotpSetupResponseSchema = z.object({
+  setup_token: z.string().min(1),
+  expires_in_seconds: z.number().int().positive(),
+  qr_code_data_url: z.string().min(1),
+});
+export type AdminTotpSetupResponse = z.infer<typeof adminTotpSetupResponseSchema>;
+
+export const adminTotpConfirmRequestSchema = z.object({
+  setup_token: z.string().min(1),
   totp_code: z.string().trim().regex(OTP_CODE_REGEX),
 });
-export type TotpSetupVerifyRequest = z.infer<typeof totpSetupVerifyRequestSchema>;
+export type AdminTotpConfirmRequest = z.infer<typeof adminTotpConfirmRequestSchema>;
 
 export const totpSetupVerifyResponseSchema = z.object({
   user: staffUserDtoSchema,
@@ -637,7 +659,7 @@ export const createStaffRequestSchema = z
     email: z.string().trim().email(),
     phone_number: z.string().trim().regex(PHONE_ID_REGEX),
     username: z.string().trim().regex(USERNAME_REGEX),
-    full_name: z.string().trim().min(1).max(100).optional(),
+    full_name: z.string().trim().min(1, 'Full Name is required.').max(120),
     role: staffRoleSchema,
     password: z.string().superRefine((pwd, ctx) => {
       if (!validatePasswordStrength(pwd).valid) {
@@ -660,6 +682,14 @@ export const createStaffRequestSchema = z
     }
   });
 export type CreateStaffRequest = z.infer<typeof createStaffRequestSchema>;
+
+export const updateStaffRequestSchema = z.object({
+  email: z.string().trim().email(),
+  phone_number: z.string().trim().regex(PHONE_ID_REGEX),
+  full_name: z.string().trim().min(1, 'Full Name is required.').max(120),
+  role: staffRoleSchema.optional(),
+});
+export type UpdateStaffRequest = z.infer<typeof updateStaffRequestSchema>;
 
 export const verifyOtpRequestSchema = z.object({
   otp_code: z.string().trim().regex(OTP_CODE_REGEX),

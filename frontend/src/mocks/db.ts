@@ -64,10 +64,16 @@ export const PROD_SIGNATURE_ID = '22222222-2222-4222-8222-222222222202';
 export const PROD_AMERICANO_ID = '22222222-2222-4222-8222-222222222203';
 export const PROD_MATCHA_ID = '22222222-2222-4222-8222-222222222204';
 export const PROD_CROISSANT_ID = '22222222-2222-4222-8222-222222222205';
+export const PROD_CARAMEL_MACCHIATO_ID = '22222222-2222-4222-8222-222222222206';
+export const PROD_COLD_BREW_TONIC_ID = '22222222-2222-4222-8222-222222222207';
+export const PROD_HOJICHA_ID = '22222222-2222-4222-8222-222222222208';
+export const PROD_CHOC_TART_ID = '22222222-2222-4222-8222-222222222209';
+export const PROD_ALMOND_FINANCIER_ID = '22222222-2222-4222-8222-222222222210';
 
 const COUPON_STARS20_ID = '33333333-3333-4333-8333-333333333301';
 const COUPON_FLASH10_ID = '33333333-3333-4333-8333-333333333302';
 const COUPON_PASTRYCOMBO_ID = '33333333-3333-4333-8333-333333333303';
+const COUPON_WEEKEND10K_ID = '33333333-3333-4333-8333-333333333304';
 
 const STAFF_DEV_ID = '44444444-4444-4444-8444-444444444400';
 const STAFF_ADMIN_ID = '44444444-4444-4444-8444-444444444401';
@@ -237,6 +243,7 @@ export interface StaffAuditLogEntry {
   target_username: string;
   actor_user_id: string | null;
   actor_username: string;
+  actor_full_name: string;
   actor_role: string;
   action: string;
   summary: string;
@@ -245,8 +252,14 @@ export interface StaffAuditLogEntry {
 
 export interface MockTotpChallengeRecord {
   userId: string;
-  mode: 'SETUP' | 'VERIFY';
-  pendingSecret?: string;
+  mode: 'VERIFY';
+  expiresAtMs: number;
+}
+
+export interface MockAdminTotpSetupRecord {
+  targetUserId: string;
+  actorUserId: string;
+  pendingSecret: string;
   expiresAtMs: number;
 }
 
@@ -262,6 +275,7 @@ export interface MockDbState {
   staffTotpSecrets: Record<string, string>;
   staffBackupCodes: Record<string, string[]>;
   totpChallenges: Record<string, MockTotpChallengeRecord>;
+  adminTotpSetups: Record<string, MockAdminTotpSetupRecord>;
   totpFailedAttempts: Record<string, number>;
   currentStaffId: string | null;
   orders: OrderDto[];
@@ -383,6 +397,71 @@ function createSeedState(): MockDbState {
         },
       ],
     },
+    {
+      id: PROD_CARAMEL_MACCHIATO_ID,
+      category_id: CAT_COFFEE_ID,
+      category_name: 'Coffee',
+      name: 'Caramel Macchiato',
+      description: 'Velvety vanilla milk layered with espresso and house salted caramel.',
+      price_idr: 36_000,
+      image_key: 'products/caramel-macchiato.svg',
+      image_url: '/images/caramel-macchiato.svg',
+      is_available: true,
+      archived_at: null,
+      option_groups: buildBeverageOptionGroups(PROD_CARAMEL_MACCHIATO_ID, '000006'),
+    },
+    {
+      id: PROD_COLD_BREW_TONIC_ID,
+      category_id: CAT_COFFEE_ID,
+      category_name: 'Coffee',
+      name: 'Cold Brew Tonic',
+      description: '18-hour single-origin cold brew poured over botanical tonic and citrus.',
+      price_idr: 33_000,
+      image_key: 'products/cold-brew-tonic.svg',
+      image_url: '/images/cold-brew-tonic.svg',
+      is_available: true,
+      archived_at: null,
+      option_groups: buildBeverageOptionGroups(PROD_COLD_BREW_TONIC_ID, '000007'),
+    },
+    {
+      id: PROD_HOJICHA_ID,
+      category_id: CAT_NON_COFFEE_ID,
+      category_name: 'Non-Coffee',
+      name: 'Hojicha Latte',
+      description: 'Slow-roasted Kyoto green tea whisked with silky steamed milk.',
+      price_idr: 35_000,
+      image_key: 'products/hojicha-latte.svg',
+      image_url: '/images/hojicha-latte.svg',
+      is_available: true,
+      archived_at: null,
+      option_groups: buildBeverageOptionGroups(PROD_HOJICHA_ID, '000008'),
+    },
+    {
+      id: PROD_CHOC_TART_ID,
+      category_id: CAT_PASTRIES_ID,
+      category_name: 'Pastries',
+      name: 'Artisan Chocolate Tart',
+      description: 'Crisp cacao shell filled with rich 70% dark chocolate ganache.',
+      price_idr: 28_000,
+      image_key: 'products/chocolate-tart.svg',
+      image_url: '/images/chocolate-tart.svg',
+      is_available: true,
+      archived_at: null,
+      option_groups: [],
+    },
+    {
+      id: PROD_ALMOND_FINANCIER_ID,
+      category_id: CAT_PASTRIES_ID,
+      category_name: 'Pastries',
+      name: 'Almond Financier',
+      description: 'Brown-butter almond tea cake topped with toasted almond flakes.',
+      price_idr: 22_000,
+      image_key: 'products/almond-financier.svg',
+      image_url: '/images/almond-financier.svg',
+      is_available: true,
+      archived_at: null,
+      option_groups: [],
+    },
   ];
 
   const tables: TableDto[] = [
@@ -465,6 +544,21 @@ function createSeedState(): MockDbState {
         },
       ],
     },
+    {
+      id: COUPON_WEEKEND10K_ID,
+      code: 'WEEKEND10K',
+      discount_type: 'FIXED',
+      discount_value: 10_000,
+      min_subtotal_idr: 60_000,
+      max_discount_idr: null,
+      max_uses: 150,
+      used_count: 0,
+      starts_at: '2026-01-01T00:00:00Z',
+      expires_at: '2027-12-31T23:59:59Z',
+      is_active: true,
+      terms_description: 'Fixed Rp 10.000 off orders with minimum subtotal Rp 60.000.',
+      conditions_json: [],
+    },
   ];
 
   const staffUsers: StaffUserDto[] = [
@@ -473,39 +567,39 @@ function createSeedState(): MockDbState {
       username: 'developer',
       email: 'developer@starsglu.id',
       phone_number: '081200000001',
-      full_name: 'Alex Developer',
+      full_name: 'Raka Pratama',
       role: 'DEVELOPER',
       status: 'ACTIVE',
       email_verified_at: '2026-12-01T02:00:00Z',
       created_at: '2026-12-01T02:00:00Z',
-      totp_enabled: true,
-      totp_enrolled_at: '2026-12-01T02:00:00Z',
+      totp_enabled: false,
+      totp_enrolled_at: null,
     },
     {
       id: STAFF_ADMIN_ID,
       username: 'admin',
       email: 'admin@starsglu.id',
       phone_number: '081234567890',
-      full_name: 'Sari Admin',
+      full_name: 'Sari Wulandari',
       role: 'ADMIN',
       status: 'ACTIVE',
       email_verified_at: '2026-12-01T02:00:00Z',
       created_at: '2026-12-01T02:00:00Z',
-      totp_enabled: true,
-      totp_enrolled_at: '2026-12-01T02:00:00Z',
+      totp_enabled: false,
+      totp_enrolled_at: null,
     },
     {
       id: STAFF_CASHIER_ID,
       username: 'cashier',
       email: 'cashier@starsglu.id',
       phone_number: '081298765432',
-      full_name: 'Rina Cashier',
+      full_name: 'Rina Kusuma',
       role: 'CASHIER',
       status: 'ACTIVE',
       email_verified_at: '2026-12-01T02:00:00Z',
       created_at: '2026-12-01T02:00:00Z',
-      totp_enabled: true,
-      totp_enrolled_at: '2026-12-01T02:00:00Z',
+      totp_enabled: false,
+      totp_enrolled_at: null,
     },
   ];
 
@@ -515,11 +609,7 @@ function createSeedState(): MockDbState {
     [STAFF_CASHIER_ID]: 'StarsGlu#2026',
   };
 
-  const staffTotpSecrets: Record<string, string> = {
-    [STAFF_DEV_ID]: 'STARSGLUDEV2FASECRETTESTKEY23456',
-    [STAFF_ADMIN_ID]: 'STARSGLUADM2FASECRETTESTKEY23456',
-    [STAFF_CASHIER_ID]: 'STARSGLUPOS2FASECRETTESTKEY23456',
-  };
+  const staffTotpSecrets: Record<string, string> = {};
 
   // Pre-seed 1 IN_PROGRESS order with SGC-8K4M9P (Journey 4 /check-order fixture)
   // and 1 COMPLETED Cash order with Dibuletin rounding (Dashboard/Sales Rounding Nominal fixture)
@@ -1011,6 +1101,7 @@ function createSeedState(): MockDbState {
       actor_type: 'GUEST',
       actor_user_id: null,
       actor_username: null,
+      actor_full_name: 'Guest Customer',
       actor_role: null,
       action: 'ORDER_CREATED',
       before_snapshot_json: null,
@@ -1024,6 +1115,7 @@ function createSeedState(): MockDbState {
       actor_type: 'STAFF',
       actor_user_id: STAFF_CASHIER_ID,
       actor_username: 'cashier',
+      actor_full_name: 'Rina Kusuma',
       actor_role: 'CASHIER',
       action: 'ORDER_EDITED_BY_CASHIER',
       before_snapshot_json: {
@@ -1048,6 +1140,7 @@ function createSeedState(): MockDbState {
       actor_type: 'STAFF',
       actor_user_id: STAFF_CASHIER_ID,
       actor_username: 'cashier',
+      actor_full_name: 'Rina Kusuma',
       actor_role: 'CASHIER',
       action: 'PAYMENT_VERIFIED',
       before_snapshot_json: { order_status: 'WAITING_PAYMENT' },
@@ -1065,6 +1158,7 @@ function createSeedState(): MockDbState {
       actor_type: 'GUEST',
       actor_user_id: null,
       actor_username: null,
+      actor_full_name: 'Guest Customer',
       actor_role: null,
       action: 'ORDER_CREATED',
       before_snapshot_json: null,
@@ -1078,6 +1172,7 @@ function createSeedState(): MockDbState {
       actor_type: 'STAFF',
       actor_user_id: STAFF_CASHIER_ID,
       actor_username: 'cashier',
+      actor_full_name: 'Rina Kusuma',
       actor_role: 'CASHIER',
       action: 'ORDER_EDITED_BY_CASHIER',
       before_snapshot_json: {
@@ -1099,6 +1194,7 @@ function createSeedState(): MockDbState {
       actor_type: 'STAFF',
       actor_user_id: STAFF_CASHIER_ID,
       actor_username: 'cashier',
+      actor_full_name: 'Rina Kusuma',
       actor_role: 'CASHIER',
       action: 'PAYMENT_VERIFIED',
       before_snapshot_json: { order_status: 'WAITING_PAYMENT' },
@@ -1117,6 +1213,7 @@ function createSeedState(): MockDbState {
       actor_type: 'SYSTEM',
       actor_user_id: null,
       actor_username: 'system-worker',
+      actor_full_name: 'System Worker',
       actor_role: 'SYSTEM',
       action: 'AUTO_CANCELLED_UNPAID_30M',
       before_snapshot_json: { order_status: 'WAITING_PAYMENT', payment_status: 'UNPAID' },
@@ -1147,10 +1244,44 @@ function createSeedState(): MockDbState {
       target_username: 'cashier',
       actor_user_id: STAFF_ADMIN_ID,
       actor_username: 'admin',
+      actor_full_name: 'Sari Wulandari',
       actor_role: 'ADMIN',
       action: 'STAFF_EMAIL_OTP_VERIFIED',
       summary: 'Verified cashier account via 6-digit Email OTP.',
       created_at: '2026-12-01T02:00:00Z',
+    },
+    {
+      id: 'dddddddd-dddd-4ddd-8ddd-dddddddddd02',
+      staff_id: STAFF_ADMIN_ID,
+      target_username: 'admin',
+      actor_user_id: STAFF_DEV_ID,
+      actor_username: 'developer',
+      actor_full_name: 'Raka Pratama',
+      actor_role: 'DEVELOPER',
+      action: 'STAFF_EMAIL_OTP_VERIFIED',
+      summary: 'Verified admin account via 6-digit Email OTP.',
+      created_at: '2026-12-01T01:55:00Z',
+    },
+  ];
+
+  const salesExportLogs: SalesExportLogDto[] = [
+    {
+      id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01',
+      actor_user_id: STAFF_DEV_ID,
+      actor_username: 'developer',
+      actor_full_name: 'Raka Pratama',
+      period: 'CUSTOM',
+      filter_snapshot_json: {
+        format: 'PDF',
+        date_mode: 'DATE_RANGE',
+        payment_method: 'ALL',
+        date_from_wib: '2026-12-02',
+        date_to_wib: '2026-12-05',
+      },
+      invoice_count: 4,
+      total_revenue_idr: 290_500,
+      total_rounding_nominal_idr: 500,
+      exported_at: '2026-12-05T10:00:00Z',
     },
   ];
 
@@ -1170,6 +1301,7 @@ function createSeedState(): MockDbState {
     staffTotpSecrets,
     staffBackupCodes: {},
     totpChallenges: {},
+    adminTotpSetups: {},
     totpFailedAttempts: {},
     currentStaffId: null,
     orders: [
@@ -1186,7 +1318,7 @@ function createSeedState(): MockDbState {
     orderAuditLogs,
     productAuditLogs,
     staffAuditLogs,
-    salesExportLogs: [],
+    salesExportLogs,
     idempotencyOrderIds: {},
     activeGuestUnpaidCount: 0,
     failedLookupCount: 0,
@@ -1482,6 +1614,7 @@ export function createMockOrder(
     actor_type: source === 'CASHIER_WALK_IN' ? 'STAFF' : 'GUEST',
     actor_user_id: source === 'CASHIER_WALK_IN' ? (actor?.id ?? null) : null,
     actor_username: source === 'CASHIER_WALK_IN' ? (actor?.username ?? null) : null,
+    actor_full_name: source === 'CASHIER_WALK_IN' ? (actor?.full_name ?? 'Staff') : 'Guest Customer',
     actor_role: source === 'CASHIER_WALK_IN' ? (actor?.role ?? null) : null,
     action: 'ORDER_CREATED',
     before_snapshot_json: null,
@@ -1636,6 +1769,7 @@ export function updateMockUnpaidOrderItems(
     actor_type: 'STAFF',
     actor_user_id: actor.id,
     actor_username: actor.username,
+    actor_full_name: actor.full_name,
     actor_role: actor.role,
     action: 'ORDER_EDITED_BY_CASHIER',
     before_snapshot_json: beforeSnapshot,
@@ -1767,6 +1901,7 @@ export function verifyMockOrderPayment(
     actor_type: 'STAFF',
     actor_user_id: actor.id,
     actor_username: actor.username,
+    actor_full_name: actor.full_name,
     actor_role: actor.role,
     action: 'PAYMENT_VERIFIED',
     before_snapshot_json: { order_status: 'WAITING_PAYMENT', payment_status: 'UNPAID' },
@@ -1839,6 +1974,7 @@ export function transitionMockOrderStatus(
     actor_type: 'STAFF',
     actor_user_id: actor.id,
     actor_username: actor.username,
+    actor_full_name: actor.full_name,
     actor_role: actor.role,
     action: payload.order_status === 'CANCELLED' ? 'ORDER_CANCELLED' : 'ORDER_STATUS_CHANGED',
     before_snapshot_json: { order_status: prevStatus },
@@ -2209,7 +2345,7 @@ export function createMockStaffUser(
     username: payload.username.trim(),
     email: emailLower,
     phone_number: payload.phone_number.trim(),
-    full_name: payload.full_name?.trim() || payload.username.trim(),
+    full_name: payload.full_name.trim(),
     role: payload.role,
     status: 'PENDING_EMAIL_VERIFICATION',
     email_verified_at: null,

@@ -19,7 +19,7 @@ export async function loginStaffWithTotp(
   baseUrl: string,
   username: string,
   password: string,
-  totpSecret: string,
+  totpSecret?: string,
 ): Promise<{ cookie: string; user: StaffUserDto }> {
   const step1Res = await fetch(`${baseUrl}/api/v1/auth/login`, {
     method: 'POST',
@@ -27,14 +27,20 @@ export async function loginStaffWithTotp(
     body: JSON.stringify({ username, password }),
   });
   assert.equal(step1Res.status, 200, `Expected 200 on Step 1 login for ${username}`);
+
+  const challenge = (await step1Res.json()) as LoginChallengeResponse;
+  if (challenge.status === 'AUTHENTICATED') {
+    const cookie = extractSessionCookie(step1Res);
+    return { cookie, user: challenge.user };
+  }
+
   assert.equal(
     step1Res.headers.get('set-cookie'),
     null,
     'Step 1 login must NOT grant session cookie before 2FA verification',
   );
-
-  const challenge = (await step1Res.json()) as LoginChallengeResponse;
   assert.equal(challenge.status, 'TOTP_REQUIRED');
+  assert.ok(totpSecret, `Expected totpSecret when TOTP_REQUIRED is returned for ${username}`);
 
   const code = generateTotpCode(totpSecret);
   const step2Res = await fetch(`${baseUrl}/api/v1/auth/totp/verify`, {
