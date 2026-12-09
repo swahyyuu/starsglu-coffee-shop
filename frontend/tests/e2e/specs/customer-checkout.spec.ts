@@ -139,6 +139,13 @@ test.describe('Customer Checkout, Coupon Picker, Slip Modal & /check-order (@moc
     await expect(page.getByText('Butter Croissant × 1')).toBeVisible();
     await expect(page.getByTestId('lookup-service-charge')).toHaveText('Rp 2.000');
     await expect(page.getByTestId('lookup-final-total')).toHaveText('Rp 71.500');
+    // V1.2 #18: "Order Something Else" CTA is removed from Check Order result
+    await expect(page.getByRole('link', { name: /Order Something Else/i })).toHaveCount(0);
+
+    // V1.2 #19: Cancelled order shows concise "This order was cancelled" description
+    await checkOrder.lookupCode('SGC-9Z3X6B');
+    await expect(page.getByTestId('order-status-note')).toHaveText('This order was cancelled');
+    await expect(page.getByRole('link', { name: /Order Something Else/i })).toHaveCount(0);
   });
 
   test('@mock PASTRYCOMBO T&C combo rules block ineligible cart and apply when qualified', async ({

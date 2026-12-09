@@ -150,7 +150,7 @@ function PosCouponPicker({
       >
         <option value="">No coupon applied</option>
         {available.length > 0 ? (
-          <optgroup label="Available Coupons (To Use)">
+          <optgroup label="Available Coupons">
             {available.map(({ coupon }) => (
               <option key={coupon.id} value={coupon.code}>
                 {coupon.code} ({formatCouponDiscountText(coupon)}
@@ -161,7 +161,7 @@ function PosCouponPicker({
           </optgroup>
         ) : null}
         {unavailable.length > 0 ? (
-          <optgroup label="Unavailable Coupons (To Use)">
+          <optgroup label="Unavailable Coupons">
             {unavailable.map(({ coupon, evaluation }) => (
               <option
                 key={coupon.id}
@@ -179,7 +179,7 @@ function PosCouponPicker({
         <div className="space-y-1.5 text-[11px]" data-testid="pos-coupon-categories">
           <div data-testid="pos-available-coupons">
             <p className="font-semibold text-text-secondary mb-1">
-              Available Coupons (To Use) ({available.length})
+              Available Coupons ({available.length})
             </p>
             {available.length === 0 ? (
               <p className="text-text-muted">No eligible coupons for current items.</p>
@@ -212,7 +212,7 @@ function PosCouponPicker({
           {unavailable.length > 0 ? (
             <div data-testid="pos-unavailable-coupons">
               <p className="font-semibold text-text-secondary mb-1">
-                Unavailable Coupons (To Use) ({unavailable.length})
+                Unavailable Coupons ({unavailable.length})
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {unavailable.map(({ coupon, evaluation }) => (

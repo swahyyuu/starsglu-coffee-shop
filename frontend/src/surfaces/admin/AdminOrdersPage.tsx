@@ -540,6 +540,7 @@ export function AdminOrdersPage() {
         onRetry={selectedOrder ? () => void openOrderAudit(selectedOrder) : undefined}
         entries={auditEntries}
         headerSummary={headerSummary}
+        includeSeconds
       />
     </AdminShell>
   );

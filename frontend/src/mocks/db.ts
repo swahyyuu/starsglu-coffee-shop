@@ -2029,7 +2029,9 @@ export function computeDashboardSummary(
     revenue_series: revenueSeries,
     revenue_by_category: revenueByCategory,
     top_products: topProducts,
-    recent_orders: db.orders.slice(0, 10),
+    recent_orders: db.orders
+      .filter((o) => o.order_status === 'COMPLETED' || o.order_status === 'CANCELLED')
+      .slice(0, 10),
   };
 }
 

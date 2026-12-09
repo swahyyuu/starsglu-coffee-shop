@@ -418,6 +418,11 @@ describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)'
     expect(dash.top_products.length).toBeLessThanOrEqual(5);
     expect(dash.recent_orders.length).toBeGreaterThanOrEqual(1);
     expect(dash.recent_orders.length).toBeLessThanOrEqual(10);
+    expect(
+      dash.recent_orders.every(
+        (o) => o.order_status === 'COMPLETED' || o.order_status === 'CANCELLED',
+      ),
+    ).toBe(true);
 
     const sevenDayRes = await fetch(`${baseUrl}/api/v1/admin/dashboard?range=7d`, {
       headers: { cookie: adminCookie },

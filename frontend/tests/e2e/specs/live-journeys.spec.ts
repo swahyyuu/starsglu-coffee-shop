@@ -166,10 +166,10 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await pos.closeThermalReceipt();
     await expect(cashierPage.getByText('Locked (Paid)')).toBeVisible();
 
-    // Item #12: Paid / Queue card displays Entered HH:MM WIB timestamp
+    // V1.2 #10: Paid / Queue card displays Entered HH:MM:SS WIB timestamp
     await expect(
       cashierPage.locator('[data-testid^="paid-entry-time-"]').first(),
-    ).toContainText(/Entered \d{2}:\d{2} WIB/);
+    ).toContainText(/Entered \d{2}:\d{2}:\d{2} WIB/);
 
     // === Journey 4b: Same guest context refreshes /check-order while Cashier advances PAID -> COMPLETED ===
     await checkOrder.lookupCode('SGC-ZZZZZZ');
@@ -177,6 +177,7 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
 
     await checkOrder.lookupCode(sgcCode);
     await checkOrder.expectStatus('Paid');
+    await expect(lookupPage.getByRole('link', { name: /Order Something Else/i })).toHaveCount(0);
     await expect(lookupPage.getByTestId('lookup-service-charge')).toHaveText('Rp 2.000');
     await expect(lookupPage.getByTestId('lookup-final-total')).toHaveText('Rp 70.000');
 
@@ -305,6 +306,7 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
       const orderAuditDialog = page.getByRole('dialog');
       await expect(orderAuditDialog).toContainText('ORDER_EDITED_BY_CASHIER');
       await expect(orderAuditDialog).toContainText('PAYMENT_VERIFIED');
+      await expect(orderAuditDialog).toContainText(/\d{2}:\d{2}:\d{2} WIB/);
       await expect(orderAuditDialog).toContainText(/Status transition: WAITING_PAYMENT -> PAID/i);
       await expect(orderAuditDialog).not.toContainText('Meta: {');
       await page.keyboard.press('Escape');
@@ -368,6 +370,8 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await expect(page).toHaveURL(/\/admin\/tables/);
     const origin = new URL(page.url()).origin;
     await admin.expectUniversalQrTarget(origin);
+    await expect(page.getByTestId('table-card-COUNTER')).toHaveCount(0);
+    await expect(page.getByTestId('table-card-TAKE_AWAY')).toHaveCount(0);
 
     const liveTableCode = `L${runSuffix.toUpperCase().slice(0, 5)}`;
     await page.getByRole('button', { name: /Add Table/i }).click();

@@ -401,7 +401,8 @@ Stage 2.5 introduces five locked V1.1 business-rule deltas rolled out incrementa
   - `ADMIN`: `/admin/*` and `/api/v1/admin/*` only (`403` on `/api/v1/cashier/*`; redirected to `/admin/dashboard`; cannot create, edit, deactivate, or reset passwords of `DEVELOPER` accounts).
   - `DEVELOPER`: Full access to `/cashier/*`, `/admin/*`, and all audit/system views, with an exclusive UI surface switcher.
 - **D1 — Strict URL/Param Canonicalization (`Batch 2.5C`):** Reject/strip vague, invalid, or custom-typed URL/query parameters via `replace` navigation back to the clean canonical route (preserving only allowlisted params such as valid `?table=T01..T20` on `/menu`), and reset search/filter state cleanly on page refresh.
-- **E1 — Role-Aware Inactivity Auto-Logout (`Batch 2.5A` → `Batch 2.5E #27`):** Sliding idle timeout enforced in Redis and the staff frontend (`T - 60s` accessible warning modal with "Stay Signed In" -> auto-logout -> `/login?reason=timeout`): **`60 minutes` (`3600s`)** for `CASHIER` and **`15 minutes` (`900s`)** for `ADMIN` and `DEVELOPER`.
+- **E1 — Role-Aware Inactivity Auto-Logout (`Batch 2.5A` → `Batch 2.5E #27` → `Batch 2.5H #2`):** Sliding idle timeout enforced in Redis and the staff frontend (`T - 60s` accessible warning modal with "Stay Signed In" -> auto-logout -> one-time `sessionStorage` flash notice + clean `/login`): **`60 minutes` (`3600s`)** for `CASHIER` and **`15 minutes` (`900s`)** for `ADMIN` and `DEVELOPER`.
+- **Non-Replayable Status URL Rule (`Batch 2.5H #2`):** Transient UI state (timeouts, notices, errors) must never be triggered from replayable URL query parameters; `/login` strips all query params via `replace` so refreshing or pasting `/login?reason=timeout` never replays a timeout notice.
 
 ---
 
@@ -425,3 +426,23 @@ Stage 2.5 introduces five locked V1.1 business-rule deltas rolled out incrementa
 
 ### Batch 2.5G — Free $0 RFC 6238 Google Authenticator TOTP 2FA (`#1` — Complete)
 - **#1 — Two-Step Staff TOTP 2FA & Recovery Codes:** Enforce two-step login across `CASHIER`, `ADMIN`, and `DEVELOPER` (`POST /api/v1/auth/login` issuing a 5-minute single-use Redis `challenge_token` -> `TOTP_SETUP_REQUIRED` with offline QR SVG/manual Base32 secret and 8 single-use hashed backup recovery codes via `POST /api/v1/auth/totp/setup-verify`, or `TOTP_REQUIRED` via `POST /api/v1/auth/totp/verify` with 5-attempt Redis lockout), plus `/admin/staff` `2FA Active` / `2FA Pending Setup` badges, RBAC-protected `"Reset 2FA"` (`POST /api/v1/admin/staff/:id/reset-2fa`), and immutable `TOTP_ENROLLED` / `TOTP_VERIFIED` / `TOTP_BACKUP_USED` / `TOTP_RESET_BY_ADMIN` audit logs.
+
+---
+
+## 11. V1.2 Enhancement Backlog (`#1–#19`)
+
+### Batch 2.5H — Login Hygiene, Uniform KPIs, Precision Timestamps, Dynamic QR & Check-Order Polish (`#1, #2, #3, #4, #6, #7, #10, #13, #17, #18, #19`)
+- [x] **#1 — Clean Staff Login Page:** Remove the `"Back to Customer Menu"` link/text from `StaffLoginPage.tsx`.
+- [x] **#2 — Global Non-Replayable Status URL Rule:** Never append `?reason=timeout` (or any transient status/error query param) to `/login`; write a one-time `sessionStorage` flag (`starsglu_login_notice = 'timeout'`) before navigating to clean `/login`, consume and delete it immediately on mount, and strip all query params on `/login` in `CanonicalUrl.tsx` so pasting `/login?reason=timeout` redirects to `/login` with no timeout banner. Transient UI state (timeouts, notices, errors) must never be triggered from replayable URL query params.
+- [x] **#3 — Dashboard Overview Endpoint Recent Orders:** Filter Dashboard Overview Recent Orders strictly to `COMPLETED` and `CANCELLED` orders only across backend, MSW mocks, and UI.
+- [x] **#4 — Uniform KPI Row Styling & Distinct 11% PB1 Tax Card:** Apply the `Rounding Nominal` KPI card design uniformly to all other shop KPI cards in the same row across both Admin Dashboard Overview and Admin Sales, while giving `11% PB1 Tax Collected` a distinct, standalone visual design.
+- [x] **#6 — Cashier Coupon Label Cleanup:** Remove `"(To Use)"` from Cashier POS coupon group headings so they read `Available Coupons` and `Unavailable Coupons`.
+- [x] **#10 — Seconds-Precision WIB Timestamps (`HH:MM:SS WIB`):** Add seconds-precision WIB timestamps (`HH:MM:SS WIB`) ONLY on Cashier `Paid / Queue` order cards (`Entered HH:MM:SS WIB`) and Admin `Orders -> Inspect -> History Audit` timeline, keeping all other screens' existing timestamp formats unchanged.
+- [x] **#13 — Admin Products `"Out of Stock"` Label:** Rename `"Sold Out"` to `"Out of Stock"` in Admin Products (`AdminProductsPage.tsx`, filter options, summary card, and status badges).
+- [x] **#7 — Deployment-Aligned Dynamic QR URLs:** Ensure all generated QR URLs in Admin Tables & QR (`AdminTablesPage.tsx`, `tables.routes.ts` / `tables.service.ts`) and Cashier Walk-In QR (`WalkInQrModal.tsx`) align dynamically with `VITE_PUBLIC_APP_URL || window.location.origin` (frontend) and `PUBLIC_APP_URL` or `x-forwarded-proto` + `host` (backend), with zero hardcoded `localhost` or `127.0.0.1`.
+- [x] **#17 — Exclude `Take Away` & `Counter` from Tables & QR:** Exclude `TAKE_AWAY` and `COUNTER` from Admin Tables & QR cards and QR actions (only physical tables and the Universal Cafe Menu QR appear in Tables & QR; keep `Take Away` selectable in Cashier POS walk-in orders).
+- [x] **#18 — Check Order CTA Cleanup:** Remove the `"Order Something Else"` button/CTA from `CheckOrderPage.tsx` when viewing an order result.
+- [x] **#19 — Check Order Cancelled Copy:** Change the `CANCELLED` status description text in `CheckOrderPage.tsx` from `"This order was cancelled and will not be prepared"` to `"This order was cancelled"`.
+
+### Batch 2.5I — Queued V1.2 Enhancements (`#5, #8, #9, #11, #12, #14, #15, #16`)
+- [ ] Queued V1.2 enhancement items `#5, #8, #9, #11, #12, #14, #15, #16` deferred to Batch 2.5I.

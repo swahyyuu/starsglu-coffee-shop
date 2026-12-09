@@ -6,9 +6,9 @@ import { getHomeRouteForRole } from './surfaces/auth/roleHome';
 import { useAuth } from './surfaces/auth/useAuth';
 
 /**
- * Rule D1 — strict canonical URLs.
- * Allowlist: `/menu?table=T01..T20` (active tables only), `/check-order?code=SGC-XXXXXX`,
- * and `/login?reason=timeout`. Every other query string is stripped with a `replace` navigation.
+ * Rule D1 — strict canonical URLs & Non-Replayable Status URL Rule.
+ * Allowlist: `/menu?table=T01..T20` (active tables only) and `/check-order?code=SGC-XXXXXX`.
+ * Every other query string (including `/login?...`) is stripped with a `replace` navigation.
  */
 const SYSTEM_TABLE_PARAMS = new Set(['COUNTER', 'TAKE_AWAY']);
 
@@ -28,10 +28,8 @@ export function CanonicalUrlGuard() {
   useEffect(() => {
     if (!search) return;
     const params = new URLSearchParams(search);
-    const keys = Array.from(params.keys());
 
     if (pathname === '/login') {
-      if (keys.length === 1 && params.get('reason') === 'timeout') return;
       navigate(pathname, { replace: true, state });
       return;
     }

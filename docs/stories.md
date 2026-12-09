@@ -224,3 +224,25 @@
 
 ### Batch 2.5G — Queued V1.1 Backlog (`#1`)
 - [x] **Item #1 (Free $0 RFC 6238 Google Authenticator TOTP 2FA):** Implemented & verified on `feat/starsglu-v1` (`005_staff_totp_2fa.sql`, `totp.service.ts` + offline QR SVG generator, two-step `/api/v1/auth/login` + `/api/v1/auth/totp/setup-verify` + `/api/v1/auth/totp/verify`, 8 single-use hashed backup recovery codes, Redis 5-attempt lockout, `StaffLoginPage.tsx` QR setup + backup codes confirmation + backup code login toggle, `AdminStaffPage.tsx` `2FA Active` / `2FA Pending Setup` badges + RBAC-guarded `Reset 2FA` modal, and `TOTP_*` audit trail). Passed `19/19` unit tests, `46/46` backend Vitest tests, `48/48` Playwright `@mock` tests, `8/8` Playwright `@live` tests, and `/graphify` zero-cycle/zero-boundary gate.
+
+---
+
+## Epic 3.6 — Stage 2.5: V1.2 Enhancement Backlog (`#1–#19`)
+
+### Batch 2.5H — Login Hygiene, Uniform KPIs, Precision Timestamps, Dynamic QR & Check-Order Polish (`#1, #2, #3, #4, #6, #7, #10, #13, #17, #18, #19`)
+- [x] **Item #1 (Clean Staff Login Page):** Remove `"Back to Customer Menu"` link/text from `StaffLoginPage.tsx`.
+- [x] **Item #2 (Global Non-Replayable Status URL Rule):** Replace `/login?reason=timeout` with one-time `sessionStorage` flash flag (`starsglu_login_notice`) + clean `/login`, and strip all query params on `/login` in `CanonicalUrl.tsx` so pasted/refreshed URLs never replay transient notices.
+- [x] **Item #3 (Dashboard Recent Orders Endpoint Filter):** Filter Dashboard Overview Recent Orders strictly to `COMPLETED` and `CANCELLED` across backend, MSW mocks, and UI.
+- [x] **Item #4 (Uniform KPI Row Styling & Standalone PB1 Tax Card):** Apply `Rounding Nominal` KPI card styling uniformly across Dashboard Overview and Sales KPI rows, while giving `11% PB1 Tax Collected` a distinct standalone design.
+- [x] **Item #6 (Cashier Coupon Label Cleanup):** Rename Cashier POS coupon headings to `Available Coupons` and `Unavailable Coupons` (removing `"(To Use)"`).
+- [x] **Item #10 (Seconds-Precision WIB Timestamps):** Display `HH:MM:SS WIB` ONLY on Cashier `Paid / Queue` cards (`Entered HH:MM:SS WIB`) and Admin `Orders -> Inspect -> History Audit` timeline.
+- [x] **Item #13 (Admin Products `"Out of Stock"` Label):** Rename `"Sold Out"` to `"Out of Stock"` in Admin Products (`AdminProductsPage.tsx` + badges/filters).
+- [x] **Item #7 (Deployment-Aligned Dynamic QR URLs):** Align Tables & QR and Walk-In QR URLs with `VITE_PUBLIC_APP_URL || window.location.origin` (frontend) and `PUBLIC_APP_URL` or `x-forwarded-proto` + `host` (backend) without hardcoded `localhost` or `127.0.0.1`.
+- [x] **Item #17 (Exclude `TAKE_AWAY` & `COUNTER` from Tables & QR):** Exclude `TAKE_AWAY` and `COUNTER` from Admin Tables & QR cards and QR actions while keeping `Take Away` selectable in Cashier POS walk-in orders.
+- [x] **Item #18 (Check Order CTA Cleanup):** Remove `"Order Something Else"` CTA from `CheckOrderPage.tsx` when viewing a looked-up order.
+- [x] **Item #19 (Check Order Cancelled Copy):** Update `CANCELLED` status text in `CheckOrderPage.tsx` to `"This order was cancelled"`.
+
+*(Verified Batch 2.5H: `19/19` unit tests, `7/7` backend Vitest files / `46/46` tests, `typecheck`/`lint` (`0` warnings)/`build` across `shared/`, `backend/`, `frontend/`, `48/48` Playwright `@mock`, and `8/8` Playwright `@live` (`USE_MOCKS=false`).)*
+
+### Batch 2.5I — Queued V1.2 Backlog (`#5, #8, #9, #11, #12, #14, #15, #16`)
+- [ ] **Items #5, #8, #9, #11, #12, #14, #15, #16:** Queued for Batch 2.5I.

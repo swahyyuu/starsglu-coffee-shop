@@ -351,7 +351,11 @@ describe('Catalog CRUD, Tables Registry, MinIO Image Upload & Product Audit (US-
 
   it('GET/POST/PUT/PATCH /api/v1/admin/tables returns T01-T20 and universal_qr_url ending in /menu', async () => {
     const listRes = await fetch(`${baseUrl}/api/v1/admin/tables`, {
-      headers: { cookie: adminCookie },
+      headers: {
+        cookie: adminCookie,
+        'x-forwarded-proto': 'https',
+        'x-forwarded-host': 'cafe.starsglu.id',
+      },
     });
     expect(listRes.status).toBe(200);
     const listBody = (await listRes.json()) as {
@@ -359,10 +363,35 @@ describe('Catalog CRUD, Tables Registry, MinIO Image Upload & Product Audit (US-
       universal_qr_url: string;
       universal_qr_target: string;
     };
-    expect(listBody.universal_qr_url).toMatch(/\/menu$/);
-    expect(listBody.universal_qr_target).toMatch(/\/menu$/);
+    expect(listBody.universal_qr_url).toBe('https://cafe.starsglu.id/menu');
+    expect(listBody.universal_qr_target).toBe('https://cafe.starsglu.id/menu');
     expect(listBody.tables.some((t) => t.table_code === 'T01')).toBe(true);
     expect(listBody.tables.some((t) => t.table_code === 'T20')).toBe(true);
+    expect(
+      listBody.tables.some((t) => t.table_code === 'COUNTER' || t.table_code === 'TAKE_AWAY'),
+    ).toBe(false);
+    const t01Entry = listBody.tables.find((t) => t.table_code === 'T01');
+    expect(t01Entry?.qr_target).toBe('https://cafe.starsglu.id/menu?table=T01');
+
+    // PUBLIC_APP_URL overrides request host headers when configured
+    const prevPublicAppUrl = process.env.PUBLIC_APP_URL;
+    process.env.PUBLIC_APP_URL = 'https://qr.starsglu.id/';
+    try {
+      const envListRes = await fetch(`${baseUrl}/api/v1/admin/tables`, {
+        headers: { cookie: adminCookie },
+      });
+      expect(envListRes.status).toBe(200);
+      const envListBody = (await envListRes.json()) as {
+        universal_qr_url: string;
+      };
+      expect(envListBody.universal_qr_url).toBe('https://qr.starsglu.id/menu');
+    } finally {
+      if (prevPublicAppUrl === undefined) {
+        delete process.env.PUBLIC_APP_URL;
+      } else {
+        process.env.PUBLIC_APP_URL = prevPublicAppUrl;
+      }
+    }
 
     const testCode = `T${String(Math.floor(Math.random() * 70) + 21)}`;
     const createRes = await fetch(`${baseUrl}/api/v1/admin/tables`, {
@@ -460,9 +489,12 @@ describe('Catalog CRUD, Tables Registry, MinIO Image Upload & Product Audit (US-
       [t01.id],
     );
 
-    // System destination COUNTER cannot be deleted
-    const counter = listBody.tables.find((t) => t.table_code === 'COUNTER');
-    assert.ok(counter, 'Expected COUNTER in tables');
+    // System destination COUNTER cannot be deleted (excluded from Tables & QR listing, still protected in DB)
+    const counterRes = await pool.query<{ id: string }>(
+      `SELECT id FROM cafe_tables WHERE table_code = 'COUNTER'`,
+    );
+    const counter = counterRes.rows[0];
+    assert.ok(counter, 'Expected COUNTER in cafe_tables');
     const deleteCounterRes = await fetch(`${baseUrl}/api/v1/admin/tables/${counter.id}`, {
       method: 'DELETE',
       headers: { cookie: adminCookie },

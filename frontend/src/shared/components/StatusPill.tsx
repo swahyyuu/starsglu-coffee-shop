@@ -6,6 +6,7 @@ export type PillDomainStatus =
   | StaffStatus
   | 'In Stock'
   | 'Sold Out'
+  | 'Out of Stock'
   | 'Available'
   | 'Need to re-stock'
   | 'IN_STOCK'
@@ -102,6 +103,11 @@ const STATUS_STYLE_MAP: Record<PillDomainStatus, StatusStyle> = {
     classes: 'bg-status-danger-bg text-status-danger-text border-status-danger-border',
     dotClass: 'bg-status-danger-text',
     defaultLabel: 'Sold Out',
+  },
+  'Out of Stock': {
+    classes: 'bg-status-danger-bg text-status-danger-text border-status-danger-border',
+    dotClass: 'bg-status-danger-text',
+    defaultLabel: 'Out of Stock',
   },
   SOLD_OUT: {
     classes: 'bg-status-danger-bg text-status-danger-text border-status-danger-border',

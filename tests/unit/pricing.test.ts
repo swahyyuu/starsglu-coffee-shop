@@ -343,9 +343,11 @@ test('Zod schemas enforce integer IDR, availability guard, password match, and R
   assert.equal(validDashboard.success, true);
 });
 
-test('formatWibTime renders exact HH:MM WIB and evaluateCouponEligibility splits eligible vs unmet reasons (Items #12 & #16)', () => {
+test('formatWibTime & formatWibDateTime support HH:MM and seconds-precision HH:MM:SS WIB (Items #12 & 2.5H #10)', () => {
   assert.equal(formatWibTime('2026-12-06T17:30:00Z'), '00:30');
   assert.equal(formatWibTime('2026-12-07T07:05:00Z'), '14:05');
+  assert.equal(formatWibTime('2026-12-06T17:30:45Z', true), '00:30:45');
+  assert.equal(formatWibDateTime('2026-12-06T17:30:45Z', true), '07 Dec 2026, 00:30:45 WIB');
 
   const nowMs = Date.parse('2026-12-07T10:00:00Z');
   const baseCoupon = {

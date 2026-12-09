@@ -11,7 +11,7 @@ export interface StaffGuardProps {
 }
 
 export function StaffGuard({ allowedRoles, children }: StaffGuardProps) {
-  const { user, loading, loggedOutExplicitly, timedOutReason } = useAuth();
+  const { user, loading, loggedOutExplicitly } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -33,7 +33,7 @@ export function StaffGuard({ allowedRoles, children }: StaffGuardProps) {
   if (!user) {
     return (
       <Navigate
-        to={timedOutReason ? '/login?reason=timeout' : '/login'}
+        to="/login"
         replace
         state={loggedOutExplicitly ? undefined : { from: location.pathname }}
       />

@@ -34,6 +34,7 @@ import {
   type StaffRole,
   type StaffUserDto,
 } from '@starsglu/contracts';
+import { resolvePublicAppOrigin } from '../shared/publicUrl';
 import {
   computeDashboardSummary,
   computeSalesSummary,
@@ -1351,13 +1352,14 @@ export const handlers = [
   http.get('/api/v1/admin/tables', () => {
     const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
-    const baseMenuUrl = `${window.location.origin}/menu`;
+    const baseMenuUrl = `${resolvePublicAppOrigin()}/menu`;
     return HttpResponse.json({
-      tables: getMockDb().tables.map((t) =>
-        t.table_code === 'COUNTER' || t.table_code === 'TAKE_AWAY'
-          ? t
-          : { ...t, qr_target: `${baseMenuUrl}?table=${encodeURIComponent(t.table_code)}` },
-      ),
+      tables: getMockDb()
+        .tables.filter((t) => t.table_code !== 'COUNTER' && t.table_code !== 'TAKE_AWAY')
+        .map((t) => ({
+          ...t,
+          qr_target: `${baseMenuUrl}?table=${encodeURIComponent(t.table_code)}`,
+        })),
       universal_qr_target: baseMenuUrl,
     });
   }),
@@ -1386,7 +1388,7 @@ export const handlers = [
     return HttpResponse.json(
       code === 'COUNTER' || code === 'TAKE_AWAY'
         ? created
-        : { ...created, qr_target: `${window.location.origin}/menu?table=${encodeURIComponent(code)}` },
+        : { ...created, qr_target: `${resolvePublicAppOrigin()}/menu?table=${encodeURIComponent(code)}` },
       { status: 201 },
     );
   }),

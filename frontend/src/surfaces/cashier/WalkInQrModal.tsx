@@ -3,6 +3,7 @@ import { QrCode, Smartphone } from 'lucide-react';
 import { formatIdr, type OrderDto } from '@starsglu/contracts';
 import { Button, Modal, StatusPill } from '../../shared/components';
 import { formatDestination } from '../../shared/destination';
+import { resolvePublicAppOrigin } from '../../shared/publicUrl';
 
 export interface WalkInQrModalProps {
   open: boolean;
@@ -16,10 +17,10 @@ export function WalkInQrModal({ open, order, onClose }: WalkInQrModalProps) {
   }
 
   const trackingCode = order.receipt_lookup_code ?? order.slip_code;
-  const checkOrderUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/check-order?code=${encodeURIComponent(trackingCode)}`
-      : `/check-order?code=${encodeURIComponent(trackingCode)}`;
+  const appOrigin = resolvePublicAppOrigin();
+  const checkOrderUrl = appOrigin
+    ? `${appOrigin}/check-order?code=${encodeURIComponent(trackingCode)}`
+    : `/check-order?code=${encodeURIComponent(trackingCode)}`;
 
   const showQrisQr =
     order.payment_method === 'QR' &&

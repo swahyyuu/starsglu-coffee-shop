@@ -9,6 +9,7 @@ import {
 
 function resolveUniversalMenuQrUrl(request: FastifyRequest): string {
   const configuredBase = (
+    process.env.PUBLIC_APP_URL ??
     process.env.APP_PUBLIC_BASE_URL ??
     process.env.PUBLIC_BASE_URL ??
     ''
@@ -19,16 +20,18 @@ function resolveUniversalMenuQrUrl(request: FastifyRequest): string {
   }
 
   const forwardedHost = request.headers['x-forwarded-host'];
-  const hostHeader =
-    (Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost) ??
-    request.headers.host ??
-    '127.0.0.1:5173';
+  const rawHost =
+    (Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost) ?? request.headers.host;
+  const host = rawHost ? rawHost.split(',')[0]!.trim() : '';
+
   const forwardedProto = request.headers['x-forwarded-proto'];
-  const protoHeader =
+  const rawProto =
     (Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto) ??
     request.protocol ??
     'http';
-  return `${protoHeader.split(',')[0]!.trim()}://${hostHeader.split(',')[0]!.trim()}/menu`;
+  const proto = rawProto.split(',')[0]!.trim();
+
+  return host ? `${proto}://${host}/menu` : '/menu';
 }
 
 export async function tablesRoutes(app: FastifyInstance): Promise<void> {

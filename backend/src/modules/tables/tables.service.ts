@@ -56,7 +56,8 @@ export async function listAdminTables(
   const res = await pool.query<TableDto>(
     `SELECT id, table_code, is_active
      FROM cafe_tables
-     ORDER BY CASE WHEN table_code IN ('COUNTER', 'TAKE_AWAY') THEN 1 ELSE 0 END, table_code ASC`,
+     WHERE table_code NOT IN ('COUNTER', 'TAKE_AWAY')
+     ORDER BY table_code ASC`,
   );
 
   return {

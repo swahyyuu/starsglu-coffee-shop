@@ -272,7 +272,7 @@ export function AdminProductsPage() {
             </p>
           </div>
           <div className="rounded-md bg-surface border border-border-subtle p-4">
-            <p className="text-xs font-semibold text-text-secondary">Sold Out</p>
+            <p className="text-xs font-semibold text-text-secondary">Out of Stock</p>
             <p className="mt-1 font-display text-2xl font-bold text-status-danger-text tabular-nums">
               {soldOutCount}
             </p>
@@ -322,7 +322,7 @@ export function AdminProductsPage() {
               >
                 <option value="ALL">All Stock States</option>
                 <option value="IN_STOCK">In Stock</option>
-                <option value="SOLD_OUT">Sold Out</option>
+                <option value="SOLD_OUT">Out of Stock</option>
               </select>
             </div>
           </div>
@@ -406,7 +406,7 @@ export function AdminProductsPage() {
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
                         <div className="flex items-center gap-2">
-                          <StatusPill status={product.is_available ? 'In Stock' : 'Sold Out'} />
+                          <StatusPill status={product.is_available ? 'In Stock' : 'Out of Stock'} />
                           <button
                             type="button"
                             aria-label={`Toggle stock for ${product.name}`}

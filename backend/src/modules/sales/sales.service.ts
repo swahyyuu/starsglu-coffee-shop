@@ -357,7 +357,11 @@ export async function getDashboardSummary(
        WHERE payment_status = 'PAID' OR order_status = 'COMPLETED'`,
     ),
     pool.query<{ id: string }>(
-      `SELECT id FROM orders ORDER BY created_at DESC LIMIT 10`,
+      `SELECT id
+       FROM orders
+       WHERE order_status IN ('COMPLETED', 'CANCELLED')
+       ORDER BY created_at DESC
+       LIMIT 10`,
     ),
     getServiceChargeIdr(pool),
   ]);

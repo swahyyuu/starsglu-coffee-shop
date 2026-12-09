@@ -18,7 +18,12 @@ import {
   setSessionIdleTimeoutHandler,
 } from '../../shared/apiClient';
 import { Button, Modal } from '../../shared/components';
-import { AuthContext, type AuthContextValue } from './useAuth';
+import {
+  AuthContext,
+  clearLoginNotice,
+  type AuthContextValue,
+  writeLoginNotice,
+} from './useAuth';
 
 function parsePositiveSeconds(raw: unknown, fallback: number): number {
   const num = Number(raw);
@@ -88,6 +93,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const handleIdleTimeoutLogout = useCallback(async () => {
     if (timingOutRef.current) return;
     timingOutRef.current = true;
+    writeLoginNotice('timeout');
     setIdleWarningOpen(false);
     setTimedOutReason(true);
     setLoggedOutExplicitly(true);
@@ -99,19 +105,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Session may already be expired on backend
     } finally {
       timingOutRef.current = false;
-      navigate('/login?reason=timeout', { replace: true });
+      navigate('/login', { replace: true });
     }
   }, [navigate]);
 
   useEffect(() => {
     setSessionIdleTimeoutHandler(() => {
       if (timingOutRef.current) return;
+      writeLoginNotice('timeout');
       setIdleWarningOpen(false);
       setTimedOutReason(true);
       setLoggedOutExplicitly(true);
       setUser(null);
       setHasCheckedSession(true);
-      navigate('/login?reason=timeout', { replace: true });
+      navigate('/login', { replace: true });
     });
     return () => setSessionIdleTimeoutHandler(null);
   }, [navigate]);
@@ -131,6 +138,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         lastActivityAtRef.current = Date.now();
       } catch (error) {
         if (error instanceof ApiClientError && error.code === 'SESSION_IDLE_TIMEOUT') {
+          writeLoginNotice('timeout');
           setTimedOutReason(true);
         }
         setUser(null);
@@ -163,6 +171,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     );
     setTimedOutReason(false);
     setLoggedOutExplicitly(false);
+    clearLoginNotice();
     setUser(profile);
     setHasCheckedSession(true);
   }, []);
@@ -217,6 +226,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     setIdleWarningOpen(false);
     setTimedOutReason(false);
+    clearLoginNotice();
     try {
       await apiFetch<void>('/api/v1/auth/logout', { method: 'POST' });
     } finally {

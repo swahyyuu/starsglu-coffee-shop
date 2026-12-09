@@ -27,6 +27,7 @@ export interface AuditDrawerProps {
   emptyTitle?: string;
   emptyDescription?: string;
   headerSummary?: React.ReactNode;
+  includeSeconds?: boolean;
 }
 
 function formatSnapshotJson(data: Record<string, unknown> | null | undefined): string {
@@ -46,6 +47,7 @@ export function AuditDrawer({
   emptyTitle = 'No audit records yet',
   emptyDescription = 'Immutable audit events will appear here once actions occur.',
   headerSummary,
+  includeSeconds = false,
 }: AuditDrawerProps) {
   return (
     <Drawer
@@ -92,7 +94,7 @@ export function AuditDrawer({
                     </span>
                     <span className="inline-flex items-center gap-1 text-xs text-text-muted tabular-nums">
                       <Clock className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
-                      <span>{formatWibDateTime(entry.createdAt)}</span>
+                      <span>{formatWibDateTime(entry.createdAt, includeSeconds)}</span>
                     </span>
                   </div>
 

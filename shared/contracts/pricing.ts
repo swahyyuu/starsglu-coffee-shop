@@ -413,8 +413,8 @@ export function formatWibDateKey(date: Date): string {
   return isoWibDate.replace(/-/g, '');
 }
 
-/** Formats an ISO timestamp or Date as `07 Dec 2026, 00:30 WIB` in `Asia/Jakarta`. */
-export function formatWibDateTime(isoUtcOrDate: string | Date): string {
+/** Formats an ISO timestamp or Date as `07 Dec 2026, 00:30 WIB` (or `:SS` when `includeSeconds`) in `Asia/Jakarta`. */
+export function formatWibDateTime(isoUtcOrDate: string | Date, includeSeconds = false): string {
   const date = typeof isoUtcOrDate === 'string' ? new Date(isoUtcOrDate) : isoUtcOrDate;
   if (Number.isNaN(date.getTime())) {
     throw new RangeError('Invalid timestamp passed to formatWibDateTime');
@@ -427,15 +427,19 @@ export function formatWibDateTime(isoUtcOrDate: string | Date): string {
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    ...(includeSeconds ? { second: '2-digit' } : {}),
     hour12: false,
   }).formatToParts(date);
 
   const lookup = Object.fromEntries(parts.map((part) => [part.type, part.value]));
-  return `${lookup.day} ${lookup.month} ${lookup.year}, ${lookup.hour}:${lookup.minute} WIB`;
+  const timePart = includeSeconds
+    ? `${lookup.hour}:${lookup.minute}:${lookup.second}`
+    : `${lookup.hour}:${lookup.minute}`;
+  return `${lookup.day} ${lookup.month} ${lookup.year}, ${timePart} WIB`;
 }
 
-/** Formats an ISO timestamp or Date as `HH:MM` in `Asia/Jakarta` (WIB UTC+7). */
-export function formatWibTime(isoUtcOrDate: string | Date): string {
+/** Formats an ISO timestamp or Date as `HH:MM` (or `HH:MM:SS` when `includeSeconds`) in `Asia/Jakarta` (WIB UTC+7). */
+export function formatWibTime(isoUtcOrDate: string | Date, includeSeconds = false): string {
   const date = typeof isoUtcOrDate === 'string' ? new Date(isoUtcOrDate) : isoUtcOrDate;
   if (Number.isNaN(date.getTime())) {
     throw new RangeError('Invalid timestamp passed to formatWibTime');
@@ -445,11 +449,14 @@ export function formatWibTime(isoUtcOrDate: string | Date): string {
     timeZone: WIB_TIME_ZONE,
     hour: '2-digit',
     minute: '2-digit',
+    ...(includeSeconds ? { second: '2-digit' } : {}),
     hourCycle: 'h23',
   }).formatToParts(date);
 
   const lookup = Object.fromEntries(parts.map((part) => [part.type, part.value]));
-  return `${lookup.hour}:${lookup.minute}`;
+  return includeSeconds
+    ? `${lookup.hour}:${lookup.minute}:${lookup.second}`
+    : `${lookup.hour}:${lookup.minute}`;
 }
 
 /** Formats a Date as `Mon, 07 Dec 2026` in `Asia/Jakarta` for the POS top bar. */

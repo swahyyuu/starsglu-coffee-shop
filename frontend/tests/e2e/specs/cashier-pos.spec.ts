@@ -20,9 +20,12 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
 
     // Unauthenticated /cashier/orders redirects to /login
     await page.goto('/cashier/orders');
-    await expect(page).toHaveURL(/\/login/);
+    await expect(page).toHaveURL(/\/login$/);
     await resetMockState(page);
     await loginPage.goto();
+
+    // V1.2 #1: "Back to Customer Menu" link is removed from /login
+    await expect(page.getByText(/Back to Customer Menu/i)).toHaveCount(0);
 
     // Empty submit shows inline validation
     await page.getByRole('button', { name: 'Sign In', exact: true }).click();
@@ -61,12 +64,11 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     await page.getByTestId('surface-switcher-to-admin').click();
     await expect(page).toHaveURL(/\/admin\/dashboard/);
 
-    // Timeout reason query param displays clear inactivity timeout banner on /login
+    // V1.2 #2: Pasting /login?reason=timeout strips query params to clean /login and shows NO timeout banner
     await page.getByRole('button', { name: 'Logout', exact: true }).click();
     await page.goto('/login?reason=timeout');
-    await expect(page.getByTestId('session-timeout-banner')).toContainText(
-      'You were signed out due to inactivity',
-    );
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByTestId('session-timeout-banner')).toHaveCount(0);
   });
 
   test('@mock Item #27: role-aware idle timeout enforces 60m for CASHIER and 15m for ADMIN with T-60s warning modal', async ({
@@ -97,10 +99,15 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     await page.getByRole('button', { name: 'Stay Signed In' }).click();
     await expect(page.getByTestId('idle-timeout-modal')).toBeHidden();
 
-    // Advance full 60m01s -> auto-logout redirects to /login?reason=timeout
+    // Advance full 60m01s -> auto-logout stores one-time flash flag and navigates to clean /login
     await page.clock.runFor(3_601_000);
-    await expect(page).toHaveURL(/\/login\?reason=timeout/);
-    await expect(page.getByTestId('session-timeout-banner')).toBeVisible();
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByTestId('session-timeout-banner')).toContainText(
+      'You were signed out due to inactivity',
+    );
+    // Refreshing /login never replays the one-time timeout banner
+    await page.reload();
+    await expect(page.getByTestId('session-timeout-banner')).toHaveCount(0);
 
     // Log in as ADMIN -> 15-minute idle timeout warns at 14m05s and logs out at 15m01s
     await loginPage.login('admin', 'StarsGlu#2026');
@@ -111,7 +118,8 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     await expect(page.getByTestId('idle-timeout-modal')).toContainText('15 minutes');
 
     await page.clock.runFor(60_000);
-    await expect(page).toHaveURL(/\/login\?reason=timeout/);
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByTestId('session-timeout-banner')).toBeVisible();
   });
 
   test('@mock Unpaid order edit with coupon revalidation, Dibuletin rounding, Cash Denominations & Thermal Receipt', async ({
@@ -141,14 +149,15 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     await expect(verifyBtn).toBeDisabled();
     await expect(page.getByLabel('Cash Received (IDR)')).toHaveValue('');
 
-    // Reduce Cappuccino Latte qty from 2 to 1 -> subtotal Rp 32.000 < Rp 50.000 detaches STARS20 and moves it to Unavailable Coupons (To Use)
+    // Reduce Cappuccino Latte qty from 2 to 1 -> subtotal Rp 32.000 < Rp 50.000 detaches STARS20 and moves it to Unavailable Coupons
     // 32.000 + 2.000 = 34.000 -> tax 3.740 -> total 37.740
     await page.getByRole('button', { name: 'Decrease quantity of Cappuccino Latte' }).click();
     await expect(page.getByRole('alert')).toContainText(
       'Coupon STARS20 detached: edited subtotal fell below minimum spend.',
     );
+    await expect(page.getByTestId('pos-coupon-categories')).not.toContainText('(To Use)');
     await expect(page.getByTestId('pos-unavailable-coupons')).toContainText(
-      'Unavailable Coupons (To Use)',
+      'Unavailable Coupons',
     );
     await expect(page.getByTestId('pos-unavailable-coupon-STARS20')).toContainText(
       'Min. spend not met',
@@ -159,11 +168,11 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     await expect(page.getByTestId('receipt-tax')).toHaveText('Rp 3.740');
     await expect(page.getByTestId('receipt-grand-total')).toHaveText('Rp 37.740');
 
-    // Increase Cappuccino Latte qty back to 2 and re-apply STARS20 from Available Coupons (To Use)
+    // Increase Cappuccino Latte qty back to 2 and re-apply STARS20 from Available Coupons
     await page.getByRole('button', { name: 'Increase quantity of Cappuccino Latte' }).click();
     await expect(page.getByTestId('receipt-subtotal')).toHaveText('Rp 64.000');
     await expect(page.getByTestId('pos-available-coupons')).toContainText(
-      'Available Coupons (To Use)',
+      'Available Coupons',
     );
     await page.getByLabel('Coupon Code').selectOption('STARS20');
     await expect(page.getByTestId('receipt-discount')).toHaveText('-Rp 12.800');
@@ -311,9 +320,9 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     await expect(page.getByTestId('thermal-receipt')).toContainText('Take Away');
     await pos.closeThermalReceipt();
 
-    // Item #12: Paid / Queue shows Entered HH:MM WIB timestamp on every card in FIFO order
+    // V1.2 #10: Paid / Queue shows Entered HH:MM:SS WIB timestamp on every card in FIFO order
     await expect(page.locator('[data-testid^="paid-entry-time-"]').first()).toContainText(
-      /Entered \d{2}:\d{2} WIB/,
+      /Entered \d{2}:\d{2}:\d{2} WIB/,
     );
     const paidCards = page.locator('[data-testid^="queue-order-card-"]');
     await expect(paidCards.first()).toContainText('Maya'); // earlier paidAt than Dina

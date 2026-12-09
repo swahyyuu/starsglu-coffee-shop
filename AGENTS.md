@@ -19,12 +19,13 @@
    - Admin Back-Office (`/admin/*`): `ADMIN` and `DEVELOPER` roles (`ADMIN` cannot create, edit, deactivate, or reset passwords of `DEVELOPER` accounts).
    - `DEVELOPER` role: Full access across both Cashier POS and Admin Back-Office with surface switcher.
    - **No Barista role, no Daily Cafe PIN, no customer accounts/OTP.**
-   - Staff sessions enforce a **15-minute (`900s`) sliding inactivity auto-logout** in Redis + frontend warning modal (`T - 60s` -> `/login?reason=timeout`).
+   - Staff sessions enforce a role-aware sliding inactivity auto-logout in Redis (`60m` Cashier, `15m` Admin/Developer) + frontend warning modal (`T - 60s` -> one-time `sessionStorage` flash flag + clean `/login`).
 4. **Immutable Financial & Audit Records:**
    - Paid orders (`PAID`, `IN_PROGRESS`, `READY`, `COMPLETED`) and `invoices` are strictly immutable (`409 ORDER_IMMUTABLE` on edit attempts).
    - Every Cashier edit, status transition, product/stock change, staff security/OTP event, and Sales PDF export must write to its immutable audit log table (`store_settings` tracks `updated_by` and `updated_at`).
 5. **100% Stateless Compute:** Never write uploaded product images or session files to local container disk. Media goes to **MinIO/S3** (`<= 2MB`, magic-byte verified); sessions, idle timers, rate limits, Email OTP hashes, SSE Pub/Sub, and worker locks go to **Redis**.
 6. **Net Shop Revenue, Rounding Nominal & Tax Payable Reconciliation:** Track `Rounding Nominal` both as a standalone KPI and as its own dedicated revenue category alongside `Service Charge` and product categories inside **Net Shop Revenue** (`Net Product Sales + Service Charge + Rounding Nominal`), with **`11%` PB1 Tax** accounted separately as **Government Tax Payable** (`Gross Collected = Net Shop Revenue + Government Tax Payable`) across Dashboard, Sales, and PDF reports.
+7. **Global Non-Replayable Status URL Rule:** Transient UI state (timeouts, flash notices, errors) must never be triggered from replayable URL query params (e.g., `/login` strips all query strings via `replace` and consumes one-time `sessionStorage` flags deleted immediately on mount).
 
 ## 3. Scoped Rule Files (Auto-Enforced by Path)
 - `frontend/**` → Follow `@.agents/rules/frontend-ui.md`

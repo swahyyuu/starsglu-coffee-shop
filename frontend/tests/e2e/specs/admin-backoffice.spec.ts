@@ -38,7 +38,13 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await admin.expectDashboardChartsRendered();
     await admin.expectRoundingCategoryRow('dashboard-revenue-by-category');
 
-    // Items #3, #8, #26: Rounding Nominal + standalone 11% PB1 Tax KPI, Today & Custom presets, and no Service Charge editor on Dashboard
+    // Items #3, #8, #26 & V1.2 #3, #4: Uniform Rounding Nominal KPI card design, distinct PB1 Tax card, and Recent Orders strictly COMPLETED/CANCELLED
+    await expect(page.getByTestId('kpi-total-revenue')).toHaveClass(/bg-gradient-brand-card/);
+    await expect(page.getByTestId('kpi-rounding-nominal')).toHaveClass(/bg-gradient-brand-card/);
+    await expect(page.getByTestId('kpi-total-products')).toHaveClass(/bg-gradient-brand-card/);
+    await expect(page.getByTestId('kpi-completed-orders')).toHaveClass(/bg-gradient-brand-card/);
+    await expect(page.getByTestId('kpi-pb1-tax')).not.toHaveClass(/bg-gradient-brand-card/);
+    await expect(page.getByTestId('kpi-pb1-tax')).toHaveClass(/bg-status-warning-bg/);
     await expect(page.getByTestId('kpi-rounding-nominal')).toContainText('Rp');
     await expect(page.getByTestId('kpi-pb1-tax')).toContainText('11% PB1 Tax Collected');
     await expect(page.getByTestId('kpi-pb1-tax')).toContainText('Government Tax Payable (11% PB1)');
@@ -46,6 +52,12 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await expect(page.getByTestId('dashboard-revenue-by-category')).toContainText('Service Charge');
     await expect(page.getByTestId('service-charge-setting-card')).toHaveCount(0);
     await expect(page.getByLabel('Service Charge (IDR)')).toHaveCount(0);
+
+    const recentOrders = page.getByTestId('dashboard-recent-orders');
+    await expect(recentOrders).toContainText('SGC-4M7P3Q');
+    await expect(recentOrders).toContainText('SGC-9Z3X6B');
+    await expect(recentOrders).not.toContainText('SGC-5C9W3D'); // WAITING_PAYMENT excluded
+    await expect(recentOrders).not.toContainText('SGC-8K4M9P'); // IN_PROGRESS excluded
 
     // Item #8: Today & Custom date range presets work cleanly
     await page
@@ -83,7 +95,7 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await expect(page).toHaveURL(/\/admin\/products/);
 
     await admin.toggleProductStock('Butter Croissant');
-    await expect(page.getByTestId('product-row-Butter Croissant')).toContainText('Sold Out');
+    await expect(page.getByTestId('product-row-Butter Croissant')).toContainText('Out of Stock');
     await admin.toggleProductStock('Butter Croissant');
     await expect(page.getByTestId('product-row-Butter Croissant')).toContainText('In Stock');
 
@@ -185,6 +197,8 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     const orderDialog = page.getByRole('dialog');
     await expect(orderDialog).toContainText('ORDER_EDITED_BY_CASHIER');
     await expect(orderDialog).toContainText('PAYMENT_VERIFIED');
+    // V1.2 #10: History Audit timeline uses seconds-precision HH:MM:SS WIB timestamps
+    await expect(orderDialog).toContainText(/\d{2}:\d{2}:\d{2} WIB/);
     // Item #16: Human-readable chronological timeline (no raw JSON blob dumps)
     await expect(orderDialog).toContainText(/Cashier edited unpaid order|Status transition: WAITING_PAYMENT -> PAID/i);
     await expect(orderDialog).not.toContainText('"beforeSnapshot"');
@@ -214,6 +228,10 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await admin.navigateSidebar('Sales');
     await expect(page).toHaveURL(/\/admin\/sales/);
     await expect(page.getByLabel('Filter by coupon code')).toHaveCount(0); // Item #7: top-right search box removed
+    await expect(page.getByTestId('sales-rounding-kpi')).toHaveClass(/bg-gradient-brand-card/);
+    await expect(page.getByTestId('sales-total-revenue-kpi')).toHaveClass(/bg-gradient-brand-card/);
+    await expect(page.getByTestId('sales-tax-payable-card')).not.toHaveClass(/bg-gradient-brand-card/);
+    await expect(page.getByTestId('sales-tax-payable-card')).toHaveClass(/bg-status-warning-bg/);
     await expect(page.getByTestId('sales-rounding-kpi')).toBeVisible();
     await expect(page.getByTestId('sales-service-charge-kpi')).toBeVisible();
     await expect(page.getByTestId('sales-tax-payable-card')).toContainText('11% PB1 Tax Collected');
@@ -255,7 +273,8 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     const origin = new URL(page.url()).origin;
     await admin.expectUniversalQrTarget(origin);
     await expect(page.getByTestId('table-card-T01').locator('svg[role="img"]')).toBeVisible();
-    await expect(page.getByTestId('table-card-COUNTER')).toBeVisible();
+    await expect(page.getByTestId('table-card-COUNTER')).toHaveCount(0);
+    await expect(page.getByTestId('table-card-TAKE_AWAY')).toHaveCount(0);
 
     await page.getByRole('button', { name: /Add Table/i }).click();
     await page.getByLabel('Table Code').fill('T21');

@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
-  ArrowLeft,
   Check,
   Copy,
   Download,
@@ -17,7 +16,7 @@ import type { StaffRole, StaffUserDto, TotpSetupPayload } from '@starsglu/contra
 import { ApiClientError } from '../../shared/apiClient';
 import { BrandMark, Button, ErrorBanner } from '../../shared/components';
 import { getHomeRouteForRole } from './roleHome';
-import { useAuth } from './useAuth';
+import { consumeLoginNotice, useAuth } from './useAuth';
 
 interface LocationState {
   from?: string;
@@ -44,7 +43,13 @@ export function StaffLoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const locationState = (location.state as LocationState | null) ?? null;
-  const timeoutReason = new URLSearchParams(location.search).get('reason') === 'timeout';
+  const [timeoutNotice, setTimeoutNotice] = useState(false);
+
+  useEffect(() => {
+    if (consumeLoginNotice() === 'timeout') {
+      setTimeoutNotice(true);
+    }
+  }, []);
 
   const [step, setStep] = useState<LoginStep>('PASSWORD');
   const [username, setUsername] = useState('');
@@ -335,7 +340,7 @@ export function StaffLoginPage() {
 
           {step === 'PASSWORD' ? (
             <form onSubmit={(e) => void handlePasswordSubmit(e)} noValidate className="p-6 space-y-4">
-              {timeoutReason && !authError ? (
+              {timeoutNotice && !authError ? (
                 <div data-testid="session-timeout-banner">
                   <ErrorBanner
                     tone="warning"
@@ -800,14 +805,7 @@ export function StaffLoginPage() {
           ) : null}
         </div>
 
-        <div className="mt-4 flex items-center justify-between text-xs px-1">
-          <Link
-            to="/menu"
-            className="inline-flex items-center gap-1.5 font-semibold text-accent-text hover:underline"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
-            <span>Back to Customer Menu</span>
-          </Link>
+        <div className="mt-4 flex items-center justify-end text-xs px-1">
           <span className="text-text-muted">StarsGlu Cafe · Asia/Jakarta (WIB)</span>
         </div>
       </main>

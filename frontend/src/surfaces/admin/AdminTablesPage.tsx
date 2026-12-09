@@ -9,6 +9,7 @@ import {
 } from '@starsglu/contracts';
 import { apiFetch } from '../../shared/apiClient';
 import { Button, ErrorBanner, Modal, Skeleton, StatusPill } from '../../shared/components';
+import { resolvePublicAppOrigin } from '../../shared/publicUrl';
 import { AdminShell } from '../../shared/shells';
 import { useAuth } from '../auth/useAuth';
 
@@ -32,8 +33,11 @@ function downloadSvgElement(container: HTMLDivElement | null, filename: string):
 export function AdminTablesPage() {
   const { user, logout } = useAuth();
   const [tables, setTables] = useState<TableDto[]>([]);
+  const configuredPublicOrigin = (import.meta.env.VITE_PUBLIC_APP_URL ?? '')
+    .trim()
+    .replace(/\/+$/, '');
   const [universalQrTarget, setUniversalQrTarget] = useState<string>(
-    `${window.location.origin}/menu`,
+    () => `${resolvePublicAppOrigin()}/menu`,
   );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -54,14 +58,16 @@ export function AdminTablesPage() {
   const universalSvgWrapperRef = useRef<HTMLDivElement | null>(null);
   const tableQrWrapperRef = useRef<HTMLDivElement | null>(null);
 
+  const visibleTables = tables.filter((t) => !SYSTEM_TABLES.has(t.table_code));
+
   const getTableQrUrl = useCallback(
     (table: TableDto): string => {
-      if (SYSTEM_TABLES.has(table.table_code)) {
-        return universalQrTarget;
+      if (configuredPublicOrigin) {
+        return `${configuredPublicOrigin}/menu?table=${encodeURIComponent(table.table_code)}`;
       }
       return table.qr_target ?? `${universalQrTarget}?table=${encodeURIComponent(table.table_code)}`;
     },
-    [universalQrTarget],
+    [configuredPublicOrigin, universalQrTarget],
   );
 
   const loadTables = useCallback(async () => {
@@ -69,14 +75,18 @@ export function AdminTablesPage() {
     setError(null);
     try {
       const res = await apiFetch<AdminTablesResponse>('/api/v1/admin/tables');
-      setTables(res.tables);
-      setUniversalQrTarget(res.universal_qr_target || `${window.location.origin}/menu`);
+      setTables(res.tables.filter((t) => !SYSTEM_TABLES.has(t.table_code)));
+      setUniversalQrTarget(
+        configuredPublicOrigin
+          ? `${configuredPublicOrigin}/menu`
+          : res.universal_qr_target || `${resolvePublicAppOrigin()}/menu`,
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load table registry.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [configuredPublicOrigin]);
 
   useEffect(() => {
     void loadTables();
@@ -248,14 +258,14 @@ export function AdminTablesPage() {
           </div>
         </section>
 
-        {/* Table Registry Grid (T01-T20 + COUNTER + TAKE_AWAY) */}
+        {/* Table Registry Grid (physical tables only; TAKE_AWAY & COUNTER excluded from QR display) */}
         <section className="space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-base font-semibold text-text-primary">
-              Cafe Table Registry ({tables.length})
+              Cafe Table Registry ({visibleTables.length})
             </h2>
             <span className="text-xs text-text-muted tabular-nums">
-              {tables.filter((t) => t.is_active).length} active
+              {visibleTables.filter((t) => t.is_active).length} active
             </span>
           </div>
 
@@ -265,8 +275,7 @@ export function AdminTablesPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5">
-              {tables.map((table) => {
-                const isSystemTable = SYSTEM_TABLES.has(table.table_code);
+              {visibleTables.map((table) => {
                 const qrUrl = getTableQrUrl(table);
 
                 return (
@@ -294,11 +303,9 @@ export function AdminTablesPage() {
                         level="L"
                         title={`QR card for ${table.table_code} pointing to ${qrUrl}`}
                       />
-                      {!isSystemTable ? (
-                        <span className="font-mono text-[10px] text-text-muted truncate max-w-full">
-                          /menu?table={table.table_code}
-                        </span>
-                      ) : null}
+                      <span className="font-mono text-[10px] text-text-muted truncate max-w-full">
+                        /menu?table={table.table_code}
+                      </span>
                     </div>
 
                     <div className="flex items-center justify-between gap-1.5 pt-1">
@@ -310,50 +317,46 @@ export function AdminTablesPage() {
                         {table.is_active ? 'Deactivate' : 'Activate'}
                       </button>
 
-                      {!isSystemTable ? (
-                        <div className="inline-flex items-center gap-2">
-                          <button
-                            type="button"
-                            aria-label={`View QR for table ${table.table_code}`}
-                            onClick={() => {
-                              setQrPreviewTable(table);
-                              setQrPreviewIsNew(false);
-                            }}
-                            className="inline-flex items-center gap-1 text-xs font-medium text-accent-text hover:underline cursor-pointer"
-                          >
-                            <QrCode className="w-3 h-3" aria-hidden="true" />
-                            <span>QR</span>
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`Edit table ${table.table_code}`}
-                            onClick={() => {
-                              setEditingTable(table);
-                              setTableCodeInput(table.table_code);
-                              setFormError(null);
-                              setModalOpen(true);
-                            }}
-                            className="inline-flex items-center gap-1 text-xs font-medium text-text-secondary hover:text-text-primary cursor-pointer"
-                          >
-                            <Pencil className="w-3 h-3" aria-hidden="true" />
-                            <span>Edit</span>
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`Delete table ${table.table_code}`}
-                            onClick={() => {
-                              setDeleteTarget(table);
-                              setDeleteError(null);
-                            }}
-                            className="inline-flex items-center gap-1 text-xs font-medium text-status-danger-text hover:underline cursor-pointer"
-                          >
-                            <Trash2 className="w-3 h-3" aria-hidden="true" />
-                            <span>Delete</span>
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="text-[11px] text-text-muted">Walk-In</span>
-                      )}
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          aria-label={`View QR for table ${table.table_code}`}
+                          onClick={() => {
+                            setQrPreviewTable(table);
+                            setQrPreviewIsNew(false);
+                          }}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-accent-text hover:underline cursor-pointer"
+                        >
+                          <QrCode className="w-3 h-3" aria-hidden="true" />
+                          <span>QR</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Edit table ${table.table_code}`}
+                          onClick={() => {
+                            setEditingTable(table);
+                            setTableCodeInput(table.table_code);
+                            setFormError(null);
+                            setModalOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-text-secondary hover:text-text-primary cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" aria-hidden="true" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete table ${table.table_code}`}
+                          onClick={() => {
+                            setDeleteTarget(table);
+                            setDeleteError(null);
+                          }}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-status-danger-text hover:underline cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" aria-hidden="true" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
                     </div>
                   </article>
                 );

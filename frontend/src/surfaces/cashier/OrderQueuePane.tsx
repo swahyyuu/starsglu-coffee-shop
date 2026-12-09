@@ -267,7 +267,7 @@ export function OrderQueuePane({
                         title="Entered Paid / Queue (WIB)"
                       >
                         <Clock className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
-                        Entered {formatWibTime(order.paid_at ?? order.created_at)} WIB
+                        Entered {formatWibTime(order.paid_at ?? order.created_at, true)} WIB
                       </span>
                     ) : null}
 

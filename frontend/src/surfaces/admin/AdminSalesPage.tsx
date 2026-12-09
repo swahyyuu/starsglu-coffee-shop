@@ -264,36 +264,40 @@ export function AdminSalesPage() {
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
-            <article className="min-h-[104px] rounded-md bg-surface border border-border-subtle p-4 flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-text-secondary">Net Product Sales</span>
-                <ReceiptText className="w-4 h-4 text-text-muted" aria-hidden="true" />
+            <article className="min-h-[104px] rounded-md bg-gradient-brand-card text-text-inverse p-4 flex flex-col justify-between border border-storm-green">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-vivid-cyan-200">Net Product Sales</span>
+                <span className="w-8 h-8 rounded-full bg-vivid-cyan text-text-on-cyan flex items-center justify-center">
+                  <ReceiptText className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                </span>
               </div>
               <div>
-                <p className="font-display text-2xl font-bold text-text-primary tabular-nums">
+                <p className="font-display text-2xl font-bold text-white tabular-nums">
                   {formatIdr(summary.net_product_sales_idr)}
                 </p>
-                <p className="mt-1 text-xs text-text-muted tabular-nums">
+                <p className="mt-1 text-xs text-vivid-cyan-100 tabular-nums">
                   Gross {formatIdr(summary.gross_subtotal_idr)} − Disc {formatIdr(summary.total_discount_idr)}
                 </p>
               </div>
             </article>
 
-            <article className="min-h-[104px] rounded-md bg-surface border border-border-subtle p-4 flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-text-secondary">
+            <article className="min-h-[104px] rounded-md bg-gradient-brand-card text-text-inverse p-4 flex flex-col justify-between border border-storm-green">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-vivid-cyan-200">
                   Service Charge Revenue
                 </span>
-                <Settings2 className="w-4 h-4 text-text-muted" aria-hidden="true" />
+                <span className="w-8 h-8 rounded-full bg-vivid-cyan text-text-on-cyan flex items-center justify-center">
+                  <Settings2 className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                </span>
               </div>
               <div>
                 <p
                   data-testid="sales-service-charge-kpi"
-                  className="font-display text-2xl font-bold text-text-primary tabular-nums"
+                  className="font-display text-2xl font-bold text-white tabular-nums"
                 >
                   {formatIdr(summary.total_service_charge_idr)}
                 </p>
-                <p className="mt-1 text-xs text-text-muted tabular-nums">
+                <p className="mt-1 text-xs text-vivid-cyan-100 tabular-nums">
                   Across {summary.invoice_count} immutable invoice(s)
                 </p>
               </div>
@@ -303,11 +307,13 @@ export function AdminSalesPage() {
               data-testid="sales-rounding-kpi"
               className="min-h-[104px] rounded-md bg-gradient-brand-card text-text-inverse p-4 flex flex-col justify-between border border-storm-green"
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-vivid-cyan-200">
                   Rounding Nominal (Dibuletin)
                 </span>
-                <Coins className="w-4 h-4 text-vivid-cyan" aria-hidden="true" />
+                <span className="w-8 h-8 rounded-full bg-vivid-cyan text-text-on-cyan flex items-center justify-center">
+                  <Coins className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                </span>
               </div>
               <div>
                 <p className="font-display text-2xl font-bold text-white tabular-nums">
@@ -319,19 +325,19 @@ export function AdminSalesPage() {
 
             <article
               data-testid="sales-total-revenue-kpi"
-              className="min-h-[104px] rounded-md bg-surface border border-storm-green p-4 flex flex-col justify-between"
+              className="min-h-[104px] rounded-md bg-gradient-brand-card text-text-inverse p-4 flex flex-col justify-between border border-storm-green"
             >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-text-primary">Net Shop Revenue</span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-vivid-cyan-200">Net Shop Revenue</span>
                 <span className="rounded-full bg-vivid-cyan px-2 py-0.5 text-[11px] font-bold text-text-on-cyan">
                   {summary.period}
                 </span>
               </div>
               <div>
-                <p className="font-display text-2xl font-bold text-text-primary tabular-nums">
+                <p className="font-display text-2xl font-bold text-white tabular-nums">
                   {formatIdr(summary.net_shop_revenue_idr)}
                 </p>
-                <p className="mt-1 text-xs text-text-muted tabular-nums">
+                <p className="mt-1 text-xs text-vivid-cyan-100 tabular-nums">
                   WIB {summary.date_from_wib} → {summary.date_to_wib} (excl. 11% PB1)
                 </p>
               </div>
@@ -339,13 +345,15 @@ export function AdminSalesPage() {
 
             <article
               data-testid="sales-tax-payable-card"
-              className="min-h-[104px] rounded-md bg-surface border border-status-warning-border p-4 flex flex-col justify-between"
+              className="min-h-[104px] rounded-md bg-status-warning-bg border-2 border-status-warning-border p-4 flex flex-col justify-between"
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-status-warning-text">
                   11% PB1 Tax Collected
                 </span>
-                <Landmark className="w-4 h-4 text-status-warning-text" aria-hidden="true" />
+                <span className="w-8 h-8 rounded-full bg-surface text-status-warning-text border border-status-warning-border flex items-center justify-center">
+                  <Landmark className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                </span>
               </div>
               <div>
                 <p
@@ -354,7 +362,7 @@ export function AdminSalesPage() {
                 >
                   {formatIdr(summary.total_tax_11_idr)}
                 </p>
-                <p className="mt-1 text-xs text-text-muted tabular-nums">
+                <p className="mt-1 text-xs text-status-warning-text tabular-nums">
                   Government Tax Payable (11% PB1)
                 </p>
               </div>

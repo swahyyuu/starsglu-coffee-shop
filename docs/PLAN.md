@@ -1060,7 +1060,7 @@ Locked V1.1 business rules shared across all Stage 2.5 batches:
 - **B1 (Service Charge + Tax Separation):** Admin-editable `service_charge_idr` (default `Rp 2.000` on Table/Counter/`TAKE_AWAY`). `11%` PB1 Tax on `(Discounted Subtotal + Service Charge)` tracked separately as Government Tax Payable — NOT included in Net Shop Revenue (`Net Product Sales + Service Charge + Cash Rounding`). *(Batch 2.5B)*
 - **C1 (3-Tier RBAC):** `CASHIER` (`/cashier/*` only), `ADMIN` (`/admin/*` only; blocked from `/cashier/*` and editing `DEVELOPER`), `DEVELOPER` (full access + surface switcher). *(Batch 2.5A)*
 - **D1 (Strict URL/Param Canonicalization):** Strip invalid/custom query params via `replace` navigation back to canonical route (keeping allowlisted `?table=T01..T20`), reset search/filters on refresh. *(Batch 2.5C)*
-- **E1 (15-Min Inactivity Auto-Logout):** `900s` (`STAFF_IDLE_TIMEOUT_SECONDS`) sliding idle timeout in Redis + frontend 60s countdown modal -> `/login?reason=timeout`. *(Batch 2.5A)*
+- **E1 (Inactivity Auto-Logout & Non-Replayable Status URL):** Role-aware sliding idle timeout in Redis (`60m` Cashier, `15m` Admin/Developer) + frontend 60s countdown modal -> one-time `sessionStorage` flash notice + clean `/login` (never replayable query params). *(Batch 2.5A -> 2.5E -> 2.5H #2)*
 
 ### Batch 2.5A — Foundation, Schema, 3-Tier RBAC, Idle Timeout & Rich Seed Data
 - [x] **1.** Graphify baseline & `.gitignore` hygiene (`graphify-out/` ignored)
@@ -1110,3 +1110,26 @@ Locked V1.1 business rules shared across all Stage 2.5 batches:
 
 ### Batch 2.5G — Queued V1.1 Enhancement Backlog (`#1`)
 - [x] **#1.** Implemented & verified on `feat/starsglu-v1`: Free $0 offline RFC 6238 Google Authenticator TOTP 2FA across `CASHIER`, `ADMIN`, and `DEVELOPER` (`005_staff_totp_2fa.sql` on `staff_users`, `totp.service.ts` + offline SVG QR generator, two-step `/api/v1/auth/login` -> `/api/v1/auth/totp/setup-verify` / `/api/v1/auth/totp/verify`, 8 hashed single-use backup recovery codes, Redis 5-attempt lockout, `StaffLoginPage.tsx` QR setup + backup codes confirmation + 2FA verification, `AdminStaffPage.tsx` `2FA Active` / `2FA Pending Setup` badges + `POST /api/v1/admin/staff/:id/reset-2fa` RBAC-protected modal, and `TOTP_ENROLLED`/`TOTP_VERIFIED`/`TOTP_BACKUP_USED`/`TOTP_RESET_BY_ADMIN` audit logging). Verified: `shared`/`backend`/`frontend` typecheck+lint (`0` warnings)+build, unit (`19/19`), backend Vitest (`46/46` across `7` files), Playwright `@mock` (`48/48`), Playwright `@live` (`8/8`), and incremental `/graphify` (`106` files, `870` nodes, `2455` edges, `0` cycles, `0` boundary violations).
+
+
+---
+
+## Stage 2.5 V1.2 — Enhancement Backlog (`#1–#19`)
+
+### Batch 2.5H — Login Hygiene, Uniform KPIs, Precision Timestamps, Dynamic QR & Check-Order Polish (`#1, #2, #3, #4, #6, #7, #10, #13, #17, #18, #19`)
+- [x] **#1.** Remove `"Back to Customer Menu"` link/text from `StaffLoginPage.tsx`.
+- [x] **#2.** Global Non-Replayable Status URL Rule: replace `/login?reason=timeout` with one-time `sessionStorage` flash (`starsglu_login_notice`) + clean `/login`, and strip all query params on `/login` in `CanonicalUrl.tsx`.
+- [x] **#3.** Filter Admin Dashboard Overview **Recent Orders** strictly to `COMPLETED` and `CANCELLED` orders only across `sales.service.ts`, MSW mocks, and `AdminDashboardPage.tsx`.
+- [x] **#4.** Apply `Rounding Nominal` KPI card styling uniformly across KPI rows on `AdminDashboardPage.tsx` and `AdminSalesPage.tsx`, while giving `11% PB1 Tax Collected` a distinct standalone visual design.
+- [x] **#6.** Remove `"(To Use)"` from Cashier POS coupon group headings (`ReceiptPaymentPanel.tsx`) -> `Available Coupons` and `Unavailable Coupons`.
+- [x] **#10.** Add seconds-precision WIB timestamps (`HH:MM:SS WIB`) ONLY on Cashier `Paid / Queue` cards (`Entered HH:MM:SS WIB`) and Admin `Orders -> Inspect -> History Audit` timeline.
+- [x] **#13.** Rename `"Sold Out"` to `"Out of Stock"` in Admin Products (`AdminProductsPage.tsx` and status badges/filters).
+- [x] **#7.** Align all generated QR URLs in Admin Tables & QR (`AdminTablesPage.tsx`, `tables.routes.ts` / `tables.service.ts`) and Cashier Walk-In QR (`WalkInQrModal.tsx`) dynamically with `VITE_PUBLIC_APP_URL || window.location.origin` (frontend) and `PUBLIC_APP_URL` or `x-forwarded-proto` + `host` (backend), never hardcoded `localhost` or `127.0.0.1`.
+- [x] **#17.** Exclude `TAKE_AWAY` and `COUNTER` from Admin Tables & QR cards and QR actions while keeping `Take Away` selectable in Cashier POS walk-in orders.
+- [x] **#18.** Remove `"Order Something Else"` CTA from `CheckOrderPage.tsx` when viewing an order result.
+- [x] **#19.** Change `CANCELLED` status description text in `CheckOrderPage.tsx` from `"This order was cancelled and will not be prepared"` to `"This order was cancelled"`.
+
+*(Verified Batch 2.5H: `shared`/`backend`/`frontend` typecheck + lint (`0` warnings) + build, unit (`19/19`), backend Vitest (`46/46` across `7` files), Playwright `@mock` (`48/48`), and Playwright `@live` (`8/8`).)*
+
+### Batch 2.5I — Queued V1.2 Backlog (`#5, #8, #9, #11, #12, #14, #15, #16`)
+- [ ] **#5, #8, #9, #11, #12, #14, #15, #16.** Queued for Batch 2.5I (stop cleanly before implementing).

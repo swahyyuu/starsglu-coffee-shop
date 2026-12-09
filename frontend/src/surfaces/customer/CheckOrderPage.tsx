@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import {
   Check,
   ChefHat,
@@ -334,7 +334,7 @@ export function CheckOrderPage() {
                   >
                     {isUnpaid
                       ? 'Waiting for payment. Show this code at the cashier counter to pay; this page updates automatically.'
-                      : 'This order was cancelled and will not be prepared.'}
+                      : 'This order was cancelled'}
                   </p>
                 ) : null}
                 <ol
@@ -504,15 +504,6 @@ export function CheckOrderPage() {
                   </dd>
                 </div>
               </dl>
-
-              <div className="pt-2">
-                <Link
-                  to="/menu"
-                  className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-md bg-surface text-text-primary border border-border-strong text-sm font-semibold hover:bg-surface-subtle transition-colors duration-150"
-                >
-                  Order Something Else
-                </Link>
-              </div>
             </section>
           </div>
         ) : null}

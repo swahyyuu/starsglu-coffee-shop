@@ -216,21 +216,21 @@ export function AdminDashboardPage() {
           >
             <article
               data-testid="kpi-total-revenue"
-              className="min-h-[104px] rounded-md bg-surface border border-border-subtle p-4 flex flex-col justify-between"
+              className="min-h-[104px] rounded-md bg-gradient-brand-card text-text-inverse p-4 flex flex-col justify-between border border-storm-green"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-text-secondary">
+                <span className="text-xs font-semibold text-vivid-cyan-200">
                   Net Shop Revenue
                 </span>
-                <span className="w-8 h-8 rounded-full bg-surface-subtle text-storm-green flex items-center justify-center">
+                <span className="w-8 h-8 rounded-full bg-vivid-cyan text-text-on-cyan flex items-center justify-center">
                   <TrendingUp className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                 </span>
               </div>
               <div>
-                <p className="kpi-value font-display text-[24px] font-bold tracking-tight text-text-primary leading-tight">
+                <p className="kpi-value font-display text-[24px] font-bold tracking-tight text-white leading-tight">
                   {formatIdr(data.net_shop_revenue_idr)}
                 </p>
-                <p className="mt-1 text-xs text-text-muted tabular-nums">
+                <p className="mt-1 text-xs text-vivid-cyan-100 tabular-nums">
                   Excl. 11% PB1 · Service {formatIdr(data.total_service_charge_idr)}
                 </p>
               </div>
@@ -238,13 +238,13 @@ export function AdminDashboardPage() {
 
             <article
               data-testid="kpi-pb1-tax"
-              className="min-h-[104px] rounded-md bg-surface border border-status-warning-border p-4 flex flex-col justify-between"
+              className="min-h-[104px] rounded-md bg-status-warning-bg border-2 border-status-warning-border p-4 flex flex-col justify-between"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-status-warning-text">
                   11% PB1 Tax Collected
                 </span>
-                <span className="w-8 h-8 rounded-full bg-status-warning-bg text-status-warning-text flex items-center justify-center">
+                <span className="w-8 h-8 rounded-full bg-surface text-status-warning-text border border-status-warning-border flex items-center justify-center">
                   <Landmark className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                 </span>
               </div>
@@ -255,7 +255,7 @@ export function AdminDashboardPage() {
                 >
                   {formatIdr(data.total_tax_11_idr)}
                 </p>
-                <p className="mt-1 text-xs text-text-muted tabular-nums">
+                <p className="mt-1 text-xs text-status-warning-text tabular-nums">
                   Government Tax Payable (11% PB1) · Drawer {formatIdr(data.gross_collected_idr)}
                 </p>
               </div>
@@ -283,37 +283,37 @@ export function AdminDashboardPage() {
 
             <article
               data-testid="kpi-total-products"
-              className="min-h-[104px] rounded-md bg-surface border border-border-subtle p-4 flex flex-col justify-between"
+              className="min-h-[104px] rounded-md bg-gradient-brand-card text-text-inverse p-4 flex flex-col justify-between border border-storm-green"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-text-secondary">Total Products</span>
-                <span className="w-8 h-8 rounded-full bg-surface-subtle text-storm-green flex items-center justify-center">
+                <span className="text-xs font-semibold text-vivid-cyan-200">Total Products</span>
+                <span className="w-8 h-8 rounded-full bg-vivid-cyan text-text-on-cyan flex items-center justify-center">
                   <Coffee className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                 </span>
               </div>
               <div>
-                <p className="kpi-value font-display text-[24px] font-bold tracking-tight text-text-primary leading-tight">
+                <p className="kpi-value font-display text-[24px] font-bold tracking-tight text-white leading-tight">
                   {data.total_products}
                 </p>
-                <p className="mt-1 text-xs text-text-muted">Active non-archived menu items</p>
+                <p className="mt-1 text-xs text-vivid-cyan-100">Active non-archived menu items</p>
               </div>
             </article>
 
             <article
               data-testid="kpi-completed-orders"
-              className="min-h-[104px] rounded-md bg-surface border border-border-subtle p-4 flex flex-col justify-between"
+              className="min-h-[104px] rounded-md bg-gradient-brand-card text-text-inverse p-4 flex flex-col justify-between border border-storm-green"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-text-secondary">Completed Orders</span>
-                <span className="w-8 h-8 rounded-full bg-vivid-cyan-100 text-accent-text flex items-center justify-center">
+                <span className="text-xs font-semibold text-vivid-cyan-200">Completed Orders</span>
+                <span className="w-8 h-8 rounded-full bg-vivid-cyan text-text-on-cyan flex items-center justify-center">
                   <PackageCheck className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                 </span>
               </div>
               <div>
-                <p className="kpi-value font-display text-[24px] font-bold tracking-tight text-text-primary leading-tight">
+                <p className="kpi-value font-display text-[24px] font-bold tracking-tight text-white leading-tight">
                   {data.all_time_completed_orders}
                 </p>
-                <p className="mt-1 text-xs text-text-muted">All-time paid &amp; settled orders</p>
+                <p className="mt-1 text-xs text-vivid-cyan-100">All-time paid &amp; settled orders</p>
               </div>
             </article>
           </section>
@@ -515,8 +515,14 @@ export function AdminDashboardPage() {
             {loading || !data ? (
               <Skeleton variant="table-row" count={5} />
             ) : (
-              <ul className="divide-y divide-border-subtle">
-                {data.recent_orders.slice(0, 6).map((order) => (
+              <ul data-testid="dashboard-recent-orders" className="divide-y divide-border-subtle">
+                {data.recent_orders
+                  .filter(
+                    (order) =>
+                      order.order_status === 'COMPLETED' || order.order_status === 'CANCELLED',
+                  )
+                  .slice(0, 6)
+                  .map((order) => (
                   <li key={order.id} className="py-3 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
                       <span className="w-9 h-9 rounded-md bg-surface-subtle text-storm-green flex items-center justify-center shrink-0">
