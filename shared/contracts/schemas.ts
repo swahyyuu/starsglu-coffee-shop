@@ -327,6 +327,14 @@ export const invoiceDtoSchema = z.object({
 });
 export type InvoiceDto = z.infer<typeof invoiceDtoSchema>;
 
+export const qrisChargeDtoSchema = z.object({
+  provider: z.string().min(1),
+  qr_payload: z.string().min(1),
+  expires_at: z.string(),
+  provider_ref: z.string().min(1),
+});
+export type QrisChargeDto = z.infer<typeof qrisChargeDtoSchema>;
+
 export const orderDtoSchema = z.object({
   id: uuidSchema,
   slip_code: z.string().regex(SGC_CODE_REGEX),
@@ -355,6 +363,7 @@ export const orderDtoSchema = z.object({
   items: z.array(orderItemDtoSchema),
   invoice: invoiceDtoSchema.nullable().optional(),
   coupon_detached_reason: z.string().nullable().optional(),
+  qris_charge: qrisChargeDtoSchema.nullable().optional(),
 });
 export type OrderDto = z.infer<typeof orderDtoSchema>;
 
@@ -554,6 +563,7 @@ export const staffUserDtoSchema = z.object({
   status: staffStatusSchema,
   email_verified_at: z.string().nullable(),
   created_at: z.string(),
+  idle_timeout_seconds: z.number().int().positive().optional(),
 });
 export type StaffUserDto = z.infer<typeof staffUserDtoSchema>;
 

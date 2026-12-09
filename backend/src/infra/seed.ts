@@ -676,7 +676,7 @@ function buildSeedOrders(): SeedOrderSpec[] {
       invoiceId: null,
       invoiceSuffix: null,
       source: 'CASHIER_WALK_IN',
-      tableCode: 'COUNTER',
+      tableCode: 'TAKE_AWAY',
       customerName: 'Joko Susanto',
       orderStatus: 'WAITING_PAYMENT',
       paymentMethod: 'QR',

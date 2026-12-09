@@ -1,14 +1,14 @@
 import { useEffect } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { TABLE_CODE_REGEX, type MenuResponse } from '@starsglu/contracts';
+import { SGC_CODE_REGEX, TABLE_CODE_REGEX, type MenuResponse } from '@starsglu/contracts';
 import { apiFetch } from './shared/apiClient';
 import { getHomeRouteForRole } from './surfaces/auth/roleHome';
 import { useAuth } from './surfaces/auth/useAuth';
 
 /**
  * Rule D1 — strict canonical URLs.
- * Allowlist: `/menu?table=T01..T20` (active tables only) and `/login?reason=timeout`.
- * Every other query string is stripped with a `replace` navigation.
+ * Allowlist: `/menu?table=T01..T20` (active tables only), `/check-order?code=SGC-XXXXXX`,
+ * and `/login?reason=timeout`. Every other query string is stripped with a `replace` navigation.
  */
 const SYSTEM_TABLE_PARAMS = new Set(['COUNTER', 'TAKE_AWAY']);
 
@@ -32,6 +32,20 @@ export function CanonicalUrlGuard() {
 
     if (pathname === '/login') {
       if (keys.length === 1 && params.get('reason') === 'timeout') return;
+      navigate(pathname, { replace: true, state });
+      return;
+    }
+
+    if (pathname === '/check-order') {
+      const rawCode = params.get('code');
+      const normalizedCode = rawCode ? rawCode.trim().toUpperCase() : '';
+      if (normalizedCode && SGC_CODE_REGEX.test(normalizedCode)) {
+        const canonicalCheckSearch = `?code=${normalizedCode}`;
+        if (search !== canonicalCheckSearch) {
+          navigate({ pathname, search: canonicalCheckSearch }, { replace: true, state });
+        }
+        return;
+      }
       navigate(pathname, { replace: true, state });
       return;
     }

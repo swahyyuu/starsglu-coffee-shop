@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Banknote, Eye, QrCode, ReceiptText, Search } from 'lucide-react';
+import { Banknote, Eye, QrCode, ReceiptText, Search, Trash2 } from 'lucide-react';
 import {
   formatIdr,
   formatWibDateTime,
@@ -7,7 +7,7 @@ import {
   type OrderDto,
 } from '@starsglu/contracts';
 import { apiFetch } from '../../shared/apiClient';
-import { Button, EmptyState, ErrorBanner, Skeleton, StatusPill } from '../../shared/components';
+import { Button, EmptyState, ErrorBanner, Modal, Skeleton, StatusPill } from '../../shared/components';
 import { formatDestination, isTableDestination } from '../../shared/destination';
 import { AdminShell } from '../../shared/shells';
 import { useAuth } from '../auth/useAuth';
@@ -207,6 +207,11 @@ export function AdminOrdersPage() {
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
 
+  const [cancelTarget, setCancelTarget] = useState<OrderDto | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+
   const loadOrders = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -264,6 +269,30 @@ export function AdminOrdersPage() {
       setAuditLoading(false);
     }
   }, []);
+
+  const handleConfirmAdminCancel = async () => {
+    if (!cancelTarget) return;
+    const trimmed = cancelReason.trim();
+    if (trimmed.length < 2) {
+      setCancelError('Please enter a brief cancellation reason (min 2 characters).');
+      return;
+    }
+    setCancelling(true);
+    setCancelError(null);
+    try {
+      const updated = await apiFetch<OrderDto>(`/api/v1/admin/orders/${cancelTarget.id}/cancel`, {
+        method: 'POST',
+        body: JSON.stringify({ cancel_reason: trimmed }),
+      });
+      setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+      setCancelTarget(null);
+      setCancelReason('');
+    } catch (err) {
+      setCancelError(err instanceof Error ? err.message : 'Unable to cancel unpaid order.');
+    } finally {
+      setCancelling(false);
+    }
+  };
 
   const headerSummary = selectedOrder ? (
     <div className="rounded-md bg-surface-subtle/60 border border-border-subtle p-3.5 space-y-3">
@@ -503,14 +532,31 @@ export function AdminOrdersPage() {
                         {formatWibDateTime(order.created_at)}
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          leftIcon={<Eye className="w-3.5 h-3.5" aria-hidden="true" />}
-                          onClick={() => void openOrderAudit(order)}
-                        >
-                          Inspect
-                        </Button>
+                        <div className="inline-flex items-center gap-1.5">
+                          {order.order_status === 'WAITING_PAYMENT' ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              leftIcon={<Trash2 className="w-3.5 h-3.5" aria-hidden="true" />}
+                              onClick={() => {
+                                setCancelTarget(order);
+                                setCancelReason('');
+                                setCancelError(null);
+                              }}
+                              className="text-status-danger-text hover:bg-status-danger-bg"
+                            >
+                              Cancel
+                            </Button>
+                          ) : null}
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            leftIcon={<Eye className="w-3.5 h-3.5" aria-hidden="true" />}
+                            onClick={() => void openOrderAudit(order)}
+                          >
+                            Inspect
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -536,6 +582,52 @@ export function AdminOrdersPage() {
         entries={auditEntries}
         headerSummary={headerSummary}
       />
+
+      <Modal
+        open={Boolean(cancelTarget)}
+        onClose={() => setCancelTarget(null)}
+        title={cancelTarget ? `Cancel Unpaid Order ${cancelTarget.slip_code}` : 'Cancel Order'}
+        description="Only WAITING_PAYMENT orders can be cancelled. Reserved coupon quota will be restored and an immutable audit entry logged."
+        maxWidthClass="max-w-[420px]"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setCancelTarget(null)} disabled={cancelling}>
+              Keep Order
+            </Button>
+            <Button
+              variant="destructive"
+              loading={cancelling}
+              onClick={() => void handleConfirmAdminCancel()}
+            >
+              Confirm Cancellation
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-2">
+          <label
+            htmlFor="admin-cancel-order-reason"
+            className="block text-sm font-semibold text-text-primary"
+          >
+            Cancellation Reason
+          </label>
+          <input
+            id="admin-cancel-order-reason"
+            type="text"
+            maxLength={200}
+            value={cancelReason}
+            onChange={(e) => {
+              setCancelReason(e.target.value);
+              if (cancelError) setCancelError(null);
+            }}
+            placeholder="e.g. Duplicate unpaid order"
+            className="w-full h-11 rounded-sm border border-border-strong bg-surface px-3 text-sm text-text-primary"
+          />
+          {cancelError ? (
+            <p className="text-xs font-medium text-status-danger-text">{cancelError}</p>
+          ) : null}
+        </div>
+      </Modal>
     </AdminShell>
   );
 }

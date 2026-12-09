@@ -18,10 +18,16 @@ export class CheckoutPagePom {
 
   async applyCoupon(code: string): Promise<void> {
     await this.page.getByRole('button', { name: 'Browse Coupons', exact: true }).click();
-    const dialog = this.page.getByRole('dialog', { name: /Available Coupons/i });
+    const dialog = this.page.getByRole('dialog', { name: /Discount Coupons/i });
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: `Apply coupon ${code}`, exact: true }).click();
     await expect(dialog).toBeHidden();
+  }
+
+  async confirmAvailability(): Promise<void> {
+    await this.page
+      .getByLabel('I have confirmed item availability with the customer')
+      .check();
   }
 
   async selectPaymentMethod(method: 'QR' | 'CASH'): Promise<void> {

@@ -34,6 +34,7 @@ export class CashierOrdersPagePom {
     await this.page
       .getByRole('tabpanel')
       .getByRole('button', { name: /New Walk-In Order/i })
+      .first()
       .click();
   }
 

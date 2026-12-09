@@ -203,3 +203,24 @@
 16. [x] **Item #16 (Admin Sales PDF Export Updates):** Mirror Service Charge, separated PB1 Tax Payable, and Net Shop Revenue in PDF exports.
 17. [x] **Item #17 (System/Audit Polish):** Finalize `DEVELOPER`-only audit/system view polish and staff edit audit coverage (`003_staff_audit_logs.sql` + `GET /api/v1/admin/staff/audit`, `0` console `404`s).
 18. [x] **Item #18 (Stage 2.5 Verification Gate):** Full Playwright `@live` (`8/8`) + `@mock` (`44/44`) + `axe-core` WCAG 2.1 AA (`0` critical/serious) + `40/40` backend integration + `13/13` unit tests + `0` lint warnings + incremental `/graphify` zero-cycle gate (`98` files, `733` nodes, `2131` edges, `0` cycles, `0` boundary violations).
+
+### Batch 2.5E — V1.1 Enhancement Backlog (`#5, #9, #10, #12, #13, #15, #16, #17, #18, #19, #27`)
+- [x] **Item #5 (Tab-Isolated Guest Cart Store):** Persist guest cart in `sessionStorage` (cleaning up any stale `localStorage` cart key on mount) for per-tab isolation while keeping refresh/in-tab navigation persistence.
+- [x] **Item #9 (Cashier Catalog Gear Button Removal):** Remove redundant gear/settings icon next to `+` in `Edit / Walk-in Catalog`.
+- [x] **Item #10 (Remove `Counter` Walk-In Destination):** Exclude `Counter` (`COUNTER`) from selectable walk-in/table options in Cashier POS and MSW/backend selectable lists (keep display fallback for legacy orders).
+- [x] **Item #12 (Cashier `Paid / Queue` FIFO Timestamps):** Show `Entered HH:MM WIB` on every `Paid / Queue` card and enforce strict FIFO ordering (`paid_at ASC, created_at ASC`).
+- [x] **Item #13 (Cashier `Ready` & `Completed Today` Inspection):** Allow clicking any `Ready` or `Completed Today` order to inspect full read-only details (items, options, customer notes, destination, `SGC-XXXXXX`, totals), keeping `"View / Print Thermal Receipt"` strictly on `Paid / Queue`.
+- [x] **Item #15 (Cashier Catalog `K` Badge Removal):** Remove the `⌘K`/`K` shortcut badge inside the `Edit / Walk-in Catalog` search bar.
+- [x] **Item #16 (Split Coupon Availability):** Group coupons into `Available Coupons (To Use)` and `Unavailable Coupons (To Use)` with explicit unmet reason badges in both Customer Checkout and Cashier POS.
+- [x] **Item #17 (Gateway-Ready Walk-In Customer QR):** Add `PaymentGatewayAdapter` (`createQrisCharge`) with local QRIS generator and display Walk-In Customer QR Modal/Panel (QRIS Payment QR when `QR` + `WAITING_PAYMENT`, plus Live Order Status QR).
+- [x] **Item #18 (Cancel Unpaid `WAITING_PAYMENT` Order Only):** Authorize `CASHIER`, `ADMIN`, and `DEVELOPER` to cancel `WAITING_PAYMENT` orders via confirmation dialog (`409 ORDER_IMMUTABLE` on paid/fulfilled orders), restoring coupon quota atomically and writing audit logs.
+- [x] **Item #19 (Customer Checkout Red Notice Confirmation):** Add `"I have confirmed item availability with the customer"` checkbox inside a high-contrast WCAG AA red notice box on `CheckoutPage`.
+- [x] **Item #27 (Role-Aware 1-Hour Cashier Idle Timeout):** Enforce `60m` (`3600s`, warn at `59m`) sliding idle timeout for `CASHIER` and `15m` (`900s`, warn at `14m`) for `ADMIN` & `DEVELOPER`.
+
+*(Verified Batch 2.5E: `15/15` unit tests, `7/7` backend Vitest files / `43/43` tests, `typecheck`/`lint`/`build` across `shared/`, `backend/`, `frontend/`, `46/46` Playwright `@mock`, and `8/8` Playwright `@live` (`USE_MOCKS=false`).)*
+
+### Batch 2.5F — Queued V1.1 Backlog (`#2, #3, #4, #6, #7, #8, #11, #14, #20, #21, #22, #23, #24, #25, #26`)
+- [ ] **Items #2, #3, #4, #6, #7, #8, #11, #14, #20, #21, #22, #23, #24, #25, #26:** Queued for Batch 2.5F.
+
+### Batch 2.5G — Queued V1.1 Backlog (`#1`)
+- [ ] **Item #1:** Queued for Batch 2.5G.

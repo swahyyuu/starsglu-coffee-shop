@@ -6,6 +6,7 @@ import { StaffLoginPagePom } from '../poms/StaffLoginPage.pom';
 async function resetMockState(page: Page): Promise<void> {
   await page.evaluate(async () => {
     window.localStorage.clear();
+    window.sessionStorage.clear();
     await fetch('/api/v1/__mock/reset', { method: 'POST' });
   });
 }
@@ -64,11 +65,11 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     await page.getByRole('button', { name: 'Logout', exact: true }).click();
     await page.goto('/login?reason=timeout');
     await expect(page.getByTestId('session-timeout-banner')).toContainText(
-      'You were signed out after 15 minutes of inactivity',
+      'You were signed out due to inactivity',
     );
   });
 
-  test('@mock 15-min inactivity timer shows warning modal at T-60s, refreshes on Stay Signed In, and auto-logouts on timeout', async ({
+  test('@mock Item #27: role-aware idle timeout enforces 60m for CASHIER and 15m for ADMIN with T-60s warning modal', async ({
     page,
   }) => {
     await page.clock.install();
@@ -81,19 +82,35 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     await loginPage.login('cashier', 'StarsGlu#2026');
     await pos.expectLoaded();
 
-    // Advance 14m05s -> T-55s warning modal appears
+    // At 14m05s, CASHIER is NOT warned (1-hour idle timeout)
     await page.clock.runFor(845_000);
+    await expect(page.getByTestId('idle-timeout-modal')).toBeHidden();
+
+    // Advance remaining 45m (total 59m05s) -> T-55s warning modal appears for CASHIER
+    await page.clock.runFor(2_700_000);
     await expect(page.getByTestId('idle-timeout-modal')).toBeVisible();
+    await expect(page.getByTestId('idle-timeout-modal')).toContainText('60 minutes');
     await expect(page.getByRole('heading', { name: 'Session Expiring Soon' })).toBeVisible();
 
     // Clicking Stay Signed In pings /api/v1/auth/me and dismisses modal
     await page.getByRole('button', { name: 'Stay Signed In' }).click();
     await expect(page.getByTestId('idle-timeout-modal')).toBeHidden();
 
-    // Advance full 15m01s -> auto-logout redirects to /login?reason=timeout
-    await page.clock.runFor(901_000);
+    // Advance full 60m01s -> auto-logout redirects to /login?reason=timeout
+    await page.clock.runFor(3_601_000);
     await expect(page).toHaveURL(/\/login\?reason=timeout/);
     await expect(page.getByTestId('session-timeout-banner')).toBeVisible();
+
+    // Log in as ADMIN -> 15-minute idle timeout warns at 14m05s and logs out at 15m01s
+    await loginPage.login('admin', 'StarsGlu#2026');
+    await expect(page).toHaveURL(/\/admin\/dashboard/);
+
+    await page.clock.runFor(845_000);
+    await expect(page.getByTestId('idle-timeout-modal')).toBeVisible();
+    await expect(page.getByTestId('idle-timeout-modal')).toContainText('15 minutes');
+
+    await page.clock.runFor(60_000);
+    await expect(page).toHaveURL(/\/login\?reason=timeout/);
   });
 
   test('@mock Unpaid order edit with coupon revalidation, Dibuletin rounding, Cash Denominations & Thermal Receipt', async ({
@@ -123,11 +140,17 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     await expect(verifyBtn).toBeDisabled();
     await expect(page.getByLabel('Cash Received (IDR)')).toHaveValue('');
 
-    // Reduce Cappuccino Latte qty from 2 to 1 -> subtotal Rp 32.000 < Rp 50.000 detaches STARS20
+    // Reduce Cappuccino Latte qty from 2 to 1 -> subtotal Rp 32.000 < Rp 50.000 detaches STARS20 and moves it to Unavailable Coupons (To Use)
     // 32.000 + 2.000 = 34.000 -> tax 3.740 -> total 37.740
     await page.getByRole('button', { name: 'Decrease quantity of Cappuccino Latte' }).click();
     await expect(page.getByRole('alert')).toContainText(
       'Coupon STARS20 detached: edited subtotal fell below minimum spend.',
+    );
+    await expect(page.getByTestId('pos-unavailable-coupons')).toContainText(
+      'Unavailable Coupons (To Use)',
+    );
+    await expect(page.getByTestId('pos-unavailable-coupon-STARS20')).toContainText(
+      'Min. spend not met',
     );
     await expect(page.getByTestId('receipt-subtotal')).toHaveText('Rp 32.000');
     await expect(page.getByTestId('receipt-discount')).toHaveCount(0);
@@ -135,9 +158,12 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     await expect(page.getByTestId('receipt-tax')).toHaveText('Rp 3.740');
     await expect(page.getByTestId('receipt-grand-total')).toHaveText('Rp 37.740');
 
-    // Increase Cappuccino Latte qty back to 2 and re-apply STARS20
+    // Increase Cappuccino Latte qty back to 2 and re-apply STARS20 from Available Coupons (To Use)
     await page.getByRole('button', { name: 'Increase quantity of Cappuccino Latte' }).click();
     await expect(page.getByTestId('receipt-subtotal')).toHaveText('Rp 64.000');
+    await expect(page.getByTestId('pos-available-coupons')).toContainText(
+      'Available Coupons (To Use)',
+    );
     await page.getByLabel('Coupon Code').selectOption('STARS20');
     await expect(page.getByTestId('receipt-discount')).toHaveText('-Rp 12.800');
     await expect(page.getByTestId('receipt-grand-total')).toHaveText('Rp 59.052');
@@ -195,7 +221,7 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     await expect(page.getByText('No order selected')).toBeVisible();
   });
 
-  test('@mock Walk-In TAKE_AWAY & COUNTER order, Paid-only thermal receipt rules, panel reset & SSE resync', async ({
+  test('@mock Walk-In TAKE_AWAY & QR modal, Catalog cleanup, Paid FIFO timestamps, Ready/Completed inspection, Cancel WAITING_PAYMENT & SSE resync', async ({
     page,
   }) => {
     const loginPage = new StaffLoginPagePom(page);
@@ -207,12 +233,34 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     await loginPage.login('cashier', 'StarsGlu#2026');
     await pos.expectLoaded();
 
-    // Start Walk-In order (switches to Edit / Walk-In Catalog with COUNTER default & Take Away available)
+    // Item #18: Cancel Unpaid Order button appears ONLY on WAITING_PAYMENT, never on PAID or COMPLETED
+    await pos.selectOrderByCustomer('Arief');
+    const cancelBtn = page.getByRole('button', { name: 'Cancel Unpaid Order', exact: true });
+    await expect(cancelBtn).toBeVisible();
+    await cancelBtn.click();
+    await page.getByLabel('Cancellation Reason').fill('Guest walked out');
+    await page.getByRole('button', { name: 'Confirm Cancellation', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Arief', exact: true })).toHaveCount(0);
+
+    // Settle existing waiting order (Maya) first so Paid / Queue FIFO has Maya before Walk-In Dina (#12)
+    await pos.selectOrderByCustomer('Maya');
+    await pos.toggleAvailabilityConfirmed();
+    await pos.selectPaymentMethod('QR');
+    await pos.verifyPaymentAndPrint();
+    await pos.expectThermalReceiptVisible();
+    await pos.closeThermalReceipt();
+    await pos.selectQueueTab('Waiting Payment');
+
+    // Start Walk-In order -> Catalog has no gear customize button (#9) and no K shortcut badge (#15)
     await pos.startWalkInOrder();
+    await expect(page.locator('[aria-label^="Customize options for "]')).toHaveCount(0);
+    await expect(page.locator('kbd')).toHaveCount(0);
+
+    // Item #10: Table defaults to TAKE_AWAY and Counter (COUNTER) is completely removed from selectable options
     const tableSelect = page.getByLabel('Table');
-    await expect(tableSelect).toHaveValue('COUNTER');
+    await expect(tableSelect).toHaveValue('TAKE_AWAY');
+    await expect(tableSelect.locator('option[value="COUNTER"]')).toHaveCount(0);
     await expect(tableSelect.locator('option[value="TAKE_AWAY"]')).toHaveText('Take Away');
-    await tableSelect.selectOption('TAKE_AWAY');
     await page.getByLabel('Customer Name').fill('Dina');
 
     // Verify category cards show Available badge initially, then test real-time stock toggle
@@ -231,8 +279,22 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     await pos.addCatalogProduct('Americano', ['Hot', 'Regular']);
     await pos.addCatalogProduct('Butter Croissant');
 
-    // Create Walk-In Order -> transitions into WAITING_PAYMENT Take Away order with unified 6-char SGC-XXXXXX
+    // Select QRIS payment intent so Walk-In Customer QR Modal displays BOTH QRIS QR and Live Order Status QR (#17)
+    await page
+      .getByRole('group', { name: 'Walk-in payment intent' })
+      .getByRole('button', { name: 'QRIS', exact: true })
+      .click();
+
     await page.getByRole('button', { name: 'Create Walk-In Order', exact: true }).click();
+    const walkInQrDialog = page.getByRole('dialog', { name: 'Walk-In Order Customer QR' });
+    const walkInQrModal = page.getByTestId('walkin-qr-modal');
+    await expect(walkInQrModal).toBeVisible();
+    await expect(walkInQrModal.getByTestId('walkin-qris-qr')).toBeVisible();
+    await expect(walkInQrModal.getByTestId('walkin-status-qr')).toBeVisible();
+    await expect(walkInQrModal.getByTestId('walkin-status-qr')).toContainText('/check-order');
+    await walkInQrDialog.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(walkInQrModal).toBeHidden();
+
     await expect(page.getByTestId('panel-order-code')).toHaveText(
       /^SGC-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/,
     );
@@ -248,23 +310,53 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     await expect(page.getByTestId('thermal-receipt')).toContainText('Take Away');
     await pos.closeThermalReceipt();
 
-    // Paid / Queue tab is the ONLY tab with View / Print Thermal Receipt (Item #3)
+    // Item #12: Paid / Queue shows Entered HH:MM WIB timestamp on every card in FIFO order
+    await expect(page.locator('[data-testid^="paid-entry-time-"]').first()).toContainText(
+      /Entered \d{2}:\d{2} WIB/,
+    );
+    const paidCards = page.locator('[data-testid^="queue-order-card-"]');
+    await expect(paidCards.first()).toContainText('Maya'); // earlier paidAt than Dina
+    await expect(paidCards.nth(1)).toContainText('Dina');
+    await pos.selectOrderByCustomer('Dina');
+
+    // Paid / Queue tab is the ONLY tab with View / Print Thermal Receipt & no Cancel button (#13, #18)
     const printBtn = page.getByRole('button', { name: 'View / Print Thermal Receipt', exact: true });
     await expect(printBtn).toBeVisible();
+    await expect(cancelBtn).toHaveCount(0);
 
-    // Advance lifecycle: PAID -> IN_PROGRESS (no print button, Mark Ready prominent) -> READY -> COMPLETED (no print button)
+    // Advance lifecycle: PAID -> IN_PROGRESS -> READY -> COMPLETED
     await pos.advanceStatus('Start Preparing');
     await expect(page.getByTestId('receipt-payment-panel')).toContainText('In Progress');
     await expect(printBtn).toHaveCount(0);
+    await expect(cancelBtn).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Mark Ready', exact: true })).toBeVisible();
 
     await pos.advanceStatus('Mark Ready');
     await expect(page.getByTestId('receipt-payment-panel')).toContainText('Ready');
     await expect(printBtn).toHaveCount(0);
+    await expect(cancelBtn).toHaveCount(0);
+
+    // Item #13: Switch away & back to Ready tab, click order card directly to inspect full read-only details
+    await pos.selectQueueTab('Waiting Payment');
+    await pos.selectQueueTab('Ready');
+    await page.locator('article').filter({ hasText: 'Dina' }).first().click();
+    await expect(page.getByTestId('receipt-payment-panel')).toContainText('Americano');
+    await expect(page.getByTestId('receipt-payment-panel')).toContainText('Butter Croissant');
+    await expect(page.getByLabel('Table')).toHaveValue('Take Away');
+    await expect(printBtn).toHaveCount(0);
 
     await pos.advanceStatus('Complete Order');
     await expect(page.getByTestId('receipt-payment-panel')).toContainText('Completed');
     await expect(printBtn).toHaveCount(0);
+
+    // Item #13: Completed Today card click opens full read-only details without Print Receipt button
+    await pos.selectQueueTab('Waiting Payment');
+    await pos.selectQueueTab('Completed Today');
+    await page.locator('article').filter({ hasText: 'Nadia' }).first().click();
+    await expect(page.getByTestId('panel-order-code')).toHaveText('SGC-4M7P3Q');
+    await expect(page.getByTestId('receipt-payment-panel')).toContainText('Matcha Latte');
+    await expect(printBtn).toHaveCount(0);
+    await expect(cancelBtn).toHaveCount(0);
 
     // Switching between Live Order Queue and Edit / Walk-In Catalog resets right panel (Item #4)
     await pos.switchToCatalogEdit();

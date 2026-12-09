@@ -719,4 +719,128 @@ describe('Cashier POS SSE Stream, Unpaid Edit, Availability Guard, Dibuletin & I
       });
     }
   });
+
+  it('returns PaymentGatewayAdapter qris_charge on QR walk-in, sorts PAID orders FIFO, and rejects cancelling non-WAITING_PAYMENT orders with 409 ORDER_IMMUTABLE (Items #12, #17, #18)', async () => {
+    // 1. Walk-in QR order returns PaymentGatewayAdapter qris_charge payload
+    const qrWalkInRes = await fetch(`${baseUrl}/api/v1/cashier/orders/walk-in`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: cashierCookie },
+      body: JSON.stringify({
+        table_code: 'TAKE_AWAY',
+        customer_name: 'QR Walk-In A',
+        payment_method: 'QR',
+        items: [{ product_id: PROD_CAPPUCCINO_ID, option_ids: [], quantity: 1 }],
+      }),
+    });
+    expect(qrWalkInRes.status).toBe(201);
+    const qrOrderA = (await qrWalkInRes.json()) as OrderDto;
+    createdOrderIds.push(qrOrderA.id);
+    expect(qrOrderA.qris_charge?.provider).toBe('STARSGLU_LOCAL_QRIS');
+    expect(qrOrderA.qris_charge?.qr_payload).toContain('STARSGLU CAFE');
+    expect(qrOrderA.qris_charge?.qr_payload).toContain(qrOrderA.slip_code);
+    expect(qrOrderA.qris_charge?.provider_ref).toContain(qrOrderA.slip_code);
+
+    // 2. Second order paid first vs first order paid second -> Paid / Queue returns strict FIFO (paid_at ASC)
+    const qrWalkInRes2 = await fetch(`${baseUrl}/api/v1/cashier/orders/walk-in`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: cashierCookie },
+      body: JSON.stringify({
+        table_code: 'T02',
+        customer_name: 'QR Walk-In B',
+        payment_method: 'QR',
+        items: [{ product_id: PROD_SIGNATURE_ID, option_ids: [], quantity: 1 }],
+      }),
+    });
+    expect(qrWalkInRes2.status).toBe(201);
+    const qrOrderB = (await qrWalkInRes2.json()) as OrderDto;
+    createdOrderIds.push(qrOrderB.id);
+
+    // Pay B first, then A
+    const payB = await fetch(`${baseUrl}/api/v1/cashier/orders/${qrOrderB.id}/verify-payment`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: cashierCookie },
+      body: JSON.stringify({
+        availability_confirmed: true,
+        confirmed_payment_method: 'QR',
+        apply_cash_rounding: false,
+        cash_received_idr: null,
+      }),
+    });
+    expect(payB.status).toBe(200);
+
+    await new Promise((r) => setTimeout(r, 25));
+    const payA = await fetch(`${baseUrl}/api/v1/cashier/orders/${qrOrderA.id}/verify-payment`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: cashierCookie },
+      body: JSON.stringify({
+        availability_confirmed: true,
+        confirmed_payment_method: 'QR',
+        apply_cash_rounding: false,
+        cash_received_idr: null,
+      }),
+    });
+    expect(payA.status).toBe(200);
+
+    const queueRes = await fetch(`${baseUrl}/api/v1/cashier/orders`, {
+      headers: { cookie: cashierCookie },
+    });
+    expect(queueRes.status).toBe(200);
+    const queue = (await queueRes.json()) as OrderDto[];
+    const paidQueueIds = queue.filter((o) => o.order_status === 'PAID').map((o) => o.id);
+    const idxB = paidQueueIds.indexOf(qrOrderB.id);
+    const idxA = paidQueueIds.indexOf(qrOrderA.id);
+    expect(idxB).toBeGreaterThanOrEqual(0);
+    expect(idxA).toBeGreaterThan(idxB);
+
+    // 3. Attempting to cancel PAID (or IN_PROGRESS/READY/COMPLETED) fails with 409 ORDER_IMMUTABLE
+    const cancelPaidCashier = await fetch(
+      `${baseUrl}/api/v1/cashier/orders/${qrOrderA.id}/status`,
+      {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json', cookie: cashierCookie },
+        body: JSON.stringify({ order_status: 'CANCELLED', cancel_reason: 'Test block' }),
+      },
+    );
+    expect(cancelPaidCashier.status).toBe(409);
+    expect(((await cancelPaidCashier.json()) as { error: { code: string } }).error.code).toBe(
+      'ORDER_IMMUTABLE',
+    );
+
+    const cancelPaidAdmin = await fetch(`${baseUrl}/api/v1/admin/orders/${qrOrderA.id}/cancel`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({ cancel_reason: 'Admin block on paid' }),
+    });
+    expect(cancelPaidAdmin.status).toBe(409);
+    expect(((await cancelPaidAdmin.json()) as { error: { code: string } }).error.code).toBe(
+      'ORDER_IMMUTABLE',
+    );
+
+    // 4. ADMIN can cancel an unpaid WAITING_PAYMENT order via /api/v1/admin/orders/:id/cancel
+    const unpaidWalkIn = await fetch(`${baseUrl}/api/v1/cashier/orders/walk-in`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: cashierCookie },
+      body: JSON.stringify({
+        table_code: 'TAKE_AWAY',
+        customer_name: 'Admin Cancel Target',
+        payment_method: 'CASH',
+        items: [{ product_id: PROD_CAPPUCCINO_ID, option_ids: [], quantity: 1 }],
+      }),
+    });
+    expect(unpaidWalkIn.status).toBe(201);
+    const unpaidOrder = (await unpaidWalkIn.json()) as OrderDto;
+    createdOrderIds.push(unpaidOrder.id);
+
+    const adminCancelRes = await fetch(
+      `${baseUrl}/api/v1/admin/orders/${unpaidOrder.id}/cancel`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: adminCookie },
+        body: JSON.stringify({ cancel_reason: 'Admin voided duplicate unpaid order' }),
+      },
+    );
+    expect(adminCancelRes.status).toBe(200);
+    const adminCancelled = (await adminCancelRes.json()) as OrderDto;
+    expect(adminCancelled.order_status).toBe('CANCELLED');
+  });
 });

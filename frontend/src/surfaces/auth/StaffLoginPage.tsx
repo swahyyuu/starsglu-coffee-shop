@@ -138,7 +138,7 @@ export function StaffLoginPage() {
                 <ErrorBanner
                   tone="warning"
                   title="Session timed out"
-                  message="You were signed out after 15 minutes of inactivity. Please sign in again."
+                  message="You were signed out due to inactivity. Please sign in again."
                 />
               </div>
             ) : null}

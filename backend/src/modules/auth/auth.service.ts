@@ -72,7 +72,7 @@ export async function loginStaff(
   const sessionKey = `staff:session:${sessionId}`;
   const idleKey = `staff:session:idle:${sessionId}`;
   const userSessionsKey = `staff:user-sessions:${row.id}`;
-  const idleTtlSeconds = getStaffIdleTimeoutSeconds();
+  const idleTtlSeconds = getStaffIdleTimeoutSeconds(row.role);
 
   await Promise.all([
     redis.set(sessionKey, JSON.stringify({ userId: row.id }), 'EX', STAFF_SESSION_TTL_SECONDS),
@@ -83,7 +83,10 @@ export async function loginStaff(
 
   return {
     sessionId,
-    user: mapStaffUserRow(row),
+    user: {
+      ...mapStaffUserRow(row),
+      idle_timeout_seconds: idleTtlSeconds,
+    },
   };
 }
 

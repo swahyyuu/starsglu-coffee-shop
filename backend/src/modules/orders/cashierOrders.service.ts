@@ -8,6 +8,7 @@ import {
   calculateOrderTotals,
   createOrderRequestSchema,
   evaluateCouponConditions,
+  formatWibDateTime,
   updateOrderItemsRequestSchema,
   updateOrderStatusRequestSchema,
   uuidSchema,
@@ -29,6 +30,10 @@ import {
 import { getServiceChargeIdr } from '../settings/settings.service.js';
 import { generateInvoiceNumber, generateOrderCode } from './identifiers.js';
 import { publishOrderEvent } from './orderEvents.js';
+import {
+  defaultPaymentGatewayAdapter,
+  type PaymentGatewayAdapter,
+} from './paymentGateway.js';
 import {
   insertOrderWithUniqueCode,
   loadOrdersByIds,
@@ -129,7 +134,11 @@ export async function listCashierOrders(pool: Pool): Promise<OrderDto[]> {
           order_status = 'COMPLETED'
           AND (updated_at AT TIME ZONE 'Asia/Jakarta')::date = (NOW() AT TIME ZONE 'Asia/Jakarta')::date
         )
-     ORDER BY created_at DESC`,
+     ORDER BY
+       CASE WHEN order_status = 'PAID' THEN 0 ELSE 1 END ASC,
+       CASE WHEN order_status = 'PAID' THEN COALESCE(paid_at, created_at) END ASC NULLS LAST,
+       CASE WHEN order_status = 'PAID' THEN created_at END ASC NULLS LAST,
+       created_at DESC`,
   );
   return loadOrdersByIds(
     pool,
@@ -143,6 +152,7 @@ export async function createWalkInOrder(
   actor: StaffUserDto,
   rawBody: unknown,
   idempotencyKey?: string | null,
+  paymentGateway: PaymentGatewayAdapter = defaultPaymentGatewayAdapter,
 ): Promise<{ order: OrderDto; isIdempotentReplay: boolean }> {
   let validatedIdempotencyKey: string | null = null;
   if (idempotencyKey && idempotencyKey.trim() !== '') {
@@ -160,6 +170,16 @@ export async function createWalkInOrder(
     if (existingId) {
       const [existingOrder] = await loadOrdersByIds(pool, [existingId]);
       if (existingOrder) {
+        if (
+          existingOrder.payment_method === 'QR' &&
+          existingOrder.order_status === 'WAITING_PAYMENT'
+        ) {
+          const qrisCharge = await paymentGateway.createQrisCharge(existingOrder);
+          return {
+            order: { ...existingOrder, qris_charge: qrisCharge },
+            isIdempotentReplay: true,
+          };
+        }
         return { order: existingOrder, isIdempotentReplay: true };
       }
     }
@@ -270,13 +290,21 @@ export async function createWalkInOrder(
     return loaded!;
   });
 
+  const qrisCharge =
+    createdOrder.payment_method === 'QR' && createdOrder.order_status === 'WAITING_PAYMENT'
+      ? await paymentGateway.createQrisCharge(createdOrder)
+      : null;
+
   await publishOrderEvent(redis, {
     type: 'ORDER_CREATED',
     order_id: createdOrder.id,
     timestamp: new Date().toISOString(),
   });
 
-  return { order: createdOrder, isIdempotentReplay: false };
+  return {
+    order: qrisCharge ? { ...createdOrder, qris_charge: qrisCharge } : createdOrder,
+    isIdempotentReplay: false,
+  };
 }
 
 export async function updateUnpaidOrderItems(
@@ -751,6 +779,78 @@ export async function verifyOrderPayment(
   return result;
 }
 
+const cancelReasonSchema = z.object({
+  cancel_reason: z.string().trim().min(2).max(200),
+});
+
+export async function cancelUnpaidOrder(
+  pool: Pool,
+  redis: Redis,
+  actor: StaffUserDto,
+  orderIdRaw: string,
+  rawBody: unknown,
+): Promise<OrderDto> {
+  const orderId = assertValidOrderId(orderIdRaw);
+  const parsed = cancelReasonSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      parsed.error.issues[0]?.message ?? 'cancel_reason is required when cancelling an order',
+    );
+  }
+  const cancelReason = parsed.data.cancel_reason;
+
+  const updatedOrder = await withTransaction(pool, async (client) => {
+    const order = await lockOrderForUpdate(client, orderId);
+    if (order.payment_status !== 'UNPAID' || order.order_status !== 'WAITING_PAYMENT') {
+      throw new AppError(409, 'ORDER_IMMUTABLE', 'Paid or closed orders cannot be cancelled.');
+    }
+
+    if (order.coupon_id) {
+      await restoreCouponQuota(client, order.coupon_id);
+    }
+
+    await client.query(
+      `UPDATE orders
+       SET order_status = 'CANCELLED',
+           cancel_reason = $2,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [orderId, cancelReason],
+    );
+
+    await client.query(
+      `INSERT INTO order_audit_logs (
+         order_id, actor_type, actor_user_id, actor_role, action,
+         before_snapshot_json, after_snapshot_json, metadata_json
+       ) VALUES ($1, 'STAFF', $2, $3, 'ORDER_CANCELLED', $4::jsonb, $5::jsonb, $6::jsonb)`,
+      [
+        orderId,
+        actor.id,
+        actor.role,
+        JSON.stringify({ order_status: order.order_status, payment_status: order.payment_status }),
+        JSON.stringify({ order_status: 'CANCELLED', cancel_reason: cancelReason }),
+        JSON.stringify({
+          actor_username: actor.username,
+          cancelled_at_wib: formatWibDateTime(new Date()),
+        }),
+      ],
+    );
+
+    const [loaded] = await loadOrdersByIds(client, [orderId]);
+    return loaded!;
+  });
+
+  await publishOrderEvent(redis, {
+    type: 'ORDER_CANCELLED',
+    order_id: updatedOrder.id,
+    timestamp: new Date().toISOString(),
+  });
+
+  return updatedOrder;
+}
+
 export async function transitionCashierOrderStatus(
   pool: Pool,
   redis: Redis,
@@ -761,88 +861,61 @@ export async function transitionCashierOrderStatus(
   const orderId = assertValidOrderId(orderIdRaw);
   const payload = updateOrderStatusRequestSchema.parse(rawBody);
 
+  if (payload.order_status === 'CANCELLED') {
+    return cancelUnpaidOrder(pool, redis, actor, orderId, {
+      cancel_reason: payload.cancel_reason,
+    });
+  }
+
   const updatedOrder = await withTransaction(pool, async (client) => {
     const order = await lockOrderForUpdate(client, orderId);
 
-    if (payload.order_status === 'CANCELLED') {
-      if (order.payment_status !== 'UNPAID' || order.order_status !== 'WAITING_PAYMENT') {
-        throw new AppError(409, 'ORDER_IMMUTABLE', 'Paid or closed orders cannot be cancelled.');
-      }
-
-      if (order.coupon_id) {
-        await restoreCouponQuota(client, order.coupon_id);
-      }
-
-      await client.query(
-        `UPDATE orders
-         SET order_status = 'CANCELLED',
-             cancel_reason = $2,
-             updated_at = NOW()
-         WHERE id = $1`,
-        [orderId, payload.cancel_reason!],
-      );
-
-      await client.query(
-        `INSERT INTO order_audit_logs (
-           order_id, actor_type, actor_user_id, actor_role, action,
-           before_snapshot_json, after_snapshot_json, metadata_json
-         ) VALUES ($1, 'STAFF', $2, $3, 'ORDER_CANCELLED', $4::jsonb, $5::jsonb, NULL)`,
-        [
-          orderId,
-          actor.id,
-          actor.role,
-          JSON.stringify({ order_status: order.order_status, payment_status: order.payment_status }),
-          JSON.stringify({ order_status: 'CANCELLED', cancel_reason: payload.cancel_reason! }),
-        ],
-      );
-    } else {
-      if (order.payment_status !== 'PAID' || order.order_status === 'WAITING_PAYMENT') {
-        throw new AppError(
-          409,
-          'PAYMENT_REQUIRED',
-          'Order must be paid before advancing kitchen fulfillment status.',
-        );
-      }
-      if (order.order_status === 'CANCELLED') {
-        throw new AppError(409, 'ORDER_IMMUTABLE', 'Cancelled orders cannot change status.');
-      }
-      if (ALLOWED_FULFILLMENT_NEXT[order.order_status] !== payload.order_status) {
-        throw new AppError(
-          409,
-          'INVALID_STATUS_TRANSITION',
-          `Cannot transition order from ${order.order_status} to ${payload.order_status}.`,
-        );
-      }
-
-      await client.query(
-        `UPDATE orders
-         SET order_status = $2,
-             updated_at = NOW()
-         WHERE id = $1`,
-        [orderId, payload.order_status],
-      );
-
-      await client.query(
-        `INSERT INTO order_audit_logs (
-           order_id, actor_type, actor_user_id, actor_role, action,
-           before_snapshot_json, after_snapshot_json, metadata_json
-         ) VALUES ($1, 'STAFF', $2, $3, 'ORDER_STATUS_CHANGED', $4::jsonb, $5::jsonb, NULL)`,
-        [
-          orderId,
-          actor.id,
-          actor.role,
-          JSON.stringify({ order_status: order.order_status }),
-          JSON.stringify({ order_status: payload.order_status }),
-        ],
+    if (order.payment_status !== 'PAID' || order.order_status === 'WAITING_PAYMENT') {
+      throw new AppError(
+        409,
+        'PAYMENT_REQUIRED',
+        'Order must be paid before advancing kitchen fulfillment status.',
       );
     }
+    if (order.order_status === 'CANCELLED') {
+      throw new AppError(409, 'ORDER_IMMUTABLE', 'Cancelled orders cannot change status.');
+    }
+    if (ALLOWED_FULFILLMENT_NEXT[order.order_status] !== payload.order_status) {
+      throw new AppError(
+        409,
+        'INVALID_STATUS_TRANSITION',
+        `Cannot transition order from ${order.order_status} to ${payload.order_status}.`,
+      );
+    }
+
+    await client.query(
+      `UPDATE orders
+       SET order_status = $2,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [orderId, payload.order_status],
+    );
+
+    await client.query(
+      `INSERT INTO order_audit_logs (
+         order_id, actor_type, actor_user_id, actor_role, action,
+         before_snapshot_json, after_snapshot_json, metadata_json
+       ) VALUES ($1, 'STAFF', $2, $3, 'ORDER_STATUS_CHANGED', $4::jsonb, $5::jsonb, NULL)`,
+      [
+        orderId,
+        actor.id,
+        actor.role,
+        JSON.stringify({ order_status: order.order_status }),
+        JSON.stringify({ order_status: payload.order_status }),
+      ],
+    );
 
     const [loaded] = await loadOrdersByIds(client, [orderId]);
     return loaded!;
   });
 
   await publishOrderEvent(redis, {
-    type: payload.order_status === 'CANCELLED' ? 'ORDER_CANCELLED' : 'ORDER_STATUS_CHANGED',
+    type: 'ORDER_STATUS_CHANGED',
     order_id: updatedOrder.id,
     timestamp: new Date().toISOString(),
   });

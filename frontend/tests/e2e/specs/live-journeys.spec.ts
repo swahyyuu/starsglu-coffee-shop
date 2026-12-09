@@ -100,6 +100,10 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await expect(page.getByTestId('checkout-total')).toHaveText('Rp 69.708');
 
     await checkout.selectPaymentMethod('CASH');
+    await expect(page.getByTestId('checkout-availability-notice')).toContainText(
+      'I have confirmed item availability with the customer',
+    );
+    await checkout.confirmAvailability();
     await checkout.submitOrder();
     const slipOrderCode = await checkout.expectSlipVisible({ customerName, tableCode: 'T04' });
 
@@ -161,6 +165,11 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await pos.closeThermalReceipt();
     await expect(cashierPage.getByText('Locked (Paid)')).toBeVisible();
 
+    // Item #12: Paid / Queue card displays Entered HH:MM WIB timestamp
+    await expect(
+      cashierPage.locator('[data-testid^="paid-entry-time-"]').first(),
+    ).toContainText(/Entered \d{2}:\d{2} WIB/);
+
     // === Journey 4b: Same guest context refreshes /check-order while Cashier advances PAID -> COMPLETED ===
     await checkOrder.lookupCode('SGC-ZZZZZZ');
     await checkOrder.expectNotFound();
@@ -173,6 +182,39 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await pos.advanceStatus('Start Preparing');
     await pos.advanceStatus('Mark Ready');
     await pos.advanceStatus('Complete Order');
+
+    // Item #13: Inspecting Completed Today order shows full read-only details & customer note without Print Receipt button
+    await pos.selectQueueTab('Waiting Payment');
+    await pos.selectQueueTab('Completed Today');
+    await cashierPage.locator('article').filter({ hasText: customerName }).first().click();
+    await expect(cashierPage.getByTestId('receipt-payment-panel')).toContainText('Extra hot foam');
+    await expect(
+      cashierPage.getByRole('button', { name: 'View / Print Thermal Receipt', exact: true }),
+    ).toHaveCount(0);
+
+    // Items #10 & #17: Live walk-in catalog excludes COUNTER and shows Walk-In Customer QR modal on QR order submit
+    await pos.startWalkInOrder();
+    await expect(cashierPage.getByLabel('Table').locator('option[value="COUNTER"]')).toHaveCount(0);
+    await pos.addCatalogProduct('Butter Croissant');
+    await cashierPage.getByLabel('Customer Name').fill(`WalkInQR-${runId}`);
+    await cashierPage
+      .getByRole('group', { name: 'Walk-in payment intent' })
+      .getByRole('button', { name: 'QRIS', exact: true })
+      .click();
+    await cashierPage.getByRole('button', { name: 'Create Walk-In Order', exact: true }).click();
+    const liveWalkInQrDialog = cashierPage.getByRole('dialog', {
+      name: 'Walk-In Order Customer QR',
+    });
+    const liveWalkInQr = cashierPage.getByTestId('walkin-qr-modal');
+    await expect(liveWalkInQr).toBeVisible();
+    await expect(liveWalkInQr.getByTestId('walkin-qris-qr')).toBeVisible();
+    await expect(liveWalkInQr.getByTestId('walkin-status-qr')).toBeVisible();
+    await liveWalkInQrDialog.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(liveWalkInQr).toBeHidden();
+    // Clean up walk-in unpaid order via Item #18 Cancel Unpaid Order so queue stays clean
+    await cashierPage.getByRole('button', { name: 'Cancel Unpaid Order', exact: true }).click();
+    await cashierPage.getByLabel('Cancellation Reason').fill('Live test cleanup');
+    await cashierPage.getByRole('button', { name: 'Confirm Cancellation', exact: true }).click();
 
     await lookupPage.getByRole('button', { name: 'Refresh', exact: true }).click();
     await checkOrder.expectStatus('Completed');

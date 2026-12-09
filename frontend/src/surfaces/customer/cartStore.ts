@@ -333,10 +333,29 @@ export function removeUnavailableFromCart(
   };
 }
 
+export function cleanupLegacyLocalStorageCart(
+  legacyStorage?: StorageLike | null,
+): void {
+  if (legacyStorage) {
+    try {
+      legacyStorage.removeItem?.(CART_STORAGE_KEY);
+    } catch {
+      // Ignore storage access restrictions
+    }
+    return;
+  }
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(CART_STORAGE_KEY);
+  } catch {
+    // Ignore storage access restrictions
+  }
+}
+
 function getBrowserStorage(): StorageLike | null {
   if (typeof window === 'undefined') return null;
   try {
-    return window.localStorage;
+    return window.sessionStorage;
   } catch {
     return null;
   }
@@ -344,8 +363,13 @@ function getBrowserStorage(): StorageLike | null {
 
 const listeners = new Set<() => void>();
 let storeSnapshot: GuestCartState | null = null;
+let legacyCleanedUp = false;
 
 function ensureSnapshot(): GuestCartState {
+  if (!legacyCleanedUp) {
+    legacyCleanedUp = true;
+    cleanupLegacyLocalStorageCart();
+  }
   if (!storeSnapshot) {
     storeSnapshot = loadGuestCart(getBrowserStorage());
   }
@@ -394,8 +418,12 @@ export function useGuestCart(): UseGuestCartResult {
   const cart = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
   useEffect(() => {
+    cleanupLegacyLocalStorageCart();
     const handleStorage = (event: StorageEvent) => {
-      if (event.key === CART_STORAGE_KEY || event.key === null) {
+      if (
+        event.storageArea === window.sessionStorage &&
+        (event.key === CART_STORAGE_KEY || event.key === null)
+      ) {
         storeSnapshot = loadGuestCart(getBrowserStorage());
         for (const listener of listeners) {
           listener();

@@ -21,17 +21,21 @@ function parsePositiveSeconds(raw: unknown, fallback: number): number {
   return Number.isFinite(num) && num > 0 ? num : fallback;
 }
 
-const IDLE_TIMEOUT_SECONDS = parsePositiveSeconds(
-  import.meta.env.VITE_STAFF_IDLE_TIMEOUT_SECONDS,
-  900,
-);
-const IDLE_WARNING_SECONDS = Math.min(
-  parsePositiveSeconds(import.meta.env.VITE_STAFF_IDLE_WARNING_SECONDS, 60),
-  Math.max(1, IDLE_TIMEOUT_SECONDS - 1),
-);
-const IDLE_TIMEOUT_MS = IDLE_TIMEOUT_SECONDS * 1000;
-const IDLE_WARNING_MS = IDLE_WARNING_SECONDS * 1000;
-const IDLE_WARN_AT_MS = Math.max(0, IDLE_TIMEOUT_MS - IDLE_WARNING_MS);
+const DEFAULT_CASHIER_IDLE_TIMEOUT_SECONDS = 3_600;
+const DEFAULT_ADMIN_IDLE_TIMEOUT_SECONDS = 900;
+
+function resolveIdleTimeoutSeconds(user: StaffUserDto | null): number {
+  const envOverride = import.meta.env.VITE_STAFF_IDLE_TIMEOUT_SECONDS;
+  if (envOverride) {
+    return parsePositiveSeconds(envOverride, DEFAULT_ADMIN_IDLE_TIMEOUT_SECONDS);
+  }
+  if (user?.idle_timeout_seconds && user.idle_timeout_seconds > 0) {
+    return user.idle_timeout_seconds;
+  }
+  return user?.role === 'CASHIER'
+    ? DEFAULT_CASHIER_IDLE_TIMEOUT_SECONDS
+    : DEFAULT_ADMIN_IDLE_TIMEOUT_SECONDS;
+}
 
 function isStaffPortalPath(pathname: string): boolean {
   return (
@@ -54,8 +58,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loggedOutExplicitly, setLoggedOutExplicitly] = useState<boolean>(false);
   const [timedOutReason, setTimedOutReason] = useState<boolean>(false);
   const [idleWarningOpen, setIdleWarningOpen] = useState<boolean>(false);
-  const [idleSecondsRemaining, setIdleSecondsRemaining] = useState<number>(IDLE_WARNING_SECONDS);
+  const [idleSecondsRemaining, setIdleSecondsRemaining] = useState<number>(60);
   const [stayingSignedIn, setStayingSignedIn] = useState<boolean>(false);
+
+  const idleTimeoutSeconds = resolveIdleTimeoutSeconds(user);
+  const idleWarningSeconds = Math.min(
+    parsePositiveSeconds(import.meta.env.VITE_STAFF_IDLE_WARNING_SECONDS, 60),
+    Math.max(1, idleTimeoutSeconds - 1),
+  );
+  const idleTimeoutMs = idleTimeoutSeconds * 1000;
+  const idleWarningMs = idleWarningSeconds * 1000;
+  const idleWarnAtMs = Math.max(0, idleTimeoutMs - idleWarningMs);
+  const idleTimeoutMinutes = Math.max(1, Math.round(idleTimeoutSeconds / 60));
 
   const inFlightRef = useRef<Promise<void> | null>(null);
   const lastActivityAtRef = useRef<number>(Date.now());
@@ -141,7 +155,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     lastActivityAtRef.current = Date.now();
     lastThrottleAtRef.current = Date.now();
     setIdleWarningOpen(false);
-    setIdleSecondsRemaining(IDLE_WARNING_SECONDS);
+    setIdleSecondsRemaining(
+      Math.min(
+        parsePositiveSeconds(import.meta.env.VITE_STAFF_IDLE_WARNING_SECONDS, 60),
+        Math.max(1, resolveIdleTimeoutSeconds(profile) - 1),
+      ),
+    );
     setTimedOutReason(false);
     setLoggedOutExplicitly(false);
     setUser(profile);
@@ -169,15 +188,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       lastActivityAtRef.current = Date.now();
       lastThrottleAtRef.current = Date.now();
       setIdleWarningOpen(false);
-      setIdleSecondsRemaining(IDLE_WARNING_SECONDS);
+      setIdleSecondsRemaining(idleWarningSeconds);
     } catch {
       // 401 SESSION_IDLE_TIMEOUT handler redirects cleanly if already expired
     } finally {
       setStayingSignedIn(false);
     }
-  }, []);
+  }, [idleWarningSeconds]);
 
-  // Authenticated-staff sliding idle timer (15 minutes default, warning at T - 60s)
+  // Role-aware sliding idle timer (60m CASHIER, 15m ADMIN/DEVELOPER; warning at T - 60s)
   useEffect(() => {
     if (!user) {
       setIdleWarningOpen(false);
@@ -186,7 +205,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     lastActivityAtRef.current = Date.now();
     lastThrottleAtRef.current = Date.now();
-    const throttleMs = Math.min(1000, Math.max(100, Math.floor(IDLE_TIMEOUT_MS / 4)));
+    const throttleMs = Math.min(1000, Math.max(100, Math.floor(idleTimeoutMs / 4)));
 
     const onActivity = () => {
       if (idleWarningOpenRef.current) return;
@@ -207,15 +226,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.addEventListener(evt, onActivity, { passive: true });
     }
 
-    const tickIntervalMs = IDLE_TIMEOUT_MS <= 15_000 ? 200 : 1000;
+    const tickIntervalMs = idleTimeoutMs <= 15_000 ? 200 : 1000;
     const timer = window.setInterval(() => {
       const elapsed = Date.now() - lastActivityAtRef.current;
-      if (elapsed >= IDLE_TIMEOUT_MS) {
+      if (elapsed >= idleTimeoutMs) {
         void handleIdleTimeoutLogout();
         return;
       }
-      if (elapsed >= IDLE_WARN_AT_MS) {
-        const remainingSec = Math.max(1, Math.ceil((IDLE_TIMEOUT_MS - elapsed) / 1000));
+      if (elapsed >= idleWarnAtMs) {
+        const remainingSec = Math.max(1, Math.ceil((idleTimeoutMs - elapsed) / 1000));
         setIdleSecondsRemaining(remainingSec);
         if (!idleWarningOpenRef.current) {
           setIdleWarningOpen(true);
@@ -229,7 +248,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         window.removeEventListener(evt, onActivity);
       }
     };
-  }, [user, handleIdleTimeoutLogout]);
+  }, [user, idleTimeoutMs, idleWarnAtMs, handleIdleTimeoutLogout]);
 
   const loading = staffPortal ? checking || !hasCheckedSession : false;
 
@@ -273,8 +292,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       >
         <div data-testid="idle-timeout-modal" className="space-y-3 text-sm text-text-secondary">
           <p>
-            For counter and back-office security, inactive staff sessions expire automatically after
-            15 minutes.
+            For counter and back-office security, inactive staff sessions expire automatically after{' '}
+            {idleTimeoutMinutes} minutes.
           </p>
           <div className="rounded-md bg-status-warning-bg border border-status-warning-border px-4 py-3 text-status-warning-text flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wide">Time remaining</span>

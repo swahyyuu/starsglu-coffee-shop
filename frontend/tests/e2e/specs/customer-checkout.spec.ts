@@ -9,6 +9,7 @@ const UUID_V4_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[
 async function resetMockState(page: Page): Promise<void> {
   await page.evaluate(async () => {
     window.localStorage.clear();
+    window.sessionStorage.clear();
     await fetch('/api/v1/__mock/reset', { method: 'POST' });
   });
 }
@@ -47,14 +48,21 @@ test.describe('Customer Checkout, Coupon Picker, Slip Modal & /check-order (@moc
     await menu.proceedToPayment();
     await expect(page).toHaveURL(/\/checkout/);
 
-    // Verify inline validation when Table & Customer Name are omitted
+    // Verify inline validation when Table, Customer Name, and Red Notice availability checkbox are omitted
+    await expect(page.getByTestId('checkout-availability-notice')).toContainText(
+      'I have confirmed item availability with the customer',
+    );
     await checkout.submitOrder();
     await expect(page.getByText('Please select your table (T01–T20).')).toBeVisible();
     await expect(page.getByText('Please enter your name (1–60 characters).')).toBeVisible();
+    await expect(
+      page.getByText('Please confirm item availability before submitting your order.'),
+    ).toBeVisible();
 
-    // Fill Table T04 & Customer Name "Budi"
+    // Fill Table T04, Customer Name "Budi", and confirm red availability checkbox
     await checkout.selectTable('T04');
     await checkout.fillCustomerName('Budi');
+    await checkout.confirmAvailability();
 
     // Open Browse Coupons & apply STARS20 (20% off)
     await checkout.applyCoupon('STARS20');
@@ -88,9 +96,9 @@ test.describe('Customer Checkout, Coupon Picker, Slip Modal & /check-order (@moc
       tableCode: 'T04',
     });
 
-    // Verify cart cleared in localStorage upon 201
+    // Verify cart cleared in sessionStorage upon 201
     const storedAfterSubmit = await page.evaluate(() =>
-      window.localStorage.getItem('starsglu_guest_cart_v1'),
+      window.sessionStorage.getItem('starsglu_guest_cart_v1'),
     );
     const parsed = JSON.parse(storedAfterSubmit ?? '{}') as { items?: unknown[] };
     expect(parsed.items).toEqual([]);
@@ -143,20 +151,28 @@ test.describe('Customer Checkout, Coupon Picker, Slip Modal & /check-order (@moc
     await resetMockState(page);
     await menu.goto();
 
-    // Cart with only Cappuccino Latte (missing Pastries) -> PASTRYCOMBO is disabled in picker
+    // Cart with only Cappuccino Latte (Rp 32.000): STARS20 (min 50k) & PASTRYCOMBO (needs Pastries) are in Unavailable Coupons (To Use); FLASH10 is in Available Coupons (To Use)
     await menu.openProduct('Cappuccino Latte');
     await menu.configureAndAdd({ options: ['Hot', 'Regular'], qty: 1 });
     await menu.proceedToPayment();
     await expect(page).toHaveURL(/\/checkout/);
 
     await page.getByRole('button', { name: 'Browse Coupons', exact: true }).click();
-    const comboOption = page.getByTestId('coupon-option-PASTRYCOMBO');
+    const availableSection = page.getByTestId('available-coupons-section');
+    const unavailableSection = page.getByTestId('unavailable-coupons-section');
+    await expect(availableSection).toContainText('Available Coupons (To Use)');
+    await expect(unavailableSection).toContainText('Unavailable Coupons (To Use)');
+    await expect(availableSection.getByTestId('coupon-option-FLASH10')).toBeVisible();
+    await expect(unavailableSection.getByTestId('coupon-option-STARS20')).toContainText(
+      'Min. spend not met',
+    );
+    const comboOption = unavailableSection.getByTestId('coupon-option-PASTRYCOMBO');
     await expect(comboOption).toContainText('Combo requirements not met');
     await expect(comboOption).toContainText('Missing: 1× Pastries');
     await expect(comboOption.getByRole('button', { name: /Apply coupon PASTRYCOMBO/i })).toBeDisabled();
     await page.getByRole('button', { name: 'Close', exact: true }).click();
 
-    // Go back, add Butter Croissant (Pastries) -> PASTRYCOMBO becomes eligible and applies 15%
+    // Go back, add Butter Croissant (Pastries) -> PASTRYCOMBO moves into Available Coupons (To Use) and applies 15%
     await page.getByRole('link', { name: 'Back to Menu' }).click();
     await menu.quickAdd('Butter Croissant');
     await menu.proceedToPayment();
@@ -167,6 +183,25 @@ test.describe('Customer Checkout, Coupon Picker, Slip Modal & /check-order (@moc
     await expect(page.getByTestId('checkout-discount')).toHaveText('-Rp 8.400');
     await expect(page.getByTestId('checkout-service-charge')).toHaveText('Rp 2.000');
     await expect(page.getByTestId('checkout-total')).toHaveText('Rp 55.056');
+
+    // Submit using FLASH10 (max_uses: 1) -> exhausts quota so a follow-up checkout sees FLASH10 in Unavailable Coupons (To Use) with "Quota exhausted"
+    await checkout.selectTable('T04');
+    await checkout.fillCustomerName('Quota Test');
+    await checkout.applyCoupon('FLASH10');
+    await checkout.confirmAvailability();
+    await checkout.submitOrder();
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+
+    await page.getByRole('link', { name: 'Back to Menu' }).click();
+    await menu.quickAdd('Butter Croissant');
+    await menu.proceedToPayment();
+    await page.getByRole('button', { name: 'Browse Coupons', exact: true }).click();
+    const exhaustedOption = page
+      .getByTestId('unavailable-coupons-section')
+      .getByTestId('coupon-option-FLASH10');
+    await expect(exhaustedOption).toContainText('Quota exhausted');
+    await expect(exhaustedOption.getByRole('button', { name: /Apply coupon FLASH10/i })).toBeDisabled();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
   });
 
   test('@mock WCAG 2.1 AA axe-core check on /checkout and /check-order has 0 critical/serious violations', async ({

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Clock, Plus, Search, X } from 'lucide-react';
-import { formatIdr, type OrderDto, type OrderStatus } from '@starsglu/contracts';
+import { formatIdr, formatWibTime, type OrderDto, type OrderStatus } from '@starsglu/contracts';
 import { Button, EmptyState, Skeleton, StatusPill } from '../../shared/components';
 import { formatDestination } from '../../shared/destination';
 
@@ -76,6 +76,16 @@ export function OrderQueuePane({
       formatDestination(order.table_code).toLowerCase().includes(normalizedQuery)
     );
   });
+
+  const sortedOrders =
+    activeTab === 'PAID'
+      ? [...filteredOrders].sort((a, b) => {
+          const aTime = Date.parse(a.paid_at ?? a.created_at);
+          const bTime = Date.parse(b.paid_at ?? b.created_at);
+          if (aTime !== bTime) return aTime - bTime;
+          return Date.parse(a.created_at) - Date.parse(b.created_at);
+        })
+      : filteredOrders;
 
   return (
     <div className="space-y-4">
@@ -164,7 +174,7 @@ export function OrderQueuePane({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3" aria-busy="true">
           <Skeleton variant="kpi" count={4} />
         </div>
-      ) : filteredOrders.length === 0 ? (
+      ) : sortedOrders.length === 0 ? (
         <EmptyState
           title={`No orders in ${QUEUE_TABS.find((t) => t.status === activeTab)?.label ?? 'this queue'}`}
           description={
@@ -177,7 +187,7 @@ export function OrderQueuePane({
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {filteredOrders.map((order) => {
+          {sortedOrders.map((order) => {
             const isSelected = order.id === selectedOrderId;
             const displayCode = order.receipt_lookup_code ?? order.slip_code;
             const itemCount = order.items.reduce((sum, item) => sum + item.quantity, 0);
@@ -191,8 +201,9 @@ export function OrderQueuePane({
               <article
                 key={order.id}
                 data-testid={`queue-order-card-${order.id}`}
+                onClick={() => onSelectOrder(order.id)}
                 className={[
-                  'rounded-md bg-surface border p-4 transition-colors duration-150 flex flex-col justify-between gap-3',
+                  'rounded-md bg-surface border p-4 transition-colors duration-150 flex flex-col justify-between gap-3 cursor-pointer',
                   isSelected
                     ? 'border-storm-green ring-2 ring-vivid-cyan-200 bg-vivid-cyan-100/25'
                     : 'border-border-subtle hover:border-border-strong',
@@ -249,11 +260,23 @@ export function OrderQueuePane({
                         <Clock className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                         {formatExpiryCountdown(order.expires_at, nowMs)}
                       </span>
+                    ) : order.order_status === 'PAID' ? (
+                      <span
+                        data-testid={`paid-entry-time-${order.id}`}
+                        className="inline-flex items-center gap-1 text-xs font-mono font-semibold text-text-secondary tabular-nums"
+                        title="Entered Paid / Queue (WIB)"
+                      >
+                        <Clock className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                        Entered {formatWibTime(order.paid_at ?? order.created_at)} WIB
+                      </span>
                     ) : null}
 
                     <button
                       type="button"
-                      onClick={() => onSelectOrder(order.id)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectOrder(order.id);
+                      }}
                       className={[
                         'min-h-[34px] px-3 rounded-sm text-xs font-semibold border transition-colors duration-150 cursor-pointer',
                         isSelected
@@ -267,7 +290,10 @@ export function OrderQueuePane({
                     {order.order_status === 'WAITING_PAYMENT' ? (
                       <button
                         type="button"
-                        onClick={() => onEditOrderItems(order.id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onEditOrderItems(order.id);
+                        }}
                         className="min-h-[34px] px-2.5 rounded-sm text-xs font-semibold text-accent-text hover:bg-surface-subtle transition-colors duration-150 cursor-pointer"
                       >
                         Edit

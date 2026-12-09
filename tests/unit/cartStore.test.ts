@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   CART_STORAGE_KEY,
   CART_TTL_MS,
+  cleanupLegacyLocalStorageCart,
   createEmptyGuestCart,
   loadGuestCart,
   removeUnavailableFromCart,
@@ -146,4 +147,39 @@ test('removeUnavailableProducts removes only sold-out products and preserves val
   assert.equal(next.customerName, 'Budi');
   assert.equal(next.couponCode, 'STARS20');
   assert.equal(next.expiresAt, now + 1000 + CART_TTL_MS);
+});
+
+test('tab-isolated sessionStorage carts do not leak across tabs and legacy localStorage key is cleaned up (Item #5)', () => {
+  const now = 1_700_000_000_000;
+  const legacyLocalStorage = createMemoryStorage({
+    [CART_STORAGE_KEY]: JSON.stringify({
+      items: [SAMPLE_CAPPUCCINO_ITEM],
+      tableCode: 'T04',
+      customerName: 'Stale Guest',
+      couponCode: null,
+      expiresAt: now + CART_TTL_MS,
+    }),
+  });
+  const tabASessionStorage = createMemoryStorage();
+  const tabBSessionStorage = createMemoryStorage();
+
+  // Cleanup removes stale localStorage cart without affecting tab sessionStorage
+  cleanupLegacyLocalStorageCart(legacyLocalStorage);
+  assert.equal(legacyLocalStorage.getItem(CART_STORAGE_KEY), null);
+
+  // Tab A adds item; Tab B remains isolated and empty
+  saveGuestCart(
+    tabASessionStorage,
+    {
+      ...createEmptyGuestCart(now),
+      items: [SAMPLE_CAPPUCCINO_ITEM],
+      tableCode: 'T04',
+    },
+    now,
+  );
+
+  const tabARestored = loadGuestCart(tabASessionStorage, now + 5000);
+  const tabBRestored = loadGuestCart(tabBSessionStorage, now + 5000);
+  assert.equal(tabARestored.items.length, 1);
+  assert.equal(tabBRestored.items.length, 0);
 });

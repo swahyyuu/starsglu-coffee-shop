@@ -10,6 +10,7 @@ import {
 } from '@starsglu/contracts';
 import { AppError } from '../../infra/errors.js';
 import { requireStaffRole } from '../auth/auth.guard.js';
+import { cancelUnpaidOrder } from './cashierOrders.service.js';
 import { loadOrdersByIds } from './orders.service.js';
 
 const WIB_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
@@ -218,6 +219,22 @@ export async function adminOrdersRoutes(app: FastifyInstance): Promise<void> {
       }));
 
       return reply.code(200).send(logs);
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/admin/orders/:id/cancel',
+    { preHandler: adminOnly },
+    async (request, reply) => {
+      const { pool, redis } = app.starsgluInfra;
+      const updated = await cancelUnpaidOrder(
+        pool,
+        redis,
+        request.staffUser!,
+        request.params.id,
+        request.body,
+      );
+      return reply.code(200).send(updated);
     },
   );
 }

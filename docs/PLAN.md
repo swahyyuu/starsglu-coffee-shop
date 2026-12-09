@@ -1089,3 +1089,24 @@ Locked V1.1 business rules shared across all Stage 2.5 batches:
 - [x] **16.** Admin Sales PDF export reconciliation updates
 - [x] **17.** `DEVELOPER` audit/system view polish & staff edit audit coverage (`003_staff_audit_logs.sql`, `GET /api/v1/admin/staff/audit`, `0` console `404`s)
 - [x] **18.** Full Stage 2.5 Playwright `@live` (`8/8`) + `@mock` (`44/44`) + `axe-core` WCAG 2.1 AA + incremental `/graphify` zero-cycle gate (`0` cycles, `0` boundary violations) + `/ponytail-audit` & `AGENTS.md` sync
+
+### Batch 2.5E — V1.1 Enhancement Backlog (`#5, #9, #10, #12, #13, #15, #16, #17, #18, #19, #27`)
+- [x] **#5.** Tab-isolated guest cart store (`sessionStorage` + cleanup stale `localStorage` cart key on mount)
+- [x] **#9.** Remove redundant gear/settings icon button next to `+` in Cashier `Edit / Walk-in Catalog`
+- [x] **#10.** Remove `Counter` (`COUNTER`) from selectable walk-in/table destination options in Cashier POS and MSW/backend selectable lists (keep legacy display fallback)
+- [x] **#12.** Display `Entered HH:MM WIB` on every `Paid / Queue` order card and enforce strict FIFO ordering (`paid_at ASC, created_at ASC`)
+- [x] **#13.** Allow clicking any order in `Ready` and `Completed Today` to inspect full read-only details (items, options, customer notes, destination, `SGC-XXXXXX`, totals) while restricting `"View / Print Thermal Receipt"` to `Paid / Queue`
+- [x] **#15.** Remove `K` shortcut badge inside the `Edit / Walk-in Catalog` search bar
+- [x] **#16.** Split coupons into `Available Coupons (To Use)` and `Unavailable Coupons (To Use)` with clear unmet-reason badges in Customer Checkout & Cashier POS
+- [x] **#17.** Add backend `PaymentGatewayAdapter` (`createQrisCharge`) with local V1 QRIS generator and Walk-In Customer QR Modal/Panel (QRIS Payment QR + Live Order Status QR)
+- [x] **#18.** Authorize `CASHIER`, `ADMIN`, and `DEVELOPER` to cancel/remove `WAITING_PAYMENT` orders only (`409 ORDER_IMMUTABLE` for paid/active/completed), with confirmation dialog, atomic coupon quota restore, and audit logging
+- [x] **#19.** Update `CheckoutPage` confirmation checkbox text to `"I have confirmed item availability with the customer"` inside a high-contrast WCAG AA red notice box
+- [x] **#27.** Make sliding idle timeout role-aware: `60 minutes` (`3600s`, warn at `59m`) for `CASHIER`, `15 minutes` (`900s`, warn at `14m`) for `ADMIN` & `DEVELOPER`
+
+*(Verified Batch 2.5E: `15/15` unit tests, `7/7` backend Vitest files / `43/43` tests, `typecheck`/`lint`/`build` across `shared/`, `backend/`, `frontend/`, `46/46` Playwright `@mock`, and `8/8` Playwright `@live` (`USE_MOCKS=false`).)*
+
+### Batch 2.5F — Queued V1.1 Enhancement Backlog (`#2, #3, #4, #6, #7, #8, #11, #14, #20, #21, #22, #23, #24, #25, #26`)
+- [ ] **#2, #3, #4, #6, #7, #8, #11, #14, #20, #21, #22, #23, #24, #25, #26.** Queued for Batch 2.5F
+
+### Batch 2.5G — Queued V1.1 Enhancement Backlog (`#1`)
+- [ ] **#1.** Queued for Batch 2.5G

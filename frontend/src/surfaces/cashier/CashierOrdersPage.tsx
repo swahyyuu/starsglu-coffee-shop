@@ -21,6 +21,7 @@ import { OrderQueuePane, type QueueTabStatus } from './OrderQueuePane';
 import { PosCatalogPane, type PosCatalogAddItemPayload } from './PosCatalogPane';
 import { ReceiptPaymentPanel, type WalkInDraftState } from './ReceiptPaymentPanel';
 import { ThermalReceiptPrintView } from './ThermalReceiptPrintView';
+import { WalkInQrModal } from './WalkInQrModal';
 import { useOrderStream } from './useOrderStream';
 
 function playNewOrderChime() {
@@ -88,6 +89,7 @@ export function CashierOrdersPage() {
 
   const [receiptInvoice, setReceiptInvoice] = useState<InvoiceDto | null>(null);
   const [receiptModalOpen, setReceiptModalOpen] = useState(false);
+  const [walkInQrOrder, setWalkInQrOrder] = useState<OrderDto | null>(null);
 
   const fetchOrders = useCallback(async () => {
     try {
@@ -194,7 +196,7 @@ export function CashierOrdersPage() {
     setPanelError(null);
     setWalkInDraft({
       customerName: 'Walk-In Guest',
-      tableCode: 'COUNTER',
+      tableCode: 'TAKE_AWAY',
       couponCode: null,
       paymentMethod: 'CASH',
       items: [],
@@ -208,6 +210,7 @@ export function CashierOrdersPage() {
     setWalkInDraft(null);
     setPanelError(null);
     setReceiptModalOpen(false);
+    setWalkInQrOrder(null);
   };
 
   const handleSwitchPane = (pane: CashierActivePane) => {
@@ -367,7 +370,7 @@ export function CashierOrdersPage() {
     setPanelError(null);
     setWalkInDraft({
       customerName: 'Walk-In Guest',
-      tableCode: 'COUNTER',
+      tableCode: 'TAKE_AWAY',
       couponCode: null,
       paymentMethod: 'CASH',
       items: [
@@ -411,6 +414,7 @@ export function CashierOrdersPage() {
       setSelectedOrderId(created.id);
       setActiveQueueTab('WAITING_PAYMENT');
       setActivePane('queue');
+      setWalkInQrOrder(created);
       void fetchCatalogAndCoupons();
     } catch (err) {
       setPanelError(err instanceof Error ? err.message : 'Unable to create walk-in order.');
@@ -466,11 +470,11 @@ export function CashierOrdersPage() {
         }),
       });
       setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
-      if (nextStatus !== 'CANCELLED') {
-        setActiveQueueTab(nextStatus);
-      }
       if (nextStatus === 'CANCELLED') {
+        setSelectedOrderId((prev) => (prev === updated.id ? null : prev));
         void fetchCatalogAndCoupons();
+      } else {
+        setActiveQueueTab(nextStatus);
       }
     } catch (err) {
       setPanelError(err instanceof Error ? err.message : 'Unable to update order status.');
@@ -593,6 +597,7 @@ export function CashierOrdersPage() {
             onVerifyPayment={handleVerifyPayment}
             onTransitionStatus={handleTransitionStatus}
             onOpenReceipt={handleOpenReceipt}
+            onOpenCustomerQr={(o) => setWalkInQrOrder(o)}
           />
         }
       />
@@ -601,6 +606,12 @@ export function CashierOrdersPage() {
         open={receiptModalOpen}
         invoice={receiptInvoice}
         onClose={() => setReceiptModalOpen(false)}
+      />
+
+      <WalkInQrModal
+        open={Boolean(walkInQrOrder)}
+        order={walkInQrOrder}
+        onClose={() => setWalkInQrOrder(null)}
       />
     </>
   );

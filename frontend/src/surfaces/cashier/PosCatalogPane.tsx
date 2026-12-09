@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Minus, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
+import { Check, Minus, Plus, Search, X } from 'lucide-react';
 import {
   formatIdr,
   type CategoryDto,
@@ -338,7 +338,7 @@ export function PosCatalogPane({
         )}
       </div>
 
-      {/* Top Search Bar with Keyboard Shortcut Hint (Matching Cashier Reference) */}
+      {/* Top Search Bar */}
       <div className="relative">
         <Search
           className="w-4 h-4 text-text-muted absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -352,24 +352,18 @@ export function PosCatalogPane({
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Search menu items, categories, or flavor notes..."
           aria-label="Search POS catalog"
-          className="w-full h-12 rounded-full bg-surface border border-border-strong pl-11 pr-24 text-sm text-text-primary placeholder:text-text-muted focus:border-storm-green"
+          className="w-full h-12 rounded-full bg-surface border border-border-strong pl-11 pr-12 text-sm text-text-primary placeholder:text-text-muted focus:border-storm-green"
         />
         {searchQuery ? (
           <button
             type="button"
             onClick={() => setSearchQuery('')}
             aria-label="Clear catalog search"
-            className="absolute right-14 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full inline-flex items-center justify-center text-text-muted hover:bg-surface-subtle hover:text-text-primary cursor-pointer"
+            className="absolute right-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full inline-flex items-center justify-center text-text-muted hover:bg-surface-subtle hover:text-text-primary cursor-pointer"
           >
             <X className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
           </button>
         ) : null}
-        <kbd
-          aria-hidden="true"
-          className="hidden sm:inline-flex items-center rounded-sm border border-border-subtle bg-surface-subtle px-2 py-0.5 font-mono text-[11px] font-semibold text-text-muted absolute right-4 top-1/2 -translate-y-1/2"
-        >
-          ⌘K
-        </kbd>
       </div>
 
       {/* Horizontal Category Summary Cards */}
@@ -525,17 +519,6 @@ export function PosCatalogPane({
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
-                    {product.option_groups.length > 0 && product.is_available ? (
-                      <button
-                        type="button"
-                        onClick={() => openOptionModal(product)}
-                        aria-label={`Customize options for ${product.name}`}
-                        className="w-8 h-8 rounded-full border border-border-strong bg-surface text-text-secondary hover:bg-surface-subtle hover:text-text-primary inline-flex items-center justify-center cursor-pointer"
-                      >
-                        <SlidersHorizontal className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
-                      </button>
-                    ) : null}
-
                     <Button
                       variant="quick-add"
                       disabled={!product.is_available}

@@ -541,4 +541,54 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
     expect(logs.some((entry) => entry.action === 'STAFF_CREATED_PENDING_OTP')).toBe(true);
     expect(logs.some((entry) => entry.action === 'STAFF_EMAIL_OTP_VERIFIED')).toBe(true);
   });
+
+  it('enforces role-aware idle timeout defaults: 60 minutes (3600s) for CASHIER and 15 minutes (900s) for ADMIN/DEVELOPER (Item #27)', async () => {
+    const prevIdleEnv = process.env.STAFF_IDLE_TIMEOUT_SECONDS;
+    const prevCashierEnv = process.env.CASHIER_IDLE_TIMEOUT_SECONDS;
+    const prevAdminEnv = process.env.ADMIN_IDLE_TIMEOUT_SECONDS;
+    delete process.env.STAFF_IDLE_TIMEOUT_SECONDS;
+    delete process.env.CASHIER_IDLE_TIMEOUT_SECONDS;
+    delete process.env.ADMIN_IDLE_TIMEOUT_SECONDS;
+
+    try {
+      const cashierLogin = await fetch(`${baseUrl}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ username: 'cashier', password: 'StarsGluCashier#2026' }),
+      });
+      expect(cashierLogin.status).toBe(200);
+      const cashierBody = (await cashierLogin.json()) as { idle_timeout_seconds?: number };
+      expect(cashierBody.idle_timeout_seconds).toBe(3_600);
+      const cashierSid = extractSetCookieHeader(cashierLogin).split('=')[1]!;
+      const cashierTtl = await redis.client.ttl(`staff:session:idle:${cashierSid}`);
+      expect(cashierTtl).toBeGreaterThan(3_500);
+      expect(cashierTtl).toBeLessThanOrEqual(3_600);
+
+      const adminLogin = await fetch(`${baseUrl}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ username: 'admin', password: 'StarsGluAdmin#2026' }),
+      });
+      expect(adminLogin.status).toBe(200);
+      const adminBody = (await adminLogin.json()) as { idle_timeout_seconds?: number };
+      expect(adminBody.idle_timeout_seconds).toBe(900);
+      const adminSid = extractSetCookieHeader(adminLogin).split('=')[1]!;
+      const adminTtl = await redis.client.ttl(`staff:session:idle:${adminSid}`);
+      expect(adminTtl).toBeGreaterThan(850);
+      expect(adminTtl).toBeLessThanOrEqual(900);
+
+      const devLogin = await fetch(`${baseUrl}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ username: 'developer', password: 'StarsGluDev#2026' }),
+      });
+      expect(devLogin.status).toBe(200);
+      const devBody = (await devLogin.json()) as { idle_timeout_seconds?: number };
+      expect(devBody.idle_timeout_seconds).toBe(900);
+    } finally {
+      if (prevIdleEnv !== undefined) process.env.STAFF_IDLE_TIMEOUT_SECONDS = prevIdleEnv;
+      if (prevCashierEnv !== undefined) process.env.CASHIER_IDLE_TIMEOUT_SECONDS = prevCashierEnv;
+      if (prevAdminEnv !== undefined) process.env.ADMIN_IDLE_TIMEOUT_SECONDS = prevAdminEnv;
+    }
+  });
 });

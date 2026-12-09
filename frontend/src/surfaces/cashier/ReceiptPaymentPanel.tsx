@@ -18,9 +18,11 @@ import {
   calculateCouponDiscountIdr,
   calculateOrderTotals,
   evaluateCouponConditions,
+  evaluateCouponEligibility,
   formatIdr,
   type CouponConditionCartItem,
   type CouponDto,
+  type CouponEligibilityEvaluation,
   type OrderDto,
   type OrderItemInput,
   type OrderStatus,
@@ -95,6 +97,142 @@ export interface ReceiptPaymentPanelProps {
     cancelReason?: string,
   ) => void | Promise<void>;
   onOpenReceipt: (order: OrderDto) => void;
+  onOpenCustomerQr?: (order: OrderDto) => void;
+}
+
+interface CategorizedCouponEntry {
+  coupon: CouponDto;
+  evaluation: CouponEligibilityEvaluation;
+}
+
+function PosCouponPicker({
+  selectId,
+  label,
+  selectedCode,
+  activeCoupons,
+  subtotalIdr,
+  cartItems,
+  disabled,
+  onChangeCode,
+}: {
+  selectId: string;
+  label: string;
+  selectedCode: string | null;
+  activeCoupons: CouponDto[];
+  subtotalIdr: number;
+  cartItems: CouponConditionCartItem[];
+  disabled?: boolean;
+  onChangeCode: (code: string) => void;
+}) {
+  const evaluated: CategorizedCouponEntry[] = activeCoupons.map((coupon) => ({
+    coupon,
+    evaluation: evaluateCouponEligibility(coupon, subtotalIdr, cartItems),
+  }));
+  const available = evaluated.filter((entry) => entry.evaluation.eligible);
+  const unavailable = evaluated.filter((entry) => !entry.evaluation.eligible);
+
+  const formatCouponDiscountText = (coupon: CouponDto) =>
+    coupon.discount_type === 'PERCENT'
+      ? `${coupon.discount_value}%`
+      : formatIdr(coupon.discount_value);
+
+  return (
+    <div className="space-y-2">
+      <label htmlFor={selectId} className="block text-xs font-semibold text-text-secondary">
+        {label}
+      </label>
+      <select
+        id={selectId}
+        disabled={disabled}
+        value={selectedCode ?? ''}
+        onChange={(e) => onChangeCode(e.target.value)}
+        className="w-full h-9 rounded-sm border border-border-strong bg-surface px-2.5 text-xs font-medium text-text-primary cursor-pointer"
+      >
+        <option value="">No coupon applied</option>
+        {available.length > 0 ? (
+          <optgroup label="Available Coupons (To Use)">
+            {available.map(({ coupon }) => (
+              <option key={coupon.id} value={coupon.code}>
+                {coupon.code} ({formatCouponDiscountText(coupon)}
+                {coupon.min_subtotal_idr > 0 ? ` · min ${formatIdr(coupon.min_subtotal_idr)}` : ''}
+                {coupon.conditions_json.length > 0 ? ' · Combo T&C' : ''})
+              </option>
+            ))}
+          </optgroup>
+        ) : null}
+        {unavailable.length > 0 ? (
+          <optgroup label="Unavailable Coupons (To Use)">
+            {unavailable.map(({ coupon, evaluation }) => (
+              <option
+                key={coupon.id}
+                value={coupon.code}
+                disabled={selectedCode !== coupon.code}
+              >
+                {coupon.code} ({formatCouponDiscountText(coupon)}) — {evaluation.reason_badge}
+              </option>
+            ))}
+          </optgroup>
+        ) : null}
+      </select>
+
+      {evaluated.length > 0 ? (
+        <div className="space-y-1.5 text-[11px]" data-testid="pos-coupon-categories">
+          <div data-testid="pos-available-coupons">
+            <p className="font-semibold text-text-secondary mb-1">
+              Available Coupons (To Use) ({available.length})
+            </p>
+            {available.length === 0 ? (
+              <p className="text-text-muted">No eligible coupons for current items.</p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {available.map(({ coupon }) => {
+                  const isSelected = selectedCode === coupon.code;
+                  return (
+                    <button
+                      key={coupon.id}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => onChangeCode(isSelected ? '' : coupon.code)}
+                      className={[
+                        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-semibold cursor-pointer disabled:opacity-60',
+                        isSelected
+                          ? 'bg-storm-green text-text-inverse border-storm-green'
+                          : 'bg-status-success-bg text-status-success-text border-status-success-border hover:bg-status-success-border/40',
+                      ].join(' ')}
+                    >
+                      <span className="font-mono">{coupon.code}</span>
+                      <span>· {formatCouponDiscountText(coupon)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {unavailable.length > 0 ? (
+            <div data-testid="pos-unavailable-coupons">
+              <p className="font-semibold text-text-secondary mb-1">
+                Unavailable Coupons (To Use) ({unavailable.length})
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {unavailable.map(({ coupon, evaluation }) => (
+                  <span
+                    key={coupon.id}
+                    data-testid={`pos-unavailable-coupon-${coupon.code}`}
+                    className="inline-flex items-center gap-1 rounded-full border border-status-warning-border bg-status-warning-bg px-2 py-0.5 text-status-warning-text"
+                    title={evaluation.reason_detail ?? evaluation.reason_badge ?? undefined}
+                  >
+                    <span className="font-mono font-semibold">{coupon.code}</span>
+                    <span>· {evaluation.reason_badge}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 function formatCountdown(expiresAtIso: string, nowMs: number): string {
@@ -131,10 +269,11 @@ export function ReceiptPaymentPanel({
   onVerifyPayment,
   onTransitionStatus,
   onOpenReceipt,
+  onOpenCustomerQr,
 }: ReceiptPaymentPanelProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [customerNameDraft, setCustomerNameDraft] = useState('');
-  const [tableCodeDraft, setTableCodeDraft] = useState('COUNTER');
+  const [tableCodeDraft, setTableCodeDraft] = useState('TAKE_AWAY');
   const [itemEditHint, setItemEditHint] = useState<string | null>(null);
 
   // Payment settlement controls (always start fresh per order — cash input never pre-filled)
@@ -151,7 +290,7 @@ export function ReceiptPaymentPanel({
 
   const orderId = order?.id ?? null;
   const orderCustomerName = order?.customer_name ?? '';
-  const orderTableCode = order?.table_code ?? 'COUNTER';
+  const orderTableCode = order?.table_code ?? 'TAKE_AWAY';
   const orderInitialPaymentMethod = order?.payment_method ?? 'CASH';
 
   useEffect(() => {
@@ -176,7 +315,7 @@ export function ReceiptPaymentPanel({
   useEffect(() => {
     if (!orderId) {
       setCustomerNameDraft('');
-      setTableCodeDraft('COUNTER');
+      setTableCodeDraft('TAKE_AWAY');
       return;
     }
     setCustomerNameDraft(orderCustomerName);
@@ -200,11 +339,15 @@ export function ReceiptPaymentPanel({
   }, [products]);
 
   const allTableOptions = useMemo(() => {
-    const codes = new Set<string>(['COUNTER', 'TAKE_AWAY']);
+    const codes = new Set<string>(['TAKE_AWAY']);
     for (const t of tables) {
-      if (t.is_active) codes.add(t.table_code);
+      if (t.is_active && t.table_code !== 'COUNTER') {
+        codes.add(t.table_code);
+      }
     }
-    if (order?.table_code) codes.add(order.table_code);
+    if (order?.table_code && order.table_code !== 'COUNTER') {
+      codes.add(order.table_code);
+    }
     return Array.from(codes);
   }, [tables, order?.table_code]);
 
@@ -427,47 +570,20 @@ export function ReceiptPaymentPanel({
 
         {/* Walk-In Coupon Selector */}
         <div>
-          <label
-            htmlFor="walkin-coupon-select"
-            className="block text-xs font-semibold text-text-secondary mb-1"
-          >
-            Coupon (Optional)
-          </label>
-          <select
-            id="walkin-coupon-select"
-            value={walkInDraft.couponCode ?? ''}
-            onChange={(e) =>
+          <PosCouponPicker
+            selectId="walkin-coupon-select"
+            label="Coupon (Optional)"
+            selectedCode={walkInDraft.couponCode}
+            activeCoupons={activeCoupons}
+            subtotalIdr={draftSubtotal}
+            cartItems={draftCartItems}
+            onChangeCode={(code) =>
               onUpdateWalkInDraft((prev) => ({
                 ...prev,
-                couponCode: e.target.value ? e.target.value : null,
+                couponCode: code ? code : null,
               }))
             }
-            className="w-full h-10 rounded-sm border border-border-strong bg-surface px-2.5 text-xs font-medium text-text-primary cursor-pointer"
-          >
-            <option value="">No coupon</option>
-            {activeCoupons.map((coupon) => {
-              const condEval = evaluateCouponConditions(coupon.conditions_json, draftCartItems);
-              const eligible = draftSubtotal >= coupon.min_subtotal_idr && condEval.eligible;
-              return (
-                <option
-                  key={coupon.id}
-                  value={coupon.code}
-                  disabled={!eligible}
-                >
-                  {coupon.code} (
-                  {coupon.discount_type === 'PERCENT'
-                    ? `${coupon.discount_value}%`
-                    : formatIdr(coupon.discount_value)}
-                  {coupon.min_subtotal_idr > 0
-                    ? ` · min ${formatIdr(coupon.min_subtotal_idr)}`
-                    : ''}
-                  {coupon.conditions_json.length > 0 ? ' · Combo T&C' : ''}
-                  {!condEval.eligible ? ' — unmet' : ''}
-                  )
-                </option>
-              );
-            })}
-          </select>
+          />
           {draftCoupon?.terms_description ? (
             <p className="mt-1 text-[11px] text-text-secondary">{draftCoupon.terms_description}</p>
           ) : null}
@@ -739,7 +855,7 @@ export function ReceiptPaymentPanel({
       className="rounded-lg bg-surface border border-border-subtle p-4 sm:p-5 space-y-4"
     >
       <h2 className="sr-only">Receipt and Payment Inspector</h2>
-      {/* Header: Slip / SGC ID + Status Pill + New Walk-In */}
+      {/* Header: Slip / SGC ID + Status Pill + Customer QR */}
       <div className="flex items-start justify-between gap-2 pb-3 border-b border-border-subtle">
         <div className="min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
@@ -762,6 +878,16 @@ export function ReceiptPaymentPanel({
             </p>
           ) : null}
         </div>
+        {isUnpaid && onOpenCustomerQr ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => onOpenCustomerQr(order)}
+            leftIcon={<QrCode className="w-3.5 h-3.5" aria-hidden="true" />}
+          >
+            Customer QR
+          </Button>
+        ) : null}
       </div>
 
       {panelError ? (
@@ -819,6 +945,11 @@ export function ReceiptPaymentPanel({
               }}
               className="w-full h-10 rounded-sm border border-border-strong bg-surface px-2.5 text-sm font-semibold text-text-primary cursor-pointer"
             >
+              {order.table_code === 'COUNTER' ? (
+                <option value="COUNTER" disabled>
+                  Counter (Legacy)
+                </option>
+              ) : null}
               {allTableOptions.map((code) => (
                 <option key={code} value={code}>
                   {formatDestination(code)}
@@ -969,48 +1100,16 @@ export function ReceiptPaymentPanel({
 
       {/* Unpaid Coupon Switcher */}
       {isUnpaid ? (
-        <div>
-          <label
-            htmlFor="pos-order-coupon"
-            className="block text-xs font-semibold text-text-secondary mb-1"
-          >
-            Coupon Code
-          </label>
-          <select
-            id="pos-order-coupon"
-            disabled={submitting}
-            value={order.coupon_code_snapshot ?? ''}
-            onChange={(e) => handleCouponChange(e.target.value)}
-            className="w-full h-9 rounded-sm border border-border-strong bg-surface px-2.5 text-xs font-medium text-text-primary cursor-pointer"
-          >
-            <option value="">No coupon applied</option>
-            {activeCoupons.map((coupon) => {
-              const condEval = evaluateCouponConditions(
-                coupon.conditions_json,
-                orderCartItemsForCoupon,
-              );
-              const eligible = order.subtotal_idr >= coupon.min_subtotal_idr && condEval.eligible;
-              return (
-                <option
-                  key={coupon.id}
-                  value={coupon.code}
-                  disabled={!eligible && order.coupon_code_snapshot !== coupon.code}
-                >
-                  {coupon.code} (
-                  {coupon.discount_type === 'PERCENT'
-                    ? `${coupon.discount_value}%`
-                    : formatIdr(coupon.discount_value)}
-                  {coupon.min_subtotal_idr > 0
-                    ? ` · min ${formatIdr(coupon.min_subtotal_idr)}`
-                    : ''}
-                  {coupon.conditions_json.length > 0 ? ' · Combo T&C' : ''}
-                  {!condEval.eligible ? ' — unmet' : ''}
-                  )
-                </option>
-              );
-            })}
-          </select>
-        </div>
+        <PosCouponPicker
+          selectId="pos-order-coupon"
+          label="Coupon Code"
+          selectedCode={order.coupon_code_snapshot}
+          activeCoupons={activeCoupons}
+          subtotalIdr={order.subtotal_idr}
+          cartItems={orderCartItemsForCoupon}
+          disabled={submitting}
+          onChangeCode={handleCouponChange}
+        />
       ) : null}
 
       {/* Live Receipt Totals Breakdown */}

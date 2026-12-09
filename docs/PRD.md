@@ -401,4 +401,27 @@ Stage 2.5 introduces five locked V1.1 business-rule deltas rolled out incrementa
   - `ADMIN`: `/admin/*` and `/api/v1/admin/*` only (`403` on `/api/v1/cashier/*`; redirected to `/admin/dashboard`; cannot create, edit, deactivate, or reset passwords of `DEVELOPER` accounts).
   - `DEVELOPER`: Full access to `/cashier/*`, `/admin/*`, and all audit/system views, with an exclusive UI surface switcher.
 - **D1 — Strict URL/Param Canonicalization (`Batch 2.5C`):** Reject/strip vague, invalid, or custom-typed URL/query parameters via `replace` navigation back to the clean canonical route (preserving only allowlisted params such as valid `?table=T01..T20` on `/menu`), and reset search/filter state cleanly on page refresh.
-- **E1 — 15-Minute Inactivity Auto-Logout (`Batch 2.5A`):** 15-minute (`900s`, env-configurable) sliding idle timeout enforced in Redis and the staff frontend (`T - 60s` accessible warning modal with "Stay Signed In" -> auto-logout -> `/login?reason=timeout`) for `CASHIER`, `ADMIN`, and `DEVELOPER`.
+- **E1 — Role-Aware Inactivity Auto-Logout (`Batch 2.5A` → `Batch 2.5E #27`):** Sliding idle timeout enforced in Redis and the staff frontend (`T - 60s` accessible warning modal with "Stay Signed In" -> auto-logout -> `/login?reason=timeout`): **`60 minutes` (`3600s`)** for `CASHIER` and **`15 minutes` (`900s`)** for `ADMIN` and `DEVELOPER`.
+
+---
+
+## 10. V1.1 Enhancement Backlog (`#1–#27`)
+
+### Batch 2.5E — Customer Session Isolation, POS Cleanup, Coupon Split, Walk-In QR & Role-Aware Timeout
+- **#5 — Tab-Isolated Guest Cart Store:** Persist guest cart in `sessionStorage` (cleaning up any stale `localStorage` cart key on mount) so each browser tab starts with an isolated customer session while same-tab refreshes and `/menu -> /checkout` transitions keep the tab's cart intact.
+- **#9 — Cashier Catalog Gear Button Removal:** Remove the redundant gear/settings customization icon button next to `+` on product cards in Cashier's `Edit / Walk-in Catalog` (keep only the `+` add-to-cart control).
+- **#10 — Remove `Counter` Walk-In Destination:** Remove `Counter` (`COUNTER`) from selectable walk-in/table destination lists in Cashier POS and backend/MSW selectable lists so only `Take Away` (`TAKE_AWAY`) and active tables (`T01`, `T02`, ...) are offered (retaining display label fallback for historical `COUNTER` records).
+- **#12 — Cashier `Paid / Queue` FIFO Timestamps:** Display exact WIB entry time (`Entered HH:MM WIB`) on every `Paid / Queue` card and enforce strict FIFO ordering (`paid_at ASC, created_at ASC`).
+- **#13 — Cashier `Ready` & `Completed Today` Inspection:** Allow Cashiers to click any order in `Ready` and `Completed Today` to inspect full read-only order details (line items, options, customer item notes, destination, `SGC-XXXXXX` code, totals) while keeping `"View / Print Thermal Receipt"` strictly restricted to `Paid / Queue`.
+- **#15 — Cashier Catalog `K` Badge Removal:** Remove the `⌘K`/`K` shortcut badge inside the search input of Cashier's `Edit / Walk-in Catalog`.
+- **#16 — Split Coupon Availability (`Available` vs `Unavailable`):** In Customer Checkout and Cashier POS coupon pickers, separate active coupons into `Available Coupons (To Use)` (eligible & selectable) and `Unavailable Coupons (To Use)` (disabled with explicit unmet reason badge: minimum spend, unmet combo items, or quota exhausted).
+- **#17 — Gateway-Ready Scannable Customer QR on Walk-In Creation:** Define backend `PaymentGatewayAdapter` (`createQrisCharge(order)` returning `{ provider, qr_payload, expires_at, provider_ref }`) with a V1 local QRIS payload generator, and show a Walk-In Customer QR modal/panel containing QRIS Payment QR (when `QR` & `WAITING_PAYMENT`) and Live Order Status QR (`/check-order` + `SGC-XXXXXX`).
+- **#18 — Cashier/Admin Cancel Unpaid (`WAITING_PAYMENT`) Order Only:** Allow `CASHIER`, `ADMIN`, and `DEVELOPER` to cancel/remove an order ONLY when `order_status === 'WAITING_PAYMENT'` behind a mandatory confirmation dialog; reject `PAID`/`IN_PROGRESS`/`READY`/`COMPLETED` with `409 ORDER_IMMUTABLE`, restore coupon quota atomically, and log an immutable audit entry.
+- **#19 — Customer Checkout Red Notice Confirmation:** Add `"I have confirmed item availability with the customer"` checkbox inside a prominent high-contrast red notice box (WCAG 2.1 AA) on `CheckoutPage`.
+- **#27 — Role-Aware Cashier 1-Hour Idle Timeout:** Extend `CASHIER` sliding idle timeout to `60 minutes` (`3600s`, warning modal at `59m`), while keeping `ADMIN` & `DEVELOPER` at `15 minutes` (`900s`, warning modal at `14m`).
+
+### Batch 2.5F — Queued V1.1 Enhancements (`#2, #3, #4, #6, #7, #8, #11, #14, #20, #21, #22, #23, #24, #25, #26`)
+- Tracked enhancement items `#2, #3, #4, #6, #7, #8, #11, #14, #20, #21, #22, #23, #24, #25, #26` deferred to Batch 2.5F.
+
+### Batch 2.5G — Queued V1.1 Enhancement (`#1`)
+- Tracked enhancement item `#1` deferred to Batch 2.5G.

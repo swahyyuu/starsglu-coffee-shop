@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   Check,
   ChefHat,
@@ -43,6 +43,7 @@ function getStepIndex(status: OrderStatus): number {
 }
 
 export function CheckOrderPage() {
+  const location = useLocation();
   const [codeInput, setCodeInput] = useState('');
   const [formatError, setFormatError] = useState<string | null>(null);
   const [lookupError, setLookupError] = useState<{
@@ -103,6 +104,15 @@ export function CheckOrderPage() {
 
   const trackingCode = order ? (order.receipt_lookup_code ?? order.slip_code) : null;
   const shouldPoll = Boolean(order && ACTIVE_POLL_STATUSES.includes(order.order_status));
+
+  useEffect(() => {
+    const paramCode = new URLSearchParams(location.search).get('code')?.trim().toUpperCase();
+    if (paramCode && SGC_CODE_REGEX.test(paramCode)) {
+      setCodeInput(paramCode);
+      setFormatError(null);
+      void fetchOrderStatus(paramCode, false);
+    }
+  }, [location.search, fetchOrderStatus]);
 
   useEffect(() => {
     if (!trackingCode || !shouldPoll) return;

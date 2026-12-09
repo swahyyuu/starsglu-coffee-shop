@@ -8,13 +8,23 @@ import type { ObjectStorage } from '../../infra/minio.js';
 
 export const STAFF_SESSION_COOKIE = 'starsglu_staff_sid';
 export const STAFF_SESSION_TTL_SECONDS = 43_200; // 12 hours max sliding session TTL
-export const DEFAULT_STAFF_IDLE_TIMEOUT_SECONDS = 900; // 15 minutes idle timeout
+export const DEFAULT_ADMIN_IDLE_TIMEOUT_SECONDS = 900; // 15 minutes for ADMIN & DEVELOPER
+export const DEFAULT_CASHIER_IDLE_TIMEOUT_SECONDS = 3_600; // 60 minutes (1 hour) for CASHIER
+export const DEFAULT_STAFF_IDLE_TIMEOUT_SECONDS = DEFAULT_ADMIN_IDLE_TIMEOUT_SECONDS;
 
-export function getStaffIdleTimeoutSeconds(): number {
-  const raw = process.env.STAFF_IDLE_TIMEOUT_SECONDS;
-  if (!raw) return DEFAULT_STAFF_IDLE_TIMEOUT_SECONDS;
+export function getStaffIdleTimeoutSeconds(role?: StaffRole): number {
+  const roleEnv =
+    role === 'CASHIER'
+      ? process.env.CASHIER_IDLE_TIMEOUT_SECONDS
+      : process.env.ADMIN_IDLE_TIMEOUT_SECONDS;
+  const raw = roleEnv ?? process.env.STAFF_IDLE_TIMEOUT_SECONDS;
+  const fallback =
+    role === 'CASHIER'
+      ? DEFAULT_CASHIER_IDLE_TIMEOUT_SECONDS
+      : DEFAULT_ADMIN_IDLE_TIMEOUT_SECONDS;
+  if (!raw) return fallback;
   const parsed = Number(raw);
-  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : DEFAULT_STAFF_IDLE_TIMEOUT_SECONDS;
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
 }
 
 export interface RequireStaffRoleOptions {
@@ -153,13 +163,14 @@ export function requireStaffRole(
       throw new AppError(401, 'UNAUTHENTICATED', 'Staff account is not active.');
     }
 
-    // Refresh 12-hour session TTL and sliding idle TTL on authenticated non-SSE requests
+    // Refresh 12-hour session TTL and role-aware sliding idle TTL on authenticated non-SSE requests
+    const idleTimeoutSeconds = getStaffIdleTimeoutSeconds(row.role);
     const ttlOps: Array<Promise<unknown>> = [
       redis.expire(sessionKey, STAFF_SESSION_TTL_SECONDS),
       redis.expire(`staff:user-sessions:${userId}`, STAFF_SESSION_TTL_SECONDS),
     ];
     if (refreshIdle) {
-      ttlOps.push(redis.expire(idleKey, getStaffIdleTimeoutSeconds()));
+      ttlOps.push(redis.expire(idleKey, idleTimeoutSeconds));
     }
     await Promise.all(ttlOps);
 
@@ -171,7 +182,10 @@ export function requireStaffRole(
       );
     }
 
-    request.staffUser = mapStaffUserRow(row);
+    request.staffUser = {
+      ...mapStaffUserRow(row),
+      idle_timeout_seconds: idleTimeoutSeconds,
+    };
     request.staffSessionId = sessionId;
   };
 }

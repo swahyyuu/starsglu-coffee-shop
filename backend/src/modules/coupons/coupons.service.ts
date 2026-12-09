@@ -134,7 +134,6 @@ export async function listActiveCoupons(pool: Pool): Promise<CouponDto[]> {
      WHERE is_active = TRUE
        AND starts_at <= NOW()
        AND expires_at >= NOW()
-       AND (max_uses IS NULL OR used_count < max_uses)
      ORDER BY created_at DESC, code ASC`,
   );
   return res.rows.map(mapCouponRow);

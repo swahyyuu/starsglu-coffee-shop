@@ -623,4 +623,36 @@ describe('Coupons, Customer Ordering, Stock Check, /check-order & 30m Auto-Cance
       .filter((e) => e.type === 'ORDER_AUTO_CANCELLED' && e.order_id === expiredOrder.id);
     expect(cancelEvents).toHaveLength(1);
   });
+
+  it('GET /api/v1/coupons/active includes active quota-exhausted coupons for Unavailable Coupons UI display (Item #16)', async () => {
+    const code = `FULL${Date.now().toString().slice(-5)}`;
+    const createRes = await fetch(`${baseUrl}/api/v1/admin/coupons`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({
+        code,
+        discount_type: 'FIXED',
+        discount_value: 5_000,
+        min_subtotal_idr: 0,
+        max_discount_idr: null,
+        max_uses: 1,
+        starts_at: '2026-01-01T00:00:00Z',
+        expires_at: '2027-12-31T23:59:59Z',
+        is_active: true,
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as CouponDto;
+    createdCouponIds.push(created.id);
+
+    await pool.query(`UPDATE coupons SET used_count = 1 WHERE id = $1`, [created.id]);
+
+    const activeRes = await fetch(`${baseUrl}/api/v1/coupons/active`);
+    expect(activeRes.status).toBe(200);
+    const activeList = (await activeRes.json()) as CouponDto[];
+    const match = activeList.find((c) => c.id === created.id);
+    expect(match).toBeDefined();
+    expect(match?.used_count).toBe(1);
+    expect(match?.max_uses).toBe(1);
+  });
 });

@@ -8,6 +8,7 @@ const AMERICANO_ID = '22222222-2222-4222-8222-222222222203';
 async function resetMockState(page: Page): Promise<void> {
   await page.evaluate(async () => {
     window.localStorage.clear();
+    window.sessionStorage.clear();
     await fetch('/api/v1/__mock/reset', { method: 'POST' });
   });
 }
@@ -71,13 +72,13 @@ test.describe('Customer Storefront, Sticky QR Menu & 2-Hour Cart (@mock)', () =>
     await expect(cartBar).toContainText('1 item in cart');
     await expect(cartBar).toContainText('Rp 38.000');
 
-    // Reload and verify 2-hour localStorage persistence
+    // Reload and verify 2-hour sessionStorage persistence within same tab
     await page.reload();
     await expect(page.getByTestId('sticky-cart-bar')).toContainText('1 item in cart');
     await expect(page.getByTestId('sticky-cart-bar')).toContainText('Rp 38.000');
 
     const storedCart = await page.evaluate(() =>
-      window.localStorage.getItem('starsglu_guest_cart_v1'),
+      window.sessionStorage.getItem('starsglu_guest_cart_v1'),
     );
     expect(storedCart).toBeTruthy();
     const parsed = JSON.parse(storedCart ?? '{}') as {
@@ -139,16 +140,16 @@ test.describe('Customer Storefront, Sticky QR Menu & 2-Hour Cart (@mock)', () =>
     await expect(page.getByText('Rp 32.000').first()).toBeVisible();
   });
 
-  test('@mock Sold Out badge disables quick-add and corrupt localStorage recovers cleanly', async ({
+  test('@mock Sold Out badge disables quick-add and corrupt sessionStorage recovers cleanly', async ({
     page,
   }) => {
     const menu = new MenuPagePom(page);
 
     await menu.goto();
 
-    // 1) Simulate corrupt JSON in localStorage and reload to verify clean recovery
+    // 1) Simulate corrupt JSON in sessionStorage and reload to verify clean recovery
     await page.evaluate(() => {
-      window.localStorage.setItem('starsglu_guest_cart_v1', '{bad-json');
+      window.sessionStorage.setItem('starsglu_guest_cart_v1', '{bad-json');
     });
     await page.reload();
     await expect(page.getByRole('heading', { name: 'StarsGlu Cafe Menu' })).toBeVisible();
@@ -198,5 +199,49 @@ test.describe('Customer Storefront, Sticky QR Menu & 2-Hour Cart (@mock)', () =>
     await expect(page).toHaveURL(/\/menu$/);
     await expect(page.getByLabel('Search menu')).toHaveValue('');
     await expect(page.getByRole('heading', { name: 'Cappuccino Latte' })).toBeVisible();
+  });
+
+  test('@mock Item #5: tab-isolated sessionStorage cart cleans legacy localStorage key and isolates new tabs', async ({
+    page,
+  }) => {
+    const menu = new MenuPagePom(page);
+    await menu.goto();
+    await resetMockState(page);
+
+    // Seed stale legacy localStorage cart key before reload
+    await page.evaluate(() => {
+      window.localStorage.setItem(
+        'starsglu_guest_cart_v1',
+        JSON.stringify({
+          items: [{ productId: 'legacy', productName: 'Legacy Item', basePriceIdr: 20000, quantity: 1 }],
+          expiresAt: Date.now() + 60_000,
+        }),
+      );
+    });
+
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'StarsGlu Cafe Menu' })).toBeVisible();
+    await expect(page.getByTestId('sticky-cart-bar')).toHaveCount(0);
+
+    const legacyAfterMount = await page.evaluate(() =>
+      window.localStorage.getItem('starsglu_guest_cart_v1'),
+    );
+    expect(legacyAfterMount).toBeNull();
+
+    // Tab 1 adds Butter Croissant and navigates /menu -> /checkout
+    await menu.quickAdd('Butter Croissant');
+    await expect(page.getByTestId('sticky-cart-bar')).toContainText('1 item in cart');
+
+    // Tab 2 opens in same browser context -> starts with completely empty cart
+    const tab2 = await page.context().newPage();
+    await tab2.goto('/menu');
+    await expect(tab2.getByRole('heading', { name: 'StarsGlu Cafe Menu' })).toBeVisible();
+    await expect(tab2.getByTestId('sticky-cart-bar')).toHaveCount(0);
+    await tab2.close();
+
+    // Tab 1 retains its cart on /menu -> /checkout navigation
+    await menu.proceedToPayment();
+    await expect(page).toHaveURL(/\/checkout/);
+    await expect(page.getByText('Butter Croissant')).toBeVisible();
   });
 });

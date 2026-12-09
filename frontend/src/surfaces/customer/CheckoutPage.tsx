@@ -69,6 +69,8 @@ export function CheckoutPage() {
 
   const [tableError, setTableError] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
+  const [availabilityConfirmed, setAvailabilityConfirmed] = useState(false);
+  const [availabilityError, setAvailabilityError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<{
     message: string;
     tone: 'danger' | 'warning';
@@ -180,6 +182,13 @@ export function CheckoutPage() {
       hasFieldError = true;
     } else {
       setNameError(null);
+    }
+
+    if (!availabilityConfirmed) {
+      setAvailabilityError('Please confirm item availability before submitting your order.');
+      hasFieldError = true;
+    } else {
+      setAvailabilityError(null);
     }
 
     if (hasFieldError || items.length === 0) {
@@ -707,6 +716,37 @@ export function CheckoutPage() {
               </dd>
             </div>
           </dl>
+
+          <div className="space-y-1.5">
+            <label
+              data-testid="checkout-availability-notice"
+              className="flex items-start gap-3 rounded-[12px] border-2 border-status-danger-border bg-status-danger-bg p-3.5 cursor-pointer"
+            >
+              <input
+                type="checkbox"
+                checked={availabilityConfirmed}
+                onChange={(e) => {
+                  setAvailabilityConfirmed(e.target.checked);
+                  if (e.target.checked) setAvailabilityError(null);
+                }}
+                aria-invalid={Boolean(availabilityError)}
+                aria-describedby={availabilityError ? 'checkout-availability-error' : undefined}
+                className="mt-0.5 w-4 h-4 accent-[#B42318] cursor-pointer shrink-0"
+              />
+              <span className="text-xs sm:text-sm font-semibold text-status-danger-text leading-snug">
+                I have confirmed item availability with the customer
+              </span>
+            </label>
+            {availabilityError ? (
+              <p
+                id="checkout-availability-error"
+                role="alert"
+                className="text-xs font-medium text-status-danger-text"
+              >
+                {availabilityError}
+              </p>
+            ) : null}
+          </div>
 
           <Button
             type="submit"

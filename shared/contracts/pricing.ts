@@ -75,6 +75,32 @@ export interface CouponConditionsEvaluation {
   unmet_conditions: UnmetCouponCondition[];
 }
 
+export interface CouponEligibilityInput {
+  min_subtotal_idr: number;
+  max_uses: number | null;
+  used_count: number;
+  starts_at: string;
+  expires_at: string;
+  is_active: boolean;
+  conditions_json?: ReadonlyArray<CouponConditionRuleLike> | null;
+}
+
+export interface CouponEligibilityEvaluation {
+  eligible: boolean;
+  reason_code:
+    | 'INACTIVE'
+    | 'EXPIRED'
+    | 'QUOTA_EXHAUSTED'
+    | 'MIN_SUBTOTAL'
+    | 'CONDITIONS_NOT_MET'
+    | null;
+  reason_badge: string | null;
+  reason_detail: string | null;
+  shortfall_idr: number;
+  remaining_uses: number | null;
+  unmet_conditions: UnmetCouponCondition[];
+}
+
 const WIB_TIME_ZONE = 'Asia/Jakarta';
 const TAX_RATE_PERCENT = 11;
 const DIBULETIN_STEP_IDR = 500;
@@ -279,6 +305,100 @@ export function evaluateCouponConditions(
   };
 }
 
+/**
+ * Evaluates full coupon eligibility (active window, remaining quota, minimum subtotal,
+ * and structured T&C combo conditions) for Customer Checkout and Cashier POS pickers.
+ */
+export function evaluateCouponEligibility(
+  coupon: CouponEligibilityInput,
+  subtotalIdr: number,
+  cartItems: ReadonlyArray<CouponConditionCartItem>,
+  nowMs: number = Date.now(),
+): CouponEligibilityEvaluation {
+  assertNonNegativeSafeInteger(subtotalIdr, 'subtotalIdr');
+  const remainingUses =
+    coupon.max_uses !== null ? Math.max(0, coupon.max_uses - coupon.used_count) : null;
+  const shortfallIdr = Math.max(0, coupon.min_subtotal_idr - subtotalIdr);
+  const condEval = evaluateCouponConditions(coupon.conditions_json, cartItems);
+
+  if (!coupon.is_active) {
+    return {
+      eligible: false,
+      reason_code: 'INACTIVE',
+      reason_badge: 'Inactive',
+      reason_detail: 'This coupon is currently inactive.',
+      shortfall_idr: shortfallIdr,
+      remaining_uses: remainingUses,
+      unmet_conditions: condEval.unmet_conditions,
+    };
+  }
+
+  const startsMs = Date.parse(coupon.starts_at);
+  const expiresMs = Date.parse(coupon.expires_at);
+  if (
+    (!Number.isNaN(startsMs) && nowMs < startsMs) ||
+    (!Number.isNaN(expiresMs) && nowMs > expiresMs)
+  ) {
+    return {
+      eligible: false,
+      reason_code: 'EXPIRED',
+      reason_badge: 'Expired',
+      reason_detail: 'Coupon is outside its valid date window.',
+      shortfall_idr: shortfallIdr,
+      remaining_uses: remainingUses,
+      unmet_conditions: condEval.unmet_conditions,
+    };
+  }
+
+  if (coupon.max_uses !== null && coupon.used_count >= coupon.max_uses) {
+    return {
+      eligible: false,
+      reason_code: 'QUOTA_EXHAUSTED',
+      reason_badge: 'Quota exhausted',
+      reason_detail: 'Usage limit reached for this coupon.',
+      shortfall_idr: shortfallIdr,
+      remaining_uses: 0,
+      unmet_conditions: condEval.unmet_conditions,
+    };
+  }
+
+  if (subtotalIdr < coupon.min_subtotal_idr) {
+    return {
+      eligible: false,
+      reason_code: 'MIN_SUBTOTAL',
+      reason_badge: 'Min. spend not met',
+      reason_detail: `Add ${formatIdr(shortfallIdr)} more to unlock this coupon.`,
+      shortfall_idr: shortfallIdr,
+      remaining_uses: remainingUses,
+      unmet_conditions: condEval.unmet_conditions,
+    };
+  }
+
+  if (!condEval.eligible) {
+    return {
+      eligible: false,
+      reason_code: 'CONDITIONS_NOT_MET',
+      reason_badge: 'Combo requirements not met',
+      reason_detail: `Missing: ${condEval.unmet_conditions
+        .map((u) => `${u.missing_qty}× ${u.target_label}`)
+        .join(', ')}.`,
+      shortfall_idr: 0,
+      remaining_uses: remainingUses,
+      unmet_conditions: condEval.unmet_conditions,
+    };
+  }
+
+  return {
+    eligible: true,
+    reason_code: null,
+    reason_badge: null,
+    reason_detail: null,
+    shortfall_idr: 0,
+    remaining_uses: remainingUses,
+    unmet_conditions: [],
+  };
+}
+
 /** Formats a UTC Date as `YYYYMMDD` in `Asia/Jakarta` (WIB UTC+7) for `INV-YYYYMMDD-XXXXXX`. */
 export function formatWibDateKey(date: Date): string {
   if (Number.isNaN(date.getTime())) {
@@ -312,6 +432,24 @@ export function formatWibDateTime(isoUtcOrDate: string | Date): string {
 
   const lookup = Object.fromEntries(parts.map((part) => [part.type, part.value]));
   return `${lookup.day} ${lookup.month} ${lookup.year}, ${lookup.hour}:${lookup.minute} WIB`;
+}
+
+/** Formats an ISO timestamp or Date as `HH:MM` in `Asia/Jakarta` (WIB UTC+7). */
+export function formatWibTime(isoUtcOrDate: string | Date): string {
+  const date = typeof isoUtcOrDate === 'string' ? new Date(isoUtcOrDate) : isoUtcOrDate;
+  if (Number.isNaN(date.getTime())) {
+    throw new RangeError('Invalid timestamp passed to formatWibTime');
+  }
+
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: WIB_TIME_ZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+
+  const lookup = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${lookup.hour}:${lookup.minute}`;
 }
 
 /** Formats a Date as `Mon, 07 Dec 2026` in `Asia/Jakarta` for the POS top bar. */

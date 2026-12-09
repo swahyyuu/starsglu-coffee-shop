@@ -7,10 +7,12 @@ import {
   calculateOrderTotals,
   DEFAULT_SERVICE_CHARGE_IDR,
   evaluateCouponConditions,
+  evaluateCouponEligibility,
   formatIdr,
   formatWibDateDisplay,
   formatWibDateKey,
   formatWibDateTime,
+  formatWibTime,
   RUPIAH_DENOMINATIONS,
 } from '../../shared/contracts/pricing.ts';
 import {
@@ -339,4 +341,61 @@ test('Zod schemas enforce integer IDR, availability guard, password match, and R
     recent_orders: [],
   });
   assert.equal(validDashboard.success, true);
+});
+
+test('formatWibTime renders exact HH:MM WIB and evaluateCouponEligibility splits eligible vs unmet reasons (Items #12 & #16)', () => {
+  assert.equal(formatWibTime('2026-12-06T17:30:00Z'), '00:30');
+  assert.equal(formatWibTime('2026-12-07T07:05:00Z'), '14:05');
+
+  const nowMs = Date.parse('2026-12-07T10:00:00Z');
+  const baseCoupon = {
+    min_subtotal_idr: 50_000,
+    max_uses: 10,
+    used_count: 2,
+    starts_at: '2026-01-01T00:00:00Z',
+    expires_at: '2027-12-31T23:59:59Z',
+    is_active: true,
+    conditions_json: [],
+  };
+
+  const ok = evaluateCouponEligibility(baseCoupon, 60_000, [], nowMs);
+  assert.equal(ok.eligible, true);
+  assert.equal(ok.reason_badge, null);
+
+  const minSpendFail = evaluateCouponEligibility(baseCoupon, 30_000, [], nowMs);
+  assert.equal(minSpendFail.eligible, false);
+  assert.equal(minSpendFail.reason_code, 'MIN_SUBTOTAL');
+  assert.equal(minSpendFail.reason_badge, 'Min. spend not met');
+  assert.equal(minSpendFail.shortfall_idr, 20_000);
+
+  const quotaFail = evaluateCouponEligibility(
+    { ...baseCoupon, used_count: 10 },
+    80_000,
+    [],
+    nowMs,
+  );
+  assert.equal(quotaFail.eligible, false);
+  assert.equal(quotaFail.reason_code, 'QUOTA_EXHAUSTED');
+  assert.equal(quotaFail.reason_badge, 'Quota exhausted');
+
+  const comboFail = evaluateCouponEligibility(
+    {
+      ...baseCoupon,
+      min_subtotal_idr: 0,
+      conditions_json: [
+        {
+          target_type: 'CATEGORY',
+          target_id: '11111111-1111-4111-8111-111111111103',
+          target_label: 'Pastries',
+          min_qty: 1,
+        },
+      ],
+    },
+    32_000,
+    [{ product_id: '22222222-2222-4222-8222-222222222201', category_id: '11111111-1111-4111-8111-111111111101', quantity: 1 }],
+    nowMs,
+  );
+  assert.equal(comboFail.eligible, false);
+  assert.equal(comboFail.reason_code, 'CONDITIONS_NOT_MET');
+  assert.equal(comboFail.reason_badge, 'Combo requirements not met');
 });

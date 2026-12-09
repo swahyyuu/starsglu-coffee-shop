@@ -3,6 +3,7 @@ import {
   createCouponRequestSchema,
   createOrderRequestSchema,
   createStaffRequestSchema,
+  formatWibDateKey,
   loginRequestSchema,
   SGC_CODE_REGEX,
   TABLE_CODE_REGEX,
@@ -16,6 +17,7 @@ import {
   type DashboardRange,
   type OrderDto,
   type ProductDto,
+  type QrisChargeDto,
   type SalesPeriod,
   type SseOrderEvent,
   type StaffRole,
@@ -79,8 +81,45 @@ function broadcastSseEvent(event: SseOrderEvent) {
   }
 }
 
+function getMockIdleTimeoutSeconds(role: StaffRole): number {
+  return role === 'CASHIER' ? 3_600 : 900;
+}
+
+function buildMockQrisCharge(order: OrderDto): QrisChargeDto {
+  return {
+    provider: 'STARSGLU_LOCAL_QRIS',
+    qr_payload: `00020101021226340019ID.CO.STARSGLU.QRIS0110STARSGLU0152045814530336054${String(order.final_total_idr).length.toString().padStart(2, '0')}${order.final_total_idr}5802ID5913STARSGLU CAFE6007JAKARTA62140110${order.slip_code}6304MOCK`,
+    expires_at: order.expires_at,
+    provider_ref: `SGL-QR-${order.slip_code}-MOCK`,
+  };
+}
+
 function formatWibTodayFilter(orders: OrderDto[]): OrderDto[] {
-  return orders.filter((order) => order.order_status !== 'CANCELLED' || order.updated_at);
+  const todayKey = formatWibDateKey(new Date());
+  const scoped = orders.filter((order) => {
+    if (
+      order.order_status === 'WAITING_PAYMENT' ||
+      order.order_status === 'PAID' ||
+      order.order_status === 'IN_PROGRESS' ||
+      order.order_status === 'READY'
+    ) {
+      return true;
+    }
+    if (order.order_status === 'COMPLETED') {
+      return formatWibDateKey(new Date(order.updated_at)) === todayKey;
+    }
+    return false;
+  });
+
+  return scoped.sort((a, b) => {
+    if (a.order_status === 'PAID' && b.order_status === 'PAID') {
+      const aTime = Date.parse(a.paid_at ?? a.created_at);
+      const bTime = Date.parse(b.paid_at ?? b.created_at);
+      if (aTime !== bTime) return aTime - bTime;
+      return Date.parse(a.created_at) - Date.parse(b.created_at);
+    }
+    return Date.parse(b.created_at) - Date.parse(a.created_at);
+  });
 }
 
 export const handlers = [
@@ -182,8 +221,7 @@ export const handlers = [
       (c) =>
         c.is_active &&
         Date.parse(c.starts_at) <= now &&
-        Date.parse(c.expires_at) >= now &&
-        (c.max_uses === null || c.used_count < c.max_uses),
+        Date.parse(c.expires_at) >= now,
     );
     return HttpResponse.json(active);
   }),
@@ -291,7 +329,10 @@ export const handlers = [
     }
 
     setAuthenticatedStaffId(user.id);
-    return HttpResponse.json(user);
+    return HttpResponse.json({
+      ...user,
+      idle_timeout_seconds: getMockIdleTimeoutSeconds(user.role),
+    });
   }),
 
   http.post('/api/v1/auth/logout', () => {
@@ -302,7 +343,10 @@ export const handlers = [
   http.get('/api/v1/auth/me', () => {
     const auth = requireStaff();
     if ('response' in auth) return auth.response;
-    return HttpResponse.json(auth.user);
+    return HttpResponse.json({
+      ...auth.user,
+      idle_timeout_seconds: getMockIdleTimeoutSeconds(auth.user.role),
+    });
   }),
 
   // === Cashier POS Endpoints ===
@@ -378,12 +422,17 @@ export const handlers = [
       return jsonError(result.status, result.code, result.message, result.details);
     }
 
+    const orderWithQr: OrderDto =
+      result.order.payment_method === 'QR' && result.order.order_status === 'WAITING_PAYMENT'
+        ? { ...result.order, qris_charge: buildMockQrisCharge(result.order) }
+        : result.order;
+
     broadcastSseEvent({
       type: 'ORDER_CREATED',
       order_id: result.order.id,
       timestamp: new Date().toISOString(),
     });
-    return HttpResponse.json(result.order, { status: 201 });
+    return HttpResponse.json(orderWithQr, { status: 201 });
   }),
 
   http.put('/api/v1/cashier/orders/:orderId/items', async ({ params, request }) => {
@@ -788,6 +837,33 @@ export const handlers = [
     if ('response' in auth) return auth.response;
     const db = getMockDb();
     return HttpResponse.json(db.orderAuditLogs.filter((l) => l.order_id === String(params.id)));
+  }),
+
+  http.post('/api/v1/admin/orders/:id/cancel', async ({ params, request }) => {
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
+    if ('response' in auth) return auth.response;
+
+    const body = (await request.json().catch(() => null)) as { cancel_reason?: unknown } | null;
+    const reason = typeof body?.cancel_reason === 'string' ? body.cancel_reason.trim() : '';
+    if (reason.length < 2) {
+      return jsonError(400, 'VALIDATION_ERROR', 'cancel_reason is required when cancelling an order');
+    }
+
+    const result = transitionMockOrderStatus(
+      String(params.id),
+      { order_status: 'CANCELLED', cancel_reason: reason },
+      auth.user,
+    );
+    if (!result.ok) {
+      return jsonError(result.status, result.code, result.message);
+    }
+
+    broadcastSseEvent({
+      type: 'ORDER_CANCELLED',
+      order_id: result.order.id,
+      timestamp: new Date().toISOString(),
+    });
+    return HttpResponse.json(result.order);
   }),
 
   http.get('/api/v1/admin/sales', ({ request }) => {

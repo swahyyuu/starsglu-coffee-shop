@@ -92,6 +92,7 @@ async function resetMockState(page: Page): Promise<void> {
   await expect(page.locator('#root > *').first()).toBeVisible();
   await page.evaluate(async () => {
     window.localStorage.clear();
+    window.sessionStorage.clear();
     await fetch('/api/v1/__mock/reset', { method: 'POST' });
   });
 }
@@ -388,7 +389,7 @@ test.describe('Stage 1 Task 7 Gate: WCAG 2.1 AA, Core Web Vitals, Asset Hygiene 
     await expect(page).toHaveURL(/\/checkout/);
 
     await page.getByRole('button', { name: /Browse Coupons/i }).click();
-    const couponDialog = page.getByRole('dialog', { name: /Available Coupons/i });
+    const couponDialog = page.getByRole('dialog', { name: /Discount Coupons/i });
     await expect(couponDialog).toBeVisible();
 
     await expect
