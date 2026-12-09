@@ -24,12 +24,6 @@ export class CheckoutPagePom {
     await expect(dialog).toBeHidden();
   }
 
-  async confirmAvailability(): Promise<void> {
-    await this.page
-      .getByLabel('I have confirmed item availability with the customer')
-      .check();
-  }
-
   async selectPaymentMethod(method: 'QR' | 'CASH'): Promise<void> {
     const label = method === 'CASH' ? /Cash/i : /QRIS/i;
     await this.page.locator('label').filter({ hasText: label }).first().click();

@@ -431,9 +431,14 @@ describe('Cashier POS SSE Stream, Unpaid Edit, Availability Guard, Dibuletin & I
     );
     expect(qrVerifyRes.status).toBe(200);
     const qrVerified = (await qrVerifyRes.json()) as VerifyPaymentResponse;
+    expect(qrOrder.unique_payment_code_idr).toBeGreaterThanOrEqual(1);
+    expect(qrOrder.unique_payment_code_idr).toBeLessThanOrEqual(199);
     expect(qrVerified.order.rounding_adjustment_idr).toBe(0);
-    expect(qrVerified.order.final_total_idr).toBe(70_754);
+    expect(qrVerified.order.unique_payment_code_idr).toBe(qrOrder.unique_payment_code_idr);
+    expect(qrVerified.order.final_total_idr).toBe(70_754 + qrOrder.unique_payment_code_idr);
     expect(qrVerified.invoice.rounding_nominal_idr).toBe(0);
+    expect(qrVerified.invoice.unique_payment_code_idr).toBe(qrOrder.unique_payment_code_idr);
+    expect(qrVerified.invoice.final_total_idr).toBe(70_754 + qrOrder.unique_payment_code_idr);
 
     // 5. Exact Rp 500 multiple (48.000 + 2.000 service = 50.000 -> 55.500) with apply_cash_rounding: true produces rounding_adjustment_idr: 0
     const exactProdRes = await fetch(`${baseUrl}/api/v1/admin/products`, {
@@ -729,9 +734,14 @@ describe('Cashier POS SSE Stream, Unpaid Edit, Availability Guard, Dibuletin & I
     expect(qrWalkInRes.status).toBe(201);
     const qrOrderA = (await qrWalkInRes.json()) as OrderDto;
     createdOrderIds.push(qrOrderA.id);
+    expect(qrOrderA.unique_payment_code_idr).toBeGreaterThanOrEqual(1);
+    expect(qrOrderA.unique_payment_code_idr).toBeLessThanOrEqual(199);
     expect(qrOrderA.qris_charge?.provider).toBe('STARSGLU_LOCAL_QRIS');
+    expect(qrOrderA.qris_charge?.unique_payment_code_idr).toBe(qrOrderA.unique_payment_code_idr);
+    expect(qrOrderA.qris_charge?.total_payable_idr).toBe(qrOrderA.final_total_idr);
     expect(qrOrderA.qris_charge?.qr_payload).toContain('STARSGLU CAFE');
     expect(qrOrderA.qris_charge?.qr_payload).toContain(qrOrderA.slip_code);
+    expect(qrOrderA.qris_charge?.qr_payload).toContain(String(qrOrderA.final_total_idr));
     expect(qrOrderA.qris_charge?.provider_ref).toContain(qrOrderA.slip_code);
 
     // 2. Second order paid first vs first order paid second -> Paid / Queue returns strict FIFO (paid_at ASC)

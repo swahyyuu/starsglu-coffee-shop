@@ -1,10 +1,17 @@
 import crypto from 'node:crypto';
-import type { OrderDto, QrisChargeDto } from '@starsglu/contracts';
+import { formatUniqueCodePadded, type OrderDto, type QrisChargeDto } from '@starsglu/contracts';
 
 export type QrisOrderInput = Pick<
   OrderDto,
-  'id' | 'slip_code' | 'final_total_idr' | 'expires_at' | 'customer_name'
->;
+  | 'id'
+  | 'slip_code'
+  | 'final_total_idr'
+  | 'unique_payment_code_idr'
+  | 'expires_at'
+  | 'customer_name'
+> & {
+  total_payable_idr?: number;
+};
 
 /**
  * Gateway adapter boundary for QRIS dynamic/local charge creation.
@@ -36,19 +43,25 @@ export class LocalQrisGatewayAdapter implements PaymentGatewayAdapter {
   readonly providerName = 'STARSGLU_LOCAL_QRIS';
 
   async createQrisCharge(order: QrisOrderInput): Promise<QrisChargeDto> {
+    const uniqueCodeIdr = order.unique_payment_code_idr ?? 0;
+    const totalPayableIdr = order.total_payable_idr ?? order.final_total_idr;
     const providerRef = `SGL-QR-${order.slip_code}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
     const merchantInfo = formatTlv('00', 'ID.CO.STARSGLU.QRIS') + formatTlv('01', 'STARSGLU01');
+    const additionalData =
+      uniqueCodeIdr > 0
+        ? formatTlv('01', order.slip_code) + formatTlv('05', formatUniqueCodePadded(uniqueCodeIdr))
+        : formatTlv('01', order.slip_code);
     const bodyWithoutCrc =
       formatTlv('00', '01') +
       formatTlv('01', '12') +
       formatTlv('26', merchantInfo) +
       formatTlv('52', '5814') +
       formatTlv('53', '360') +
-      formatTlv('54', String(order.final_total_idr)) +
+      formatTlv('54', String(totalPayableIdr)) +
       formatTlv('58', 'ID') +
       formatTlv('59', 'STARSGLU CAFE') +
       formatTlv('60', 'JAKARTA') +
-      formatTlv('62', formatTlv('01', order.slip_code)) +
+      formatTlv('62', additionalData) +
       '6304';
 
     const qrPayload = `${bodyWithoutCrc}${crc16Ccitt(bodyWithoutCrc)}`;
@@ -58,6 +71,8 @@ export class LocalQrisGatewayAdapter implements PaymentGatewayAdapter {
       qr_payload: qrPayload,
       expires_at: order.expires_at,
       provider_ref: providerRef,
+      total_payable_idr: totalPayableIdr,
+      unique_payment_code_idr: uniqueCodeIdr,
     };
   }
 }

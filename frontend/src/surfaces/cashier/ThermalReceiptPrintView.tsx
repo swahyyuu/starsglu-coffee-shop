@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Printer } from 'lucide-react';
-import { formatIdr, type InvoiceDto } from '@starsglu/contracts';
+import { formatIdr, formatUniqueCodePadded, type InvoiceDto } from '@starsglu/contracts';
 import { Button, Modal } from '../../shared/components';
 import { formatDestination, isTableDestination } from '../../shared/destination';
 
@@ -154,6 +154,12 @@ export function ThermalReceiptPrintView({
                 <div className="flex justify-between gap-2">
                   <dt>Pembulatan (Dibuletin)</dt>
                   <dd>+{formatIdr(invoice.rounding_nominal_idr)}</dd>
+                </div>
+              ) : null}
+              {invoice.unique_payment_code_idr > 0 ? (
+                <div className="flex justify-between gap-2">
+                  <dt>Unique Code (#{formatUniqueCodePadded(invoice.unique_payment_code_idr)})</dt>
+                  <dd>+{formatIdr(invoice.unique_payment_code_idr)}</dd>
                 </div>
               ) : null}
               <div className="flex justify-between gap-2 text-xs font-bold pt-1 border-t border-dashed border-[#000000]">

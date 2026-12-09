@@ -300,6 +300,10 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     const walkInQrModal = page.getByTestId('walkin-qr-modal');
     await expect(walkInQrModal).toBeVisible();
     await expect(walkInQrModal.getByTestId('walkin-qris-qr')).toBeVisible();
+    await expect(walkInQrModal.getByTestId('walkin-qris-unique-code')).toContainText(/\+Rp \d{1,3}/);
+    await expect(
+      walkInQrModal.getByTestId('walkin-qris-total-payable').getByTestId('highlighted-unique-digits'),
+    ).toHaveText(/^\d{3}$/);
     await expect(walkInQrModal.getByTestId('walkin-status-qr')).toBeVisible();
     await expect(walkInQrModal.getByTestId('walkin-status-qr')).toContainText('/check-order');
     await walkInQrDialog.getByRole('button', { name: 'Done', exact: true }).click();
@@ -309,6 +313,12 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
       /^SGC-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/,
     );
     await expect(page.getByLabel('Table')).toHaveValue('TAKE_AWAY');
+
+    // Batch 2.5L #2: Cashier ReceiptPaymentPanel surfaces Unique Payment Code + highlighted final 3 digits for QRIS
+    await expect(page.getByTestId('receipt-unique-payment-code')).toContainText(/\+Rp \d{1,3}/);
+    await expect(
+      page.getByTestId('receipt-grand-total').getByTestId('highlighted-unique-digits'),
+    ).toHaveText(/^\d{3}$/);
 
     // Confirm availability + settle via QRIS (Exact)
     await pos.toggleAvailabilityConfirmed();
@@ -320,13 +330,27 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     await expect(page.getByTestId('thermal-receipt')).toContainText('Take Away');
     await pos.closeThermalReceipt();
 
-    // V1.2 #10: Paid / Queue shows Entered HH:MM:SS WIB timestamp on every card in FIFO order
+    // V1.2 #10 + V1.4 #3: Paid / Queue shows Entered HH:MM:SS WIB timestamp on every card & supports Oldest First (FIFO) vs Newest First sort
     await expect(page.locator('[data-testid^="paid-entry-time-"]').first()).toContainText(
       /Entered \d{2}:\d{2}:\d{2} WIB/,
     );
+    const sortOldestBtn = page.getByTestId('paid-sort-oldest');
+    const sortNewestBtn = page.getByTestId('paid-sort-newest');
+    await expect(sortOldestBtn).toHaveAttribute('aria-pressed', 'true');
     const paidCards = page.locator('[data-testid^="queue-order-card-"]');
     await expect(paidCards.first()).toContainText('Maya'); // earlier paidAt than Dina
     await expect(paidCards.nth(1)).toContainText('Dina');
+
+    await sortNewestBtn.click();
+    await expect(sortNewestBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(paidCards.first()).toContainText('Dina'); // latest paidAt first
+    await expect(paidCards.nth(1)).toContainText('Maya');
+    await expect(paidCards.first().locator('[data-testid^="paid-entry-time-"]')).toContainText(
+      /Entered \d{2}:\d{2}:\d{2} WIB/,
+    );
+
+    await sortOldestBtn.click();
+    await expect(paidCards.first()).toContainText('Maya');
     await pos.selectOrderByCustomer('Dina');
 
     // Paid / Queue tab is the ONLY tab with View / Print Thermal Receipt & no Cancel button (#13, #18)

@@ -43,6 +43,7 @@ export function OrderQueuePane({
   onEditOrderItems,
 }: OrderQueuePaneProps) {
   const [searchQuery, setSearchQuery] = useState('');
+  const [paidSortOrder, setPaidSortOrder] = useState<'oldest' | 'newest'>('oldest');
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -82,8 +83,12 @@ export function OrderQueuePane({
       ? [...filteredOrders].sort((a, b) => {
           const aTime = Date.parse(a.paid_at ?? a.created_at);
           const bTime = Date.parse(b.paid_at ?? b.created_at);
-          if (aTime !== bTime) return aTime - bTime;
-          return Date.parse(a.created_at) - Date.parse(b.created_at);
+          if (aTime !== bTime) {
+            return paidSortOrder === 'oldest' ? aTime - bTime : bTime - aTime;
+          }
+          const aCreated = Date.parse(a.created_at);
+          const bCreated = Date.parse(b.created_at);
+          return paidSortOrder === 'oldest' ? aCreated - bCreated : bCreated - aCreated;
         })
       : filteredOrders;
 
@@ -167,6 +172,48 @@ export function OrderQueuePane({
             );
           })}
         </div>
+
+        {activeTab === 'PAID' ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border-subtle">
+            <span className="text-xs font-semibold text-text-secondary">
+              Sort Paid / Queue
+            </span>
+            <div
+              role="group"
+              aria-label="Sort Paid / Queue orders"
+              className="inline-flex items-center rounded-md bg-surface-subtle p-1 border border-border-subtle gap-1"
+            >
+              <button
+                type="button"
+                data-testid="paid-sort-oldest"
+                aria-pressed={paidSortOrder === 'oldest'}
+                onClick={() => setPaidSortOrder('oldest')}
+                className={[
+                  'min-h-[30px] px-2.5 rounded-sm text-xs font-semibold transition-colors duration-150 cursor-pointer',
+                  paidSortOrder === 'oldest'
+                    ? 'bg-storm-green text-text-inverse'
+                    : 'text-text-secondary hover:text-text-primary',
+                ].join(' ')}
+              >
+                Oldest First (FIFO)
+              </button>
+              <button
+                type="button"
+                data-testid="paid-sort-newest"
+                aria-pressed={paidSortOrder === 'newest'}
+                onClick={() => setPaidSortOrder('newest')}
+                className={[
+                  'min-h-[30px] px-2.5 rounded-sm text-xs font-semibold transition-colors duration-150 cursor-pointer',
+                  paidSortOrder === 'newest'
+                    ? 'bg-storm-green text-text-inverse'
+                    : 'text-text-secondary hover:text-text-primary',
+                ].join(' ')}
+              >
+                Newest First
+              </button>
+            </div>
+          </div>
+        ) : null}
       </div>
 
       {/* Queue Cards */}

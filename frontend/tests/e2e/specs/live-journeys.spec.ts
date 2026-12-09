@@ -111,10 +111,11 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await expect(page.getByTestId('checkout-total')).toHaveText('Rp 69.708');
 
     await checkout.selectPaymentMethod('CASH');
-    await expect(page.getByTestId('checkout-availability-notice')).toContainText(
-      'I have confirmed item availability with the customer',
-    );
-    await checkout.confirmAvailability();
+    // Batch 2.5L #1: Customer Checkout has NO availability confirmation checkbox/red notice (Cashier-only guard)
+    await expect(page.getByTestId('checkout-availability-notice')).toHaveCount(0);
+    await expect(
+      page.getByText('I have confirmed item availability with the customer'),
+    ).toHaveCount(0);
     await checkout.submitOrder();
     const slipOrderCode = await checkout.expectSlipVisible({ customerName, tableCode: 'T04' });
 
@@ -176,10 +177,17 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await pos.closeThermalReceipt();
     await expect(cashierPage.getByText('Locked (Paid)')).toBeVisible();
 
-    // V1.2 #10: Paid / Queue card displays Entered HH:MM:SS WIB timestamp
+    // V1.2 #10 + V1.4 #3: Paid / Queue card displays Entered HH:MM:SS WIB timestamp + Oldest First / Newest First toggle
     await expect(
       cashierPage.locator('[data-testid^="paid-entry-time-"]').first(),
     ).toContainText(/Entered \d{2}:\d{2}:\d{2} WIB/);
+    await expect(cashierPage.getByTestId('paid-sort-oldest')).toHaveAttribute('aria-pressed', 'true');
+    await cashierPage.getByTestId('paid-sort-newest').click();
+    await expect(cashierPage.getByTestId('paid-sort-newest')).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      cashierPage.locator('[data-testid^="paid-entry-time-"]').first(),
+    ).toContainText(/Entered \d{2}:\d{2}:\d{2} WIB/);
+    await cashierPage.getByTestId('paid-sort-oldest').click();
 
     // === Journey 4b: Same guest context refreshes /check-order while Cashier advances PAID -> COMPLETED ===
     await checkOrder.lookupCode('SGC-ZZZZZZ');
@@ -220,6 +228,10 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     const liveWalkInQr = cashierPage.getByTestId('walkin-qr-modal');
     await expect(liveWalkInQr).toBeVisible();
     await expect(liveWalkInQr.getByTestId('walkin-qris-qr')).toBeVisible();
+    await expect(liveWalkInQr.getByTestId('walkin-qris-unique-code')).toContainText(/\+Rp \d{1,3}/);
+    await expect(
+      liveWalkInQr.getByTestId('walkin-qris-total-payable').getByTestId('highlighted-unique-digits'),
+    ).toHaveText(/^\d{3}$/);
     await expect(liveWalkInQr.getByTestId('walkin-status-qr')).toBeVisible();
     await liveWalkInQrDialog.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(liveWalkInQr).toBeHidden();

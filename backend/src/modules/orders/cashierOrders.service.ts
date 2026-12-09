@@ -60,6 +60,8 @@ interface LockedOrderRow {
   tax_idr: number;
   pre_rounding_total_idr: number;
   rounding_adjustment_idr: number;
+  unique_payment_code_idr: number;
+  qris_wib_date: Date | string | null;
   final_total_idr: number;
 }
 
@@ -100,7 +102,8 @@ async function lockOrderForUpdate(client: PoolClient, orderId: string): Promise<
     `SELECT id, slip_code, receipt_lookup_code, source, table_code, customer_name,
             order_status, payment_status, payment_method, coupon_id, coupon_code_snapshot,
             subtotal_idr, discount_idr, service_charge_idr, taxable_idr, tax_idr, pre_rounding_total_idr,
-            rounding_adjustment_idr, final_total_idr
+            rounding_adjustment_idr, unique_payment_code_idr, qris_wib_date::text AS qris_wib_date,
+            final_total_idr
      FROM orders
      WHERE id = $1
      FOR UPDATE`,
@@ -214,18 +217,11 @@ export async function createWalkInOrder(
       discountIdr = calculateCouponDiscountIdr(subtotalIdr, coupon);
     }
 
-    const totals = calculateOrderTotals(
-      subtotalIdr,
-      discountIdr,
-      payload.payment_method,
-      false,
-      serviceChargeIdr,
-    );
     const orderId = crypto.randomUUID();
     const createdAt = new Date();
     const expiresAt = new Date(createdAt.getTime() + UNPAID_ORDER_EXPIRY_MS);
 
-    const orderCode = await insertOrderWithUniqueCode(client, {
+    const { orderCode, totals } = await insertOrderWithUniqueCode(client, {
       orderId,
       source: 'CASHIER_WALK_IN',
       tableCode: payload.table_code,
@@ -233,7 +229,9 @@ export async function createWalkInOrder(
       paymentMethod: payload.payment_method,
       couponId,
       couponCodeSnapshot,
-      totals,
+      subtotalIdr,
+      discountIdr,
+      serviceChargeIdr,
       idempotencyKey: validatedIdempotencyKey,
       guestSessionId: null,
       createdAt,
@@ -453,6 +451,7 @@ export async function updateUnpaidOrderItems(
       order.payment_method,
       false,
       order.service_charge_idr,
+      order.payment_method === 'QR' ? order.unique_payment_code_idr : 0,
     );
 
     await client.query(
@@ -606,6 +605,12 @@ export async function verifyOrderPayment(
     const [snapshotOrder] = await loadOrdersByIds(client, [orderId]);
     const effectiveApplyRounding =
       payload.confirmed_payment_method === 'CASH' ? payload.apply_cash_rounding : false;
+    const effectiveUniqueCodeIdr =
+      payload.confirmed_payment_method === 'QR' ? order.unique_payment_code_idr : 0;
+    const effectiveQrisWibDate =
+      payload.confirmed_payment_method === 'QR' && effectiveUniqueCodeIdr > 0
+        ? order.qris_wib_date
+        : null;
 
     const totals = calculateOrderTotals(
       order.subtotal_idr,
@@ -613,6 +618,7 @@ export async function verifyOrderPayment(
       payload.confirmed_payment_method,
       effectiveApplyRounding,
       order.service_charge_idr,
+      effectiveUniqueCodeIdr,
     );
     const netProductSalesIdr = totals.subtotal_idr - totals.discount_idr;
 
@@ -662,15 +668,19 @@ export async function verifyOrderPayment(
                order_status = 'PAID',
                receipt_lookup_code = $3,
                rounding_adjustment_idr = $4,
-               final_total_idr = $5,
-               paid_at = $6,
-               updated_at = $6
+               unique_payment_code_idr = $5,
+               qris_wib_date = $6::date,
+               final_total_idr = $7,
+               paid_at = $8,
+               updated_at = $8
            WHERE id = $1`,
           [
             orderId,
             payload.confirmed_payment_method,
             receiptLookupCode,
             totals.rounding_adjustment_idr,
+            totals.unique_payment_code_idr,
+            effectiveQrisWibDate,
             totals.final_total_idr,
             paidAt,
           ],
@@ -680,13 +690,15 @@ export async function verifyOrderPayment(
           `INSERT INTO invoices (
              order_id, invoice_number, receipt_lookup_code, customer_name, table_code,
              payment_method, subtotal_idr, discount_idr, service_charge_idr, net_product_sales_idr,
-             tax_11_idr, rounding_nominal_idr, final_total_idr, cash_received_idr, cash_change_idr,
-             payment_reference, cashier_user_id, items_snapshot_json, issued_at
+             tax_11_idr, rounding_nominal_idr, unique_payment_code_idr, final_total_idr,
+             cash_received_idr, cash_change_idr, payment_reference, cashier_user_id,
+             items_snapshot_json, issued_at
            ) VALUES (
              $1, $2, $3, $4, $5,
              $6, $7, $8, $9, $10,
-             $11, $12, $13, $14, $15,
-             $16, $17, $18::jsonb, $19
+             $11, $12, $13, $14,
+             $15, $16, $17, $18,
+             $19::jsonb, $20
            )`,
           [
             orderId,
@@ -701,6 +713,7 @@ export async function verifyOrderPayment(
             netProductSalesIdr,
             totals.tax_idr,
             totals.rounding_adjustment_idr,
+            totals.unique_payment_code_idr,
             totals.final_total_idr,
             cashReceivedIdr,
             cashChangeIdr,
@@ -753,6 +766,7 @@ export async function verifyOrderPayment(
           receipt_lookup_code: receiptLookupCode,
           invoice_number: invoiceNumber,
           rounding_adjustment_idr: totals.rounding_adjustment_idr,
+          unique_payment_code_idr: totals.unique_payment_code_idr,
           final_total_idr: totals.final_total_idr,
         }),
         JSON.stringify({

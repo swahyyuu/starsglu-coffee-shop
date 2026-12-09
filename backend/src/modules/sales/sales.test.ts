@@ -85,6 +85,7 @@ describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)'
       netIdr: number;
       taxIdr: number;
       roundingIdr: number;
+      uniquePaymentCodeIdr?: number;
       finalTotalIdr: number;
       couponId?: string | null;
       couponCode?: string | null;
@@ -103,12 +104,12 @@ describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)'
            id, slip_code, receipt_lookup_code, source, table_code, customer_name,
            order_status, payment_status, payment_method, coupon_id, coupon_code_snapshot,
            subtotal_idr, discount_idr, service_charge_idr, taxable_idr, tax_idr, pre_rounding_total_idr,
-           rounding_adjustment_idr, final_total_idr, expires_at, paid_at, created_at, updated_at
+           rounding_adjustment_idr, unique_payment_code_idr, final_total_idr, expires_at, paid_at, created_at, updated_at
          ) VALUES (
            $1, $2, $3, 'CUSTOMER_QR', $4, $5,
            'COMPLETED', 'PAID', $6, $7, $8,
            $9, $10, $11, $12, $13, $14,
-           $15, $16, $17, $17, $17, $17
+           $15, $16, $17, $18, $18, $18, $18
          )`,
         [
           orderId,
@@ -126,6 +127,7 @@ describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)'
           opts.taxIdr,
           taxableIdr + opts.taxIdr,
           opts.roundingIdr,
+          opts.uniquePaymentCodeIdr ?? 0,
           opts.finalTotalIdr,
           opts.issuedAt,
         ],
@@ -165,13 +167,13 @@ describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)'
         `INSERT INTO invoices (
            order_id, invoice_number, receipt_lookup_code, customer_name, table_code,
            payment_method, subtotal_idr, discount_idr, service_charge_idr, net_product_sales_idr,
-           tax_11_idr, rounding_nominal_idr, final_total_idr, cash_received_idr,
+           tax_11_idr, rounding_nominal_idr, unique_payment_code_idr, final_total_idr, cash_received_idr,
            cash_change_idr, payment_reference, cashier_user_id, items_snapshot_json, issued_at
          ) VALUES (
            $1, $2, $3, $4, $5,
            $6, $7, $8, $9, $10,
-           $11, $12, $13, $14,
-           $15, $16, $17, $18::jsonb, $19
+           $11, $12, $13, $14, $15,
+           $16, $17, $18, $19::jsonb, $20
          )`,
         [
           orderId,
@@ -186,6 +188,7 @@ describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)'
           opts.netIdr,
           opts.taxIdr,
           opts.roundingIdr,
+          opts.uniquePaymentCodeIdr ?? 0,
           opts.finalTotalIdr,
           opts.paymentMethod === 'CASH' ? 100_000 : null,
           opts.paymentMethod === 'CASH' ? 100_000 - opts.finalTotalIdr : null,
@@ -199,7 +202,7 @@ describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)'
       return orderId;
     };
 
-    // 1) QR invoice at 2026-12-07 00:30 WIB: net 30.000, service 2.000, tax 11%(32.000)=3.520, rounding 0, total 35.520
+    // 1) QR invoice at 2026-12-07 00:30 WIB: net 30.000, service 2.000, tax 11%(32.000)=3.520, rounding 0, unique code 137, total 35.657
     qrOrderId = await insertSettledFixture({
       slipCode: 'SGC-W7QR23',
       receiptCode: 'SGC-W7QR23',
@@ -213,7 +216,8 @@ describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)'
       netIdr: 30_000,
       taxIdr: 3_520,
       roundingIdr: 0,
-      finalTotalIdr: 35_520,
+      uniquePaymentCodeIdr: 137,
+      finalTotalIdr: 35_657,
       productId: PROD_SIGNATURE_ID,
       productName: 'StarsGlu Signature Latte',
       categoryName: 'Coffee',
@@ -339,14 +343,17 @@ describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)'
     expect(body.net_shop_revenue_idr).toBe(95_988);
     expect(body.total_revenue_idr).toBe(95_988);
     expect(body.total_tax_11_idr).toBe(10_532);
-    expect(body.gross_collected_idr).toBe(106_520);
-    // Net Shop Revenue strictly excludes 11% PB1 tax
+    expect(body.total_unique_payment_code_idr).toBe(137);
+    expect(body.gross_collected_idr).toBe(106_657);
+    // Net Shop Revenue strictly excludes 11% PB1 tax AND QRIS unique payment code
     expect(
       body.net_product_sales_idr + body.total_service_charge_idr + body.total_rounding_nominal_idr,
     ).toBe(body.net_shop_revenue_idr);
-    expect(body.net_shop_revenue_idr + body.total_tax_11_idr).toBe(body.gross_collected_idr);
+    expect(
+      body.net_shop_revenue_idr + body.total_tax_11_idr + body.total_unique_payment_code_idr,
+    ).toBe(body.gross_collected_idr);
     expect(body.payment_split).toEqual({
-      qr_total_idr: 35_520,
+      qr_total_idr: 35_657,
       cash_total_idr: 71_000,
     });
     expect(body.revenue_by_category).toContainEqual({
@@ -414,7 +421,10 @@ describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)'
     expect(dash.total_service_charge_idr).toBeGreaterThanOrEqual(6_000);
     expect(dash.total_tax_11_idr).toBeGreaterThanOrEqual(15_152);
     expect(dash.total_rounding_nominal_idr).toBeGreaterThanOrEqual(626);
-    expect(dash.gross_collected_idr).toBe(dash.net_shop_revenue_idr + dash.total_tax_11_idr);
+    expect(dash.total_unique_payment_code_idr).toBeGreaterThanOrEqual(137);
+    expect(dash.gross_collected_idr).toBe(
+      dash.net_shop_revenue_idr + dash.total_tax_11_idr + dash.total_unique_payment_code_idr,
+    );
     expect(dash.service_charge_idr).toBeGreaterThanOrEqual(0);
     expect(dash.total_products).toBeGreaterThanOrEqual(5);
     expect(dash.all_time_completed_orders).toBeGreaterThanOrEqual(3);

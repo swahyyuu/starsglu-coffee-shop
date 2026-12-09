@@ -215,6 +215,12 @@ export function generateSalesReportPdf(
         style: { bold: true, fill: '#FFF7E6' },
       },
       {
+        cells: [
+          'QRIS Unique Payment Codes (Separated from Revenue & Tax)',
+          formatIdr(summary.total_unique_payment_code_idr ?? 0),
+        ],
+      },
+      {
         cells: ['Gross Collected (Cash + QRIS Drawer)', formatIdr(summary.gross_collected_idr)],
         style: { bold: true, fill: '#EEF2F3' },
       },
@@ -239,7 +245,7 @@ export function generateSalesReportPdf(
     const paymentRows: Array<{ cells: string[]; style?: TableRowStyle }> = [
       {
         cells: [
-          'Static QRIS (QR)',
+          `Static QRIS (QR, incl. ${formatIdr(summary.total_unique_payment_code_idr ?? 0)} unique codes)`,
           String(qrInvoices.length),
           formatIdr(summary.payment_split.qr_total_idr),
           shareText(summary.payment_split.qr_total_idr),

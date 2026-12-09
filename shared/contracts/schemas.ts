@@ -14,6 +14,7 @@ import {
 export const uuidSchema = z.string().uuid();
 export const nonNegativeIntIdrSchema = z.number().int().min(0);
 export const positiveIntIdrSchema = z.number().int().positive();
+export const uniquePaymentCodeIdrSchema = z.number().int().min(0).max(199);
 
 export const staffRoleSchema = z.enum(['DEVELOPER', 'ADMIN', 'CASHIER']);
 export type StaffRole = z.infer<typeof staffRoleSchema>;
@@ -333,6 +334,7 @@ export const invoiceDtoSchema = z.object({
   net_product_sales_idr: nonNegativeIntIdrSchema,
   tax_11_idr: nonNegativeIntIdrSchema,
   rounding_nominal_idr: nonNegativeIntIdrSchema,
+  unique_payment_code_idr: uniquePaymentCodeIdrSchema.default(0),
   final_total_idr: nonNegativeIntIdrSchema,
   cash_received_idr: nonNegativeIntIdrSchema.nullable(),
   cash_change_idr: nonNegativeIntIdrSchema.nullable(),
@@ -349,6 +351,8 @@ export const qrisChargeDtoSchema = z.object({
   qr_payload: z.string().min(1),
   expires_at: z.string(),
   provider_ref: z.string().min(1),
+  total_payable_idr: nonNegativeIntIdrSchema.optional(),
+  unique_payment_code_idr: uniquePaymentCodeIdrSchema.optional(),
 });
 export type QrisChargeDto = z.infer<typeof qrisChargeDtoSchema>;
 
@@ -371,6 +375,9 @@ export const orderDtoSchema = z.object({
   tax_idr: nonNegativeIntIdrSchema,
   pre_rounding_total_idr: nonNegativeIntIdrSchema,
   rounding_adjustment_idr: nonNegativeIntIdrSchema,
+  unique_payment_code_idr: uniquePaymentCodeIdrSchema.default(0),
+  qris_wib_date: z.string().nullable().default(null),
+  total_payable_idr: nonNegativeIntIdrSchema.optional(),
   final_total_idr: nonNegativeIntIdrSchema,
   cancel_reason: z.string().nullable(),
   expires_at: z.string(),
@@ -571,6 +578,7 @@ export const dashboardResponseSchema = z.object({
   total_service_charge_idr: nonNegativeIntIdrSchema,
   total_tax_11_idr: nonNegativeIntIdrSchema,
   total_rounding_nominal_idr: nonNegativeIntIdrSchema,
+  total_unique_payment_code_idr: nonNegativeIntIdrSchema.default(0),
   gross_collected_idr: nonNegativeIntIdrSchema,
   service_charge_idr: nonNegativeIntIdrSchema,
   total_products: z.number().int().min(0),
@@ -594,6 +602,7 @@ export const salesSummaryResponseSchema = z.object({
   total_rounding_nominal_idr: nonNegativeIntIdrSchema,
   net_shop_revenue_idr: nonNegativeIntIdrSchema,
   total_tax_11_idr: nonNegativeIntIdrSchema,
+  total_unique_payment_code_idr: nonNegativeIntIdrSchema.default(0),
   gross_collected_idr: nonNegativeIntIdrSchema,
   total_revenue_idr: nonNegativeIntIdrSchema,
   payment_split: z.object({

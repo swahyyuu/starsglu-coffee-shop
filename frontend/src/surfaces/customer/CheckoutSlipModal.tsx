@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Clock, Store } from 'lucide-react';
-import { formatIdr, type OrderDto } from '@starsglu/contracts';
-import { Button, Modal, StatusPill } from '../../shared/components';
+import { formatIdr, formatUniqueCodePadded, type OrderDto } from '@starsglu/contracts';
+import { Button, Modal, PayableIdrAmount, StatusPill } from '../../shared/components';
 import { formatDestination } from '../../shared/destination';
 
 export interface CheckoutSlipModalProps {
@@ -118,10 +118,27 @@ export function CheckoutSlipModal({ order, open, onClose }: CheckoutSlipModalPro
             </span>
           </div>
 
+          {order.unique_payment_code_idr > 0 ? (
+            <div className="flex items-center justify-between text-xs text-accent-text tabular-nums">
+              <span>
+                Unique Payment Code (#{formatUniqueCodePadded(order.unique_payment_code_idr)})
+              </span>
+              <span data-testid="slip-unique-payment-code" className="font-semibold">
+                +{formatIdr(order.unique_payment_code_idr)}
+              </span>
+            </div>
+          ) : null}
+
           <div className="flex items-center justify-between text-sm">
-            <span className="text-text-secondary">Total Due</span>
-            <span className="font-sans text-lg font-bold text-text-primary tabular-nums">
-              {formatIdr(order.final_total_idr)}
+            <span className="text-text-secondary">Total Payable</span>
+            <span
+              data-testid="slip-total-payable"
+              className="font-sans text-lg font-bold text-text-primary tabular-nums"
+            >
+              <PayableIdrAmount
+                amount={order.total_payable_idr ?? order.final_total_idr}
+                highlightLast3={order.unique_payment_code_idr > 0}
+              />
             </span>
           </div>
         </div>

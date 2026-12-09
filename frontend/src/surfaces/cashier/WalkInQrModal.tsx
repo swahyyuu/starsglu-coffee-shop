@@ -1,7 +1,7 @@
 import { QRCodeSVG } from 'qrcode.react';
 import { QrCode, Smartphone } from 'lucide-react';
-import { formatIdr, type OrderDto } from '@starsglu/contracts';
-import { Button, Modal, StatusPill } from '../../shared/components';
+import { formatIdr, formatUniqueCodePadded, type OrderDto } from '@starsglu/contracts';
+import { Button, Modal, PayableIdrAmount, StatusPill } from '../../shared/components';
 import { formatDestination } from '../../shared/destination';
 import { resolvePublicAppOrigin } from '../../shared/publicUrl';
 
@@ -54,7 +54,10 @@ export function WalkInQrModal({ open, order, onClose }: WalkInQrModalProps) {
             </p>
           </div>
           <span className="font-mono text-base font-bold text-text-primary tabular-nums">
-            {formatIdr(order.final_total_idr)}
+            <PayableIdrAmount
+              amount={order.total_payable_idr ?? order.final_total_idr}
+              highlightLast3={order.unique_payment_code_idr > 0}
+            />
           </span>
         </div>
 
@@ -85,10 +88,25 @@ export function WalkInQrModal({ open, order, onClose }: WalkInQrModalProps) {
                 />
               </div>
 
-              <div className="space-y-0.5">
-                <p className="font-mono text-sm font-bold text-text-primary tabular-nums">
-                  {formatIdr(order.final_total_idr)}
+              <div className="space-y-1">
+                <p
+                  data-testid="walkin-qris-total-payable"
+                  className="font-mono text-sm font-bold text-text-primary tabular-nums"
+                >
+                  <PayableIdrAmount
+                    amount={order.total_payable_idr ?? order.final_total_idr}
+                    highlightLast3={order.unique_payment_code_idr > 0}
+                  />
                 </p>
+                {order.unique_payment_code_idr > 0 ? (
+                  <p
+                    data-testid="walkin-qris-unique-code"
+                    className="text-[11px] font-semibold text-accent-text tabular-nums"
+                  >
+                    Unique Code (#{formatUniqueCodePadded(order.unique_payment_code_idr)}): +
+                    {formatIdr(order.unique_payment_code_idr)}
+                  </p>
+                ) : null}
                 <p className="font-mono text-[11px] text-text-muted break-all">
                   Ref: {order.qris_charge.provider_ref}
                 </p>

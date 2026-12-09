@@ -120,11 +120,15 @@ function getMockIdleTimeoutSeconds(role: StaffRole): number {
 }
 
 function buildMockQrisCharge(order: OrderDto): QrisChargeDto {
+  const totalPayable = order.total_payable_idr ?? order.final_total_idr;
+  const uniqueCode = order.unique_payment_code_idr ?? 0;
   return {
     provider: 'STARSGLU_LOCAL_QRIS',
-    qr_payload: `00020101021226340019ID.CO.STARSGLU.QRIS0110STARSGLU0152045814530336054${String(order.final_total_idr).length.toString().padStart(2, '0')}${order.final_total_idr}5802ID5913STARSGLU CAFE6007JAKARTA62140110${order.slip_code}6304MOCK`,
+    qr_payload: `00020101021226340019ID.CO.STARSGLU.QRIS0110STARSGLU0152045814530336054${String(totalPayable).length.toString().padStart(2, '0')}${totalPayable}5802ID5913STARSGLU CAFE6007JAKARTA62140110${order.slip_code}6304MOCK`,
     expires_at: order.expires_at,
     provider_ref: `SGL-QR-${order.slip_code}-MOCK`,
+    total_payable_idr: totalPayable,
+    unique_payment_code_idr: uniqueCode,
   };
 }
 

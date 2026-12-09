@@ -5,6 +5,9 @@ import {
   calculateCouponDiscountIdr,
   calculateOrderTotals,
   createOrderRequestSchema,
+  formatWibIsoDate,
+  QRIS_UNIQUE_CODE_MAX,
+  QRIS_UNIQUE_CODE_MIN,
   SGC_CODE_REGEX,
   stockValidationRequestSchema,
   uuidSchema,
@@ -13,6 +16,7 @@ import {
   type OrderItemDto,
   type OrderItemInput,
   type OrderItemOptionSnapshot,
+  type OrderTotalsBreakdown,
   type StockValidationResponse,
   type UnavailableItem,
 } from '@starsglu/contracts';
@@ -47,6 +51,8 @@ interface OrderRow {
   tax_idr: number;
   pre_rounding_total_idr: number;
   rounding_adjustment_idr: number;
+  unique_payment_code_idr: number;
+  qris_wib_date: Date | string | null;
   final_total_idr: number;
   cancel_reason: string | null;
   expires_at: Date | string;
@@ -83,6 +89,7 @@ export interface InvoiceRow {
   net_product_sales_idr: number;
   tax_11_idr: number;
   rounding_nominal_idr: number;
+  unique_payment_code_idr: number;
   final_total_idr: number;
   cash_received_idr: number | null;
   cash_change_idr: number | null;
@@ -150,6 +157,7 @@ export function mapInvoiceRow(row: InvoiceRow): InvoiceDto {
     net_product_sales_idr: row.net_product_sales_idr,
     tax_11_idr: row.tax_11_idr,
     rounding_nominal_idr: row.rounding_nominal_idr,
+    unique_payment_code_idr: row.unique_payment_code_idr ?? 0,
     final_total_idr: row.final_total_idr,
     cash_received_idr: row.cash_received_idr,
     cash_change_idr: row.cash_change_idr,
@@ -171,8 +179,8 @@ export async function loadOrdersByIds(
     `SELECT id, slip_code, receipt_lookup_code, source, table_code, customer_name,
             order_status, payment_status, payment_method, coupon_id, coupon_code_snapshot,
             subtotal_idr, discount_idr, service_charge_idr, taxable_idr, tax_idr, pre_rounding_total_idr,
-            rounding_adjustment_idr, final_total_idr, cancel_reason,
-            expires_at, paid_at, created_at, updated_at
+            rounding_adjustment_idr, unique_payment_code_idr, qris_wib_date::text AS qris_wib_date,
+            final_total_idr, cancel_reason, expires_at, paid_at, created_at, updated_at
      FROM orders
      WHERE id = ANY($1::uuid[])`,
     [orderIds],
@@ -189,7 +197,7 @@ export async function loadOrdersByIds(
   const invoicesRes = await db.query<InvoiceRow>(
     `SELECT i.id, i.order_id, i.invoice_number, i.receipt_lookup_code, i.customer_name,
             i.table_code, i.payment_method, i.subtotal_idr, i.discount_idr, i.service_charge_idr,
-            i.net_product_sales_idr, i.tax_11_idr, i.rounding_nominal_idr,
+            i.net_product_sales_idr, i.tax_11_idr, i.rounding_nominal_idr, i.unique_payment_code_idr,
             i.final_total_idr, i.cash_received_idr, i.cash_change_idr,
             i.payment_reference, i.cashier_user_id,
             COALESCE(i.cashier_username_snapshot, su.username) AS cashier_username,
@@ -233,6 +241,14 @@ export async function loadOrdersByIds(
       tax_idr: row.tax_idr,
       pre_rounding_total_idr: row.pre_rounding_total_idr,
       rounding_adjustment_idr: row.rounding_adjustment_idr,
+      unique_payment_code_idr: row.unique_payment_code_idr ?? 0,
+      qris_wib_date:
+        row.qris_wib_date === null
+          ? null
+          : typeof row.qris_wib_date === 'string'
+            ? row.qris_wib_date.slice(0, 10)
+            : formatWibIsoDate(row.qris_wib_date),
+      total_payable_idr: row.final_total_idr,
       final_total_idr: row.final_total_idr,
       cancel_reason: row.cancel_reason,
       expires_at: toIsoString(row.expires_at),
@@ -497,6 +513,43 @@ async function enforceActiveUnpaidOrderCap(
   }
 }
 
+async function allocateQrisUniquePaymentCode(
+  client: PoolClient,
+  qrisWibDate: string,
+  rejectedCodes: Set<number>,
+): Promise<number> {
+  const usedRes = await client.query<{ unique_payment_code_idr: number }>(
+    `SELECT unique_payment_code_idr
+     FROM orders
+     WHERE qris_wib_date = $1::date
+       AND payment_method = 'QR'
+       AND unique_payment_code_idr > 0
+       AND order_status <> 'CANCELLED'`,
+    [qrisWibDate],
+  );
+  const usedSet = new Set<number>(usedRes.rows.map((r) => r.unique_payment_code_idr));
+  for (const rejected of rejectedCodes) {
+    usedSet.add(rejected);
+  }
+
+  const available: number[] = [];
+  for (let code = QRIS_UNIQUE_CODE_MIN; code <= QRIS_UNIQUE_CODE_MAX; code += 1) {
+    if (!usedSet.has(code)) {
+      available.push(code);
+    }
+  }
+
+  if (available.length === 0) {
+    throw new AppError(
+      409,
+      'QRIS_UNIQUE_CODE_EXHAUSTED',
+      'All daily QRIS unique payment codes (001–199) are currently in use. Please choose Cash or try again shortly.',
+    );
+  }
+
+  return available[crypto.randomInt(0, available.length)]!;
+}
+
 export async function insertOrderWithUniqueCode(
   client: PoolClient,
   params: {
@@ -507,15 +560,33 @@ export async function insertOrderWithUniqueCode(
     paymentMethod: 'QR' | 'CASH';
     couponId: string | null;
     couponCodeSnapshot: string | null;
-    totals: ReturnType<typeof calculateOrderTotals>;
+    subtotalIdr: number;
+    discountIdr: number;
+    serviceChargeIdr: number;
     idempotencyKey: string | null;
     guestSessionId: string | null;
     createdAt: Date;
     expiresAt: Date;
   },
-): Promise<string> {
-  for (let attempt = 0; attempt < 5; attempt += 1) {
+): Promise<{ orderCode: string; totals: OrderTotalsBreakdown; qrisWibDate: string | null }> {
+  const qrisWibDate = params.paymentMethod === 'QR' ? formatWibIsoDate(params.createdAt) : null;
+  const rejectedQrisCodes = new Set<number>();
+
+  for (let attempt = 0; attempt < 8; attempt += 1) {
     const orderCode = generateOrderCode();
+    const uniquePaymentCodeIdr =
+      params.paymentMethod === 'QR' && qrisWibDate
+        ? await allocateQrisUniquePaymentCode(client, qrisWibDate, rejectedQrisCodes)
+        : 0;
+    const totals = calculateOrderTotals(
+      params.subtotalIdr,
+      params.discountIdr,
+      params.paymentMethod,
+      false,
+      params.serviceChargeIdr,
+      uniquePaymentCodeIdr,
+    );
+
     await client.query('SAVEPOINT sp_order_code');
     try {
       await client.query(
@@ -523,14 +594,14 @@ export async function insertOrderWithUniqueCode(
            id, slip_code, receipt_lookup_code, source, table_code, customer_name,
            order_status, payment_status, payment_method, coupon_id, coupon_code_snapshot,
            subtotal_idr, discount_idr, service_charge_idr, taxable_idr, tax_idr, pre_rounding_total_idr,
-           rounding_adjustment_idr, final_total_idr, idempotency_key, guest_session_id,
-           expires_at, created_at, updated_at
+           rounding_adjustment_idr, unique_payment_code_idr, qris_wib_date, final_total_idr,
+           idempotency_key, guest_session_id, expires_at, created_at, updated_at
          ) VALUES (
            $1, $2, $2, $3, $4, $5,
            'WAITING_PAYMENT', 'UNPAID', $6, $7, $8,
            $9, $10, $11, $12, $13, $14,
-           $15, $16, $17, $18,
-           $19, $20, $20
+           $15, $16, $17::date, $18,
+           $19, $20, $21, $22, $22
          )`,
         [
           params.orderId,
@@ -541,14 +612,16 @@ export async function insertOrderWithUniqueCode(
           params.paymentMethod,
           params.couponId,
           params.couponCodeSnapshot,
-          params.totals.subtotal_idr,
-          params.totals.discount_idr,
-          params.totals.service_charge_idr,
-          params.totals.taxable_idr,
-          params.totals.tax_idr,
-          params.totals.pre_rounding_total_idr,
-          params.totals.rounding_adjustment_idr,
-          params.totals.final_total_idr,
+          totals.subtotal_idr,
+          totals.discount_idr,
+          totals.service_charge_idr,
+          totals.taxable_idr,
+          totals.tax_idr,
+          totals.pre_rounding_total_idr,
+          totals.rounding_adjustment_idr,
+          totals.unique_payment_code_idr,
+          qrisWibDate,
+          totals.final_total_idr,
           params.idempotencyKey,
           params.guestSessionId,
           params.expiresAt,
@@ -556,15 +629,18 @@ export async function insertOrderWithUniqueCode(
         ],
       );
       await client.query('RELEASE SAVEPOINT sp_order_code');
-      return orderCode;
+      return { orderCode, totals, qrisWibDate };
     } catch (err) {
       await client.query('ROLLBACK TO SAVEPOINT sp_order_code');
       const pgErr = err as { code?: string; constraint?: string };
-      if (
-        pgErr.code === '23505' &&
-        (pgErr.constraint?.includes('slip_code') || pgErr.constraint?.includes('receipt_lookup'))
-      ) {
-        continue;
+      if (pgErr.code === '23505') {
+        if (pgErr.constraint?.includes('qris_daily_unique_code') && uniquePaymentCodeIdr > 0) {
+          rejectedQrisCodes.add(uniquePaymentCodeIdr);
+          continue;
+        }
+        if (pgErr.constraint?.includes('slip_code') || pgErr.constraint?.includes('receipt_lookup')) {
+          continue;
+        }
       }
       throw err;
     }
@@ -651,18 +727,11 @@ export async function createCustomerOrder(
         discountIdr = calculateCouponDiscountIdr(subtotalIdr, coupon);
       }
 
-      const totals = calculateOrderTotals(
-        subtotalIdr,
-        discountIdr,
-        payload.payment_method,
-        false,
-        serviceChargeIdr,
-      );
       const orderId = crypto.randomUUID();
       const createdAt = new Date();
       const expiresAt = new Date(createdAt.getTime() + UNPAID_ORDER_EXPIRY_MS);
 
-      const orderCode = await insertOrderWithUniqueCode(client, {
+      const { orderCode, totals } = await insertOrderWithUniqueCode(client, {
         orderId,
         source: 'CUSTOMER_QR',
         tableCode: payload.table_code,
@@ -670,7 +739,9 @@ export async function createCustomerOrder(
         paymentMethod: payload.payment_method,
         couponId,
         couponCodeSnapshot,
-        totals,
+        subtotalIdr,
+        discountIdr,
+        serviceChargeIdr,
         idempotencyKey: validatedIdempotencyKey,
         guestSessionId: validGuestSessionId,
         createdAt,

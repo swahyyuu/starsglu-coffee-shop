@@ -9,6 +9,7 @@ import {
   evaluateCouponConditions,
   evaluateCouponEligibility,
   formatIdr,
+  formatUniqueCodePadded,
   formatWibDateDisplay,
   formatWibDateKey,
   formatWibDateTime,
@@ -101,6 +102,8 @@ test('post-discount 11% tax and Dibuletin round-UP math match PRD FR-04 and FR-1
     tax_idr: 8_800,
     pre_rounding_total_idr: 88_800,
     rounding_adjustment_idr: 0,
+    unique_payment_code_idr: 0,
+    total_payable_idr: 88_800,
     final_total_idr: 88_800,
   });
 
@@ -114,6 +117,8 @@ test('post-discount 11% tax and Dibuletin round-UP math match PRD FR-04 and FR-1
     tax_idr: 9_020,
     pre_rounding_total_idr: 91_020,
     rounding_adjustment_idr: 0,
+    unique_payment_code_idr: 0,
+    total_payable_idr: 91_020,
     final_total_idr: 91_020,
   });
 
@@ -532,4 +537,30 @@ test('matchesStaffAuditAction, paginate, and ordersFilterState helpers work acro
     validateOrdersFilter({ ...def, dateMode: 'DATE_RANGE', dateFrom: '2026-12-10', dateTo: '2026-12-01' }),
     'From Date must be on or before To Date.',
   );
+});
+
+test('QRIS unique payment code (001-199) adds only to total_payable_idr without altering subtotal, service charge, or 11% PB1 tax (Batch 2.5L #2)', () => {
+  const qrisTotals = calculateOrderTotals(100_000, 20_000, 'QR', false, 2_000, 137);
+  assert.deepEqual(qrisTotals, {
+    subtotal_idr: 100_000,
+    discount_idr: 20_000,
+    service_charge_idr: 2_000,
+    taxable_idr: 82_000,
+    tax_idr: 9_020,
+    pre_rounding_total_idr: 91_020,
+    rounding_adjustment_idr: 0,
+    unique_payment_code_idr: 137,
+    total_payable_idr: 91_157,
+    final_total_idr: 91_157,
+  });
+
+  // CASH ignores any non-zero unique payment code
+  const cashTotals = calculateOrderTotals(100_000, 20_000, 'CASH', false, 2_000, 137);
+  assert.equal(cashTotals.unique_payment_code_idr, 0);
+  assert.equal(cashTotals.total_payable_idr, 91_020);
+  assert.equal(cashTotals.final_total_idr, 91_020);
+
+  assert.equal(formatUniqueCodePadded(7), '007');
+  assert.equal(formatUniqueCodePadded(137), '137');
+  assert.throws(() => calculateOrderTotals(50_000, 0, 'QR', false, 2_000, 200), RangeError);
 });

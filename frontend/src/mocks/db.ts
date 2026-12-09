@@ -5,6 +5,8 @@ import {
   DEFAULT_SERVICE_CHARGE_IDR,
   evaluateCouponConditions,
   formatWibDateKey,
+  QRIS_UNIQUE_CODE_MAX,
+  QRIS_UNIQUE_CODE_MIN,
   validatePasswordStrength,
   type CategoryDto,
   type CouponConditionCartItem,
@@ -712,6 +714,7 @@ function createSeedState(): MockDbState {
     net_product_sales_idr: paidTotals.subtotal_idr - paidTotals.discount_idr,
     tax_11_idr: paidTotals.tax_idr,
     rounding_nominal_idr: paidTotals.rounding_adjustment_idr,
+    unique_payment_code_idr: 0,
     final_total_idr: paidTotals.final_total_idr,
     cash_received_idr: 100_000,
     cash_change_idr: 100_000 - paidTotals.final_total_idr,
@@ -735,6 +738,7 @@ function createSeedState(): MockDbState {
     coupon_id: null,
     coupon_code_snapshot: null,
     ...paidTotals,
+    qris_wib_date: null,
     cancel_reason: null,
     expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
     paid_at: nowIso,
@@ -781,6 +785,7 @@ function createSeedState(): MockDbState {
     net_product_sales_idr: completedTotals.subtotal_idr - completedTotals.discount_idr,
     tax_11_idr: completedTotals.tax_idr,
     rounding_nominal_idr: completedTotals.rounding_adjustment_idr,
+    unique_payment_code_idr: 0,
     final_total_idr: completedTotals.final_total_idr,
     cash_received_idr: null,
     cash_change_idr: null,
@@ -803,6 +808,7 @@ function createSeedState(): MockDbState {
     coupon_id: null,
     coupon_code_snapshot: null,
     ...completedTotals,
+    qris_wib_date: null,
     cancel_reason: null,
     expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
     paid_at: nowIso,
@@ -854,6 +860,7 @@ function createSeedState(): MockDbState {
     coupon_id: null,
     coupon_code_snapshot: null,
     ...waitingTotals,
+    qris_wib_date: null,
     cancel_reason: null,
     expires_at: new Date(Date.now() + 28 * 60_000).toISOString(),
     paid_at: null,
@@ -905,6 +912,7 @@ function createSeedState(): MockDbState {
     coupon_id: COUPON_STARS20_ID,
     coupon_code_snapshot: 'STARS20',
     ...waitingCouponTotals,
+    qris_wib_date: null,
     cancel_reason: null,
     expires_at: new Date(Date.now() + 26 * 60_000).toISOString(),
     paid_at: null,
@@ -949,6 +957,7 @@ function createSeedState(): MockDbState {
     net_product_sales_idr: histTotals1.subtotal_idr - histTotals1.discount_idr,
     tax_11_idr: histTotals1.tax_idr,
     rounding_nominal_idr: histTotals1.rounding_adjustment_idr,
+    unique_payment_code_idr: 0,
     final_total_idr: histTotals1.final_total_idr,
     cash_received_idr: 100_000,
     cash_change_idr: 100_000 - histTotals1.final_total_idr,
@@ -971,6 +980,7 @@ function createSeedState(): MockDbState {
     coupon_id: null,
     coupon_code_snapshot: null,
     ...histTotals1,
+    qris_wib_date: null,
     cancel_reason: null,
     expires_at: twoDaysAgoIso,
     paid_at: twoDaysAgoIso,
@@ -1009,6 +1019,7 @@ function createSeedState(): MockDbState {
     net_product_sales_idr: histTotals2.subtotal_idr - histTotals2.discount_idr,
     tax_11_idr: histTotals2.tax_idr,
     rounding_nominal_idr: histTotals2.rounding_adjustment_idr,
+    unique_payment_code_idr: 0,
     final_total_idr: histTotals2.final_total_idr,
     cash_received_idr: null,
     cash_change_idr: null,
@@ -1031,6 +1042,7 @@ function createSeedState(): MockDbState {
     coupon_id: COUPON_STARS20_ID,
     coupon_code_snapshot: 'STARS20',
     ...histTotals2,
+    qris_wib_date: null,
     cancel_reason: null,
     expires_at: fourDaysAgoIso,
     paid_at: fourDaysAgoIso,
@@ -1069,6 +1081,7 @@ function createSeedState(): MockDbState {
     net_product_sales_idr: histTotals3.subtotal_idr - histTotals3.discount_idr,
     tax_11_idr: histTotals3.tax_idr,
     rounding_nominal_idr: histTotals3.rounding_adjustment_idr,
+    unique_payment_code_idr: 0,
     final_total_idr: histTotals3.final_total_idr,
     cash_received_idr: 80_000,
     cash_change_idr: 80_000 - histTotals3.final_total_idr,
@@ -1091,6 +1104,7 @@ function createSeedState(): MockDbState {
     coupon_id: null,
     coupon_code_snapshot: null,
     ...histTotals3,
+    qris_wib_date: null,
     cancel_reason: null,
     expires_at: twelveDaysAgoIso,
     paid_at: twelveDaysAgoIso,
@@ -1143,6 +1157,7 @@ function createSeedState(): MockDbState {
     net_product_sales_idr: histTotals4.subtotal_idr - histTotals4.discount_idr,
     tax_11_idr: histTotals4.tax_idr,
     rounding_nominal_idr: histTotals4.rounding_adjustment_idr,
+    unique_payment_code_idr: 0,
     final_total_idr: histTotals4.final_total_idr,
     cash_received_idr: null,
     cash_change_idr: null,
@@ -1165,6 +1180,7 @@ function createSeedState(): MockDbState {
     coupon_id: null,
     coupon_code_snapshot: null,
     ...histTotals4,
+    qris_wib_date: null,
     cancel_reason: null,
     expires_at: oneDayAgoIso,
     paid_at: oneDayAgoIso,
@@ -1203,6 +1219,7 @@ function createSeedState(): MockDbState {
     coupon_id: null,
     coupon_code_snapshot: null,
     ...cancelledTotals,
+    qris_wib_date: null,
     cancel_reason: 'AUTO_CANCELLED_UNPAID_30M',
     expires_at: autoCancelledIso,
     paid_at: null,
@@ -1732,6 +1749,30 @@ function resolveOrderItems(
   return { items: resolved, subtotalIdr, cartItems };
 }
 
+function allocateMockQrisUniqueCode(qrisWibDate: string): number | null {
+  const used = new Set<number>();
+  for (const order of db.orders) {
+    if (
+      order.qris_wib_date === qrisWibDate &&
+      order.payment_method === 'QR' &&
+      order.unique_payment_code_idr > 0 &&
+      order.order_status !== 'CANCELLED'
+    ) {
+      used.add(order.unique_payment_code_idr);
+    }
+  }
+  const available: number[] = [];
+  for (let code = QRIS_UNIQUE_CODE_MIN; code <= QRIS_UNIQUE_CODE_MAX; code += 1) {
+    if (!used.has(code)) {
+      available.push(code);
+    }
+  }
+  if (available.length === 0) return null;
+  const randomBytes = new Uint32Array(1);
+  crypto.getRandomValues(randomBytes);
+  return available[randomBytes[0]! % available.length]!;
+}
+
 export function createMockOrder(
   payload: CreateOrderRequest,
   source: 'CUSTOMER_QR' | 'CASHIER_WALK_IN',
@@ -1828,6 +1869,22 @@ export function createMockOrder(
     coupon.used_count += 1;
   }
 
+  const nowIso = new Date().toISOString();
+  const qrisWibDate = payload.payment_method === 'QR' ? toWibIsoDate(nowIso) : null;
+  let uniquePaymentCodeIdr = 0;
+  if (payload.payment_method === 'QR' && qrisWibDate) {
+    const allocated = allocateMockQrisUniqueCode(qrisWibDate);
+    if (allocated === null) {
+      return {
+        ok: false,
+        status: 409,
+        code: 'QRIS_UNIQUE_CODE_EXHAUSTED',
+        message: 'All daily QRIS unique payment codes (001–199) are currently in use.',
+      };
+    }
+    uniquePaymentCodeIdr = allocated;
+  }
+
   const discountIdr = calculateCouponDiscountIdr(built.subtotalIdr, coupon);
   const totals = calculateOrderTotals(
     built.subtotalIdr,
@@ -1835,8 +1892,8 @@ export function createMockOrder(
     payload.payment_method,
     false,
     db.storeSettings.service_charge_idr,
+    uniquePaymentCodeIdr,
   );
-  const nowIso = new Date().toISOString();
   const orderCode = generateMockOrderCode();
 
   const order: OrderDto = {
@@ -1852,6 +1909,7 @@ export function createMockOrder(
     coupon_id: coupon?.id ?? null,
     coupon_code_snapshot: coupon?.code ?? null,
     ...totals,
+    qris_wib_date: qrisWibDate,
     cancel_reason: null,
     expires_at: new Date(Date.now() + 30 * 60_000).toISOString(),
     paid_at: null,
@@ -2006,6 +2064,7 @@ export function updateMockUnpaidOrderItems(
     order.payment_method,
     false,
     order.service_charge_idr,
+    order.payment_method === 'QR' ? order.unique_payment_code_idr : 0,
   );
   const nowIso = new Date().toISOString();
 
@@ -2021,6 +2080,8 @@ export function updateMockUnpaidOrderItems(
   order.tax_idr = totals.tax_idr;
   order.pre_rounding_total_idr = totals.pre_rounding_total_idr;
   order.rounding_adjustment_idr = totals.rounding_adjustment_idr;
+  order.unique_payment_code_idr = totals.unique_payment_code_idr;
+  order.total_payable_idr = totals.total_payable_idr;
   order.final_total_idr = totals.final_total_idr;
   order.updated_at = nowIso;
   order.coupon_detached_reason = couponDetachedReason;
@@ -2087,12 +2148,15 @@ export function verifyMockOrderPayment(
 
   const applyRounding =
     payload.confirmed_payment_method === 'CASH' ? payload.apply_cash_rounding : false;
+  const effectiveUniqueCode =
+    payload.confirmed_payment_method === 'QR' ? order.unique_payment_code_idr : 0;
   const totals = calculateOrderTotals(
     order.subtotal_idr,
     order.discount_idr,
     payload.confirmed_payment_method,
     applyRounding,
     order.service_charge_idr,
+    effectiveUniqueCode,
   );
 
   let cashReceived: number | null = null;
@@ -2132,6 +2196,7 @@ export function verifyMockOrderPayment(
     net_product_sales_idr: totals.subtotal_idr - totals.discount_idr,
     tax_11_idr: totals.tax_idr,
     rounding_nominal_idr: totals.rounding_adjustment_idr,
+    unique_payment_code_idr: totals.unique_payment_code_idr,
     final_total_idr: totals.final_total_idr,
     cash_received_idr: cashReceived,
     cash_change_idr: cashChange,
@@ -2151,6 +2216,9 @@ export function verifyMockOrderPayment(
   order.order_status = 'PAID';
   order.receipt_lookup_code = receiptLookupCode;
   order.rounding_adjustment_idr = totals.rounding_adjustment_idr;
+  order.unique_payment_code_idr = totals.unique_payment_code_idr;
+  order.qris_wib_date = totals.unique_payment_code_idr > 0 ? order.qris_wib_date : null;
+  order.total_payable_idr = totals.total_payable_idr;
   order.final_total_idr = totals.final_total_idr;
   order.paid_at = nowIso;
   order.updated_at = nowIso;
@@ -2344,6 +2412,7 @@ export function computeDashboardSummary(
   let totalServiceChargeIdr = 0;
   let totalTax11Idr = 0;
   let totalRoundingIdr = 0;
+  let totalUniquePaymentCodeIdr = 0;
   let grossCollectedIdr = 0;
 
   for (const inv of scopedInvoices) {
@@ -2353,6 +2422,7 @@ export function computeDashboardSummary(
     totalServiceChargeIdr += inv.service_charge_idr;
     totalTax11Idr += inv.tax_11_idr;
     totalRoundingIdr += inv.rounding_nominal_idr;
+    totalUniquePaymentCodeIdr += inv.unique_payment_code_idr ?? 0;
     grossCollectedIdr += inv.final_total_idr;
 
     const invDate = toWibIsoDate(inv.issued_at);
@@ -2419,6 +2489,7 @@ export function computeDashboardSummary(
     total_service_charge_idr: totalServiceChargeIdr,
     total_tax_11_idr: totalTax11Idr,
     total_rounding_nominal_idr: totalRoundingIdr,
+    total_unique_payment_code_idr: totalUniquePaymentCodeIdr,
     gross_collected_idr: grossCollectedIdr,
     service_charge_idr: db.storeSettings.service_charge_idr,
     total_products: db.products.filter((p) => p.archived_at === null).length,
@@ -2492,6 +2563,7 @@ export function computeSalesSummary(
   let totalServiceChargeIdr = 0;
   let totalTax11Idr = 0;
   let totalRoundingIdr = 0;
+  let totalUniquePaymentCodeIdr = 0;
   let grossCollectedIdr = 0;
   let qrTotalIdr = 0;
   let cashTotalIdr = 0;
@@ -2504,6 +2576,7 @@ export function computeSalesSummary(
     totalServiceChargeIdr += inv.service_charge_idr;
     totalTax11Idr += inv.tax_11_idr;
     totalRoundingIdr += inv.rounding_nominal_idr;
+    totalUniquePaymentCodeIdr += inv.unique_payment_code_idr ?? 0;
     grossCollectedIdr += inv.final_total_idr;
     if (inv.payment_method === 'QR') {
       qrTotalIdr += inv.final_total_idr;
@@ -2540,6 +2613,7 @@ export function computeSalesSummary(
     total_rounding_nominal_idr: totalRoundingIdr,
     net_shop_revenue_idr: netShopRevenueIdr,
     total_tax_11_idr: totalTax11Idr,
+    total_unique_payment_code_idr: totalUniquePaymentCodeIdr,
     gross_collected_idr: grossCollectedIdr,
     total_revenue_idr: netShopRevenueIdr,
     payment_split: {

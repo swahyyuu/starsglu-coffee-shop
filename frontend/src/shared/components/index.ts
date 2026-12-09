@@ -5,5 +5,6 @@ export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { ErrorBanner, type ErrorBannerProps } from './ErrorBanner';
 export { Modal, type ModalProps } from './Modal';
 export { Pagination, type PaginationProps } from './Pagination';
+export { PayableIdrAmount, type PayableIdrAmountProps } from './PayableIdrAmount';
 export { Skeleton, type SkeletonProps, type SkeletonVariant } from './Skeleton';
 export { StatusPill, type PillDomainStatus, type StatusPillProps } from './StatusPill';

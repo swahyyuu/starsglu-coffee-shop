@@ -380,7 +380,11 @@ describe('Coupons, Customer Ordering, Stock Check, /check-order & 30m Auto-Cance
     expect(okOrder.service_charge_idr).toBe(2_000);
     expect(okOrder.taxable_idr).toBe(49_600);
     expect(okOrder.tax_idr).toBe(5_456);
-    expect(okOrder.final_total_idr).toBe(55_056);
+    expect(okOrder.pre_rounding_total_idr).toBe(55_056);
+    expect(okOrder.unique_payment_code_idr).toBeGreaterThanOrEqual(1);
+    expect(okOrder.unique_payment_code_idr).toBeLessThanOrEqual(199);
+    expect(okOrder.total_payable_idr).toBe(55_056 + okOrder.unique_payment_code_idr);
+    expect(okOrder.final_total_idr).toBe(55_056 + okOrder.unique_payment_code_idr);
 
     await pool.query(`DELETE FROM orders WHERE id = $1`, [okOrder.id]);
     await pool.query(`UPDATE coupons SET used_count = 0 WHERE id = $1`, [COUPON_PASTRYCOMBO_ID]);
@@ -648,5 +652,143 @@ describe('Coupons, Customer Ordering, Stock Check, /check-order & 30m Auto-Cance
     expect(match).toBeDefined();
     expect(match?.used_count).toBe(1);
     expect(match?.max_uses).toBe(1);
+  });
+
+  it('allocates distinct daily 1..199 QRIS unique codes per WIB day, keeps CASH at 0, and frees codes on cancellation (Batch 2.5L #2)', async () => {
+    await redis.client.del('ratelimit:unpaid-ip:127.0.0.1');
+
+    const resA = await fetch(`${baseUrl}/api/v1/orders`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+      body: JSON.stringify({
+        table_code: 'T01',
+        customer_name: 'QRIS Code A',
+        payment_method: 'QR',
+        items: [{ product_id: PROD_SIGNATURE_ID, option_ids: [], quantity: 1 }],
+      }),
+    });
+    expect(resA.status).toBe(201);
+    const orderA = (await resA.json()) as OrderDto;
+    createdOrderIds.push(orderA.id);
+
+    const resB = await fetch(`${baseUrl}/api/v1/orders`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+      body: JSON.stringify({
+        table_code: 'T02',
+        customer_name: 'QRIS Code B',
+        payment_method: 'QR',
+        items: [{ product_id: PROD_SIGNATURE_ID, option_ids: [], quantity: 1 }],
+      }),
+    });
+    expect(resB.status).toBe(201);
+    const orderB = (await resB.json()) as OrderDto;
+    createdOrderIds.push(orderB.id);
+
+    expect(orderA.unique_payment_code_idr).toBeGreaterThanOrEqual(1);
+    expect(orderA.unique_payment_code_idr).toBeLessThanOrEqual(199);
+    expect(orderB.unique_payment_code_idr).toBeGreaterThanOrEqual(1);
+    expect(orderB.unique_payment_code_idr).toBeLessThanOrEqual(199);
+    expect(orderA.unique_payment_code_idr).not.toBe(orderB.unique_payment_code_idr);
+    expect(orderA.qris_wib_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(orderA.final_total_idr).toBe(orderA.pre_rounding_total_idr + orderA.unique_payment_code_idr);
+
+    // Partial unique index prevents duplicate active QR code on the same WIB date
+    await expect(
+      pool.query(
+        `INSERT INTO orders (
+           id, slip_code, receipt_lookup_code, source, table_code, customer_name,
+           order_status, payment_status, payment_method,
+           subtotal_idr, discount_idr, service_charge_idr, taxable_idr, tax_idr, pre_rounding_total_idr,
+           rounding_adjustment_idr, unique_payment_code_idr, qris_wib_date, final_total_idr, expires_at
+         ) VALUES (
+           $1, $2, $2, 'CUSTOMER_QR', 'T03', 'Duplicate Test',
+           'WAITING_PAYMENT', 'UNPAID', 'QR',
+           30000, 0, 2000, 32000, 3520, 35520,
+           0, $3, $4::date, $5, NOW() + INTERVAL '30 minutes'
+         )`,
+        [
+          crypto.randomUUID(),
+          generateOrderCode(),
+          orderA.unique_payment_code_idr,
+          orderA.qris_wib_date,
+          35_520 + orderA.unique_payment_code_idr,
+        ],
+      ),
+    ).rejects.toThrow();
+
+    // Cancelling orderA frees up its unique code for reuse on the same WIB date
+    const cancelRes = await fetch(`${baseUrl}/api/v1/cashier/orders/${orderA.id}/status`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', cookie: cashierCookie },
+      body: JSON.stringify({ order_status: 'CANCELLED', cancel_reason: 'Release QR code test' }),
+    });
+    expect(cancelRes.status).toBe(200);
+
+    const reusedId = crypto.randomUUID();
+    createdOrderIds.push(reusedId);
+    await pool.query(
+      `INSERT INTO orders (
+         id, slip_code, receipt_lookup_code, source, table_code, customer_name,
+         order_status, payment_status, payment_method,
+         subtotal_idr, discount_idr, service_charge_idr, taxable_idr, tax_idr, pre_rounding_total_idr,
+         rounding_adjustment_idr, unique_payment_code_idr, qris_wib_date, final_total_idr, expires_at
+       ) VALUES (
+         $1, $2, $2, 'CUSTOMER_QR', 'T03', 'Reused Code Guest',
+         'WAITING_PAYMENT', 'UNPAID', 'QR',
+         30000, 0, 2000, 32000, 3520, 35520,
+         0, $3, $4::date, $5, NOW() + INTERVAL '30 minutes'
+       )`,
+      [
+        reusedId,
+        generateOrderCode(),
+        orderA.unique_payment_code_idr,
+        orderA.qris_wib_date,
+        35_520 + orderA.unique_payment_code_idr,
+      ],
+    );
+
+    // Same code on a different WIB date (yesterday) is allowed (daily reset)
+    const prevDayId = crypto.randomUUID();
+    createdOrderIds.push(prevDayId);
+    await pool.query(
+      `INSERT INTO orders (
+         id, slip_code, receipt_lookup_code, source, table_code, customer_name,
+         order_status, payment_status, payment_method,
+         subtotal_idr, discount_idr, service_charge_idr, taxable_idr, tax_idr, pre_rounding_total_idr,
+         rounding_adjustment_idr, unique_payment_code_idr, qris_wib_date, final_total_idr, expires_at
+       ) VALUES (
+         $1, $2, $2, 'CUSTOMER_QR', 'T04', 'Yesterday Code Guest',
+         'COMPLETED', 'PAID', 'QR',
+         30000, 0, 2000, 32000, 3520, 35520,
+         0, $3, ($4::date - INTERVAL '1 day')::date, $5, NOW()
+       )`,
+      [
+        prevDayId,
+        generateOrderCode(),
+        orderB.unique_payment_code_idr,
+        orderB.qris_wib_date,
+        35_520 + orderB.unique_payment_code_idr,
+      ],
+    );
+
+    // CASH order receives unique_payment_code_idr = 0
+    await redis.client.del('ratelimit:unpaid-ip:127.0.0.1');
+    const cashRes = await fetch(`${baseUrl}/api/v1/orders`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+      body: JSON.stringify({
+        table_code: 'T05',
+        customer_name: 'Cash Zero Code',
+        payment_method: 'CASH',
+        items: [{ product_id: PROD_SIGNATURE_ID, option_ids: [], quantity: 1 }],
+      }),
+    });
+    expect(cashRes.status).toBe(201);
+    const cashOrder = (await cashRes.json()) as OrderDto;
+    createdOrderIds.push(cashOrder.id);
+    expect(cashOrder.unique_payment_code_idr).toBe(0);
+    expect(cashOrder.qris_wib_date).toBeNull();
+    expect(cashOrder.final_total_idr).toBe(cashOrder.pre_rounding_total_idr);
   });
 });

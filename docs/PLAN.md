@@ -1163,3 +1163,14 @@ Locked V1.1 business rules shared across all Stage 2.5 batches:
 - [x] **#9.** Consolidate status and date-range filtering on `AdminOrdersPage.tsx` into one unified `"Filter"` button/popover (`OrdersFilterPopover.tsx`) with active filter badge, Order Status (`All`, `Completed`, `Cancelled`), Date Range Mode (`All Dates`, `Specific Date`, `From Date – To Date` WIB), **Apply Filters** / **Reset**, and clean Escape / outside-click dismissal.
 
 *(Verified Batch 2.5K: `shared`/`backend`/`frontend` typecheck + lint (`0` warnings) + build, unit (`23/23`), backend Vitest (`7/7` files, `47/47` tests), Playwright `@mock` (`50/50`), Playwright `@live` (`8/8`, `USE_MOCKS=false`), and incremental `/graphify` (`0` import cycles, `0` boundary violations). Stopped cleanly before Stage 3 DevOps.)*
+
+---
+
+## Stage 2.5 V1.4 — Enhancement Backlog (`#1–#3`)
+
+### Batch 2.5L — Cashier-Only Availability Guard, Daily QRIS Unique Code (`001–199`) & Paid Queue Sort (`#1, #2, #3`)
+- [x] **#1.** Remove `"I have confirmed item availability with the customer"` checkbox and red notice requirement from Customer `CheckoutPage.tsx` while keeping face-to-face item availability confirmation strictly on Cashier `ReceiptPaymentPanel.tsx` / `verify-payment`.
+- [x] **#2.** Add migration `008_qris_unique_payment_code.sql` (`orders.unique_payment_code_idr`, `orders.qris_wib_date`, partial unique index on `(qris_wib_date, unique_payment_code_idr)` for active `QR` orders, plus `invoices.unique_payment_code_idr`), allocate daily-resetting random unused `1..199` codes per WIB date (`0` for `CASH`) across `orders.service.ts` / `cashierOrders.service.ts` / MSW `db.ts`, keep subtotal/discount/service charge/`11% PB1`/rounding unaffected, add onto `total_payable_idr` (`final_total_idr`) & `PaymentGatewayAdapter.createQrisCharge(order)`, surface `+Rp XXX` + highlighted final 3 digits in `CheckoutSlipModal.tsx`, `WalkInQrModal.tsx`, `CheckOrderPage.tsx`, and `ReceiptPaymentPanel.tsx`, and separate `Unique Payment Code` from `Net Shop Revenue` and `11% PB1 Tax` in Admin Dashboard/Sales/PDF/XLSX reconciliation.
+- [x] **#3.** Add `Oldest First (FIFO)` (default — `paid_at ASC, created_at ASC`) / `Newest First` (`paid_at DESC, created_at DESC`) sort selector inside Cashier POS `OrderQueuePane.tsx` `Paid / Queue` tab while preserving the `Entered HH:MM:SS WIB` badge on every `Paid / Queue` card.
+
+*(Verified Batch 2.5L: `shared`/`backend`/`frontend` typecheck + lint (`0` warnings) + build, unit (`24/24`), backend Vitest (`7/7` files, `48/48` tests), Playwright `@mock` (`50/50`), Playwright `@live` (`8/8`, `USE_MOCKS=false`), and incremental `/graphify` (`0` import cycles, `0` boundary violations). Stopped cleanly before Stage 3 DevOps.)*

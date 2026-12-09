@@ -48,21 +48,20 @@ test.describe('Customer Checkout, Coupon Picker, Slip Modal & /check-order (@moc
     await menu.proceedToPayment();
     await expect(page).toHaveURL(/\/checkout/);
 
-    // Verify inline validation when Table, Customer Name, and Red Notice availability checkbox are omitted
-    await expect(page.getByTestId('checkout-availability-notice')).toContainText(
-      'I have confirmed item availability with the customer',
-    );
+    // Batch 2.5L #1: Customer Checkout has NO availability confirmation checkbox/red notice (Cashier-side only)
+    await expect(page.getByTestId('checkout-availability-notice')).toHaveCount(0);
+    await expect(
+      page.getByText('I have confirmed item availability with the customer'),
+    ).toHaveCount(0);
+
+    // Verify inline validation when Table and Customer Name are omitted
     await checkout.submitOrder();
     await expect(page.getByText('Please select your table (T01–T20).')).toBeVisible();
     await expect(page.getByText('Please enter your name (1–60 characters).')).toBeVisible();
-    await expect(
-      page.getByText('Please confirm item availability before submitting your order.'),
-    ).toBeVisible();
 
-    // Fill Table T04, Customer Name "Budi", and confirm red availability checkbox
+    // Fill Table T04 and Customer Name "Budi" and proceed directly
     await checkout.selectTable('T04');
     await checkout.fillCustomerName('Budi');
-    await checkout.confirmAvailability();
 
     // Open Browse Coupons & apply STARS20 (20% off)
     await checkout.applyCoupon('STARS20');
@@ -195,11 +194,25 @@ test.describe('Customer Checkout, Coupon Picker, Slip Modal & /check-order (@moc
     await checkout.selectTable('T04');
     await checkout.fillCustomerName('Quota Test');
     await checkout.applyCoupon('FLASH10');
-    await checkout.confirmAvailability();
     await checkout.submitOrder();
+    const slipModal = page.getByTestId('checkout-slip-modal');
+    await expect(slipModal).toBeVisible();
+    // Batch 2.5L #2: Default QR payment assigns a 3-digit Unique Payment Code (+Rp 001..199) and highlights final 3 digits
+    await expect(slipModal.getByTestId('slip-unique-payment-code')).toContainText(/\+Rp \d{1,3}/);
+    await expect(slipModal.getByTestId('slip-total-payable')).toBeVisible();
+    await expect(slipModal.getByTestId('highlighted-unique-digits')).toHaveText(/^\d{3}$/);
+    const qrisSlipCode = (await slipModal.getByTestId('slip-code').innerText()).trim();
     await page.getByRole('button', { name: 'Done', exact: true }).click();
 
-    await page.getByRole('link', { name: 'Back to Menu' }).click();
+    await page.getByRole('link', { name: 'Check Order', exact: true }).click();
+    const checkOrder = new CheckOrderPagePom(page);
+    await checkOrder.lookupCode(qrisSlipCode);
+    await expect(page.getByTestId('lookup-unique-payment-code')).toContainText(/\+Rp \d{1,3}/);
+    await expect(
+      page.getByTestId('lookup-final-total').getByTestId('highlighted-unique-digits'),
+    ).toHaveText(/^\d{3}$/);
+
+    await page.getByRole('link', { name: 'Menu', exact: true }).click();
     await menu.quickAdd('Butter Croissant');
     await menu.proceedToPayment();
     await page.getByRole('button', { name: 'Browse Coupons', exact: true }).click();

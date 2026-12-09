@@ -35,6 +35,8 @@ export interface CouponPricingRule {
 }
 
 export const DEFAULT_SERVICE_CHARGE_IDR = 2_000;
+export const QRIS_UNIQUE_CODE_MIN = 1;
+export const QRIS_UNIQUE_CODE_MAX = 199;
 
 export interface OrderTotalsBreakdown {
   subtotal_idr: number;
@@ -44,6 +46,8 @@ export interface OrderTotalsBreakdown {
   tax_idr: number;
   pre_rounding_total_idr: number;
   rounding_adjustment_idr: number;
+  unique_payment_code_idr: number;
+  total_payable_idr: number;
   final_total_idr: number;
 }
 
@@ -207,9 +211,10 @@ export function calculateDibuletinAdjustmentIdr(
 }
 
 /**
- * Computes complete integer IDR order totals per Rule B1:
+ * Computes complete integer IDR order totals per Rule B1 + Batch 2.5L #2:
  * `taxable_idr = max(0, subtotal - discount) + serviceChargeIdr`,
- * 11% PB1 tax (`Math.round(taxable * 0.11)`), plus Cash-only Dibuletin round-up.
+ * 11% PB1 tax (`Math.round(taxable * 0.11)`), Cash-only Dibuletin round-up,
+ * and QRIS-only daily unique payment code (`1..199`) added exclusively to `total_payable_idr` / `final_total_idr`.
  */
 export function calculateOrderTotals(
   subtotalIdr: number,
@@ -217,10 +222,15 @@ export function calculateOrderTotals(
   paymentMethod: PricingPaymentMethod,
   applyCashRounding: boolean,
   serviceChargeIdr: number = 0,
+  uniquePaymentCodeIdr: number = 0,
 ): OrderTotalsBreakdown {
   assertNonNegativeSafeInteger(subtotalIdr, 'subtotalIdr');
   assertNonNegativeSafeInteger(discountIdr, 'discountIdr');
   assertNonNegativeSafeInteger(serviceChargeIdr, 'serviceChargeIdr');
+  assertNonNegativeSafeInteger(uniquePaymentCodeIdr, 'uniquePaymentCodeIdr');
+  if (uniquePaymentCodeIdr > QRIS_UNIQUE_CODE_MAX) {
+    throw new RangeError(`uniquePaymentCodeIdr must be <= ${QRIS_UNIQUE_CODE_MAX}`);
+  }
 
   const clampedDiscount = Math.min(subtotalIdr, discountIdr);
   const discountedSubtotal = subtotalIdr - clampedDiscount;
@@ -232,7 +242,9 @@ export function calculateOrderTotals(
     paymentMethod,
     applyCashRounding,
   );
-  const final_total_idr = pre_rounding_total_idr + rounding_adjustment_idr;
+  const effectiveUniqueCodeIdr = paymentMethod === 'QR' ? uniquePaymentCodeIdr : 0;
+  const total_payable_idr =
+    pre_rounding_total_idr + rounding_adjustment_idr + effectiveUniqueCodeIdr;
 
   return {
     subtotal_idr: subtotalIdr,
@@ -242,8 +254,16 @@ export function calculateOrderTotals(
     tax_idr,
     pre_rounding_total_idr,
     rounding_adjustment_idr,
-    final_total_idr,
+    unique_payment_code_idr: effectiveUniqueCodeIdr,
+    total_payable_idr,
+    final_total_idr: total_payable_idr,
   };
+}
+
+/** Formats a QRIS unique payment code as 3 zero-padded digits (`001`–`199`). */
+export function formatUniqueCodePadded(code: number): string {
+  assertNonNegativeSafeInteger(code, 'uniquePaymentCode');
+  return String(code).padStart(3, '0');
 }
 
 /**
@@ -411,6 +431,12 @@ export function formatWibDateKey(date: Date): string {
     day: '2-digit',
   }).format(date);
   return isoWibDate.replace(/-/g, '');
+}
+
+/** Formats a UTC Date as `YYYY-MM-DD` in `Asia/Jakarta` (WIB UTC+7). */
+export function formatWibIsoDate(date: Date = new Date()): string {
+  const key = formatWibDateKey(date);
+  return `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`;
 }
 
 /** Formats an ISO timestamp or Date as `07 Dec 2026, 00:30 WIB` (or `:SS` when `includeSeconds`) in `Asia/Jakarta`. */

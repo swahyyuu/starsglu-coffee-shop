@@ -328,7 +328,7 @@ export async function getDashboardSummary(
     pool.query<InvoiceRow>(
       `SELECT i.id, i.order_id, i.invoice_number, i.receipt_lookup_code, i.customer_name,
               i.table_code, i.payment_method, i.subtotal_idr, i.discount_idr, i.service_charge_idr,
-              i.net_product_sales_idr, i.tax_11_idr, i.rounding_nominal_idr,
+              i.net_product_sales_idr, i.tax_11_idr, i.rounding_nominal_idr, i.unique_payment_code_idr,
               i.final_total_idr, i.cash_received_idr, i.cash_change_idr,
               i.payment_reference, i.cashier_user_id,
               COALESCE(i.cashier_username_snapshot, su.username) AS cashier_username,
@@ -368,6 +368,7 @@ export async function getDashboardSummary(
   let totalServiceChargeIdr = 0;
   let totalTax11Idr = 0;
   let totalRoundingNominalIdr = 0;
+  let totalUniquePaymentCodeIdr = 0;
   let grossCollectedIdr = 0;
 
   for (const inv of invoices) {
@@ -377,6 +378,7 @@ export async function getDashboardSummary(
     totalServiceChargeIdr += inv.service_charge_idr;
     totalTax11Idr += inv.tax_11_idr;
     totalRoundingNominalIdr += inv.rounding_nominal_idr;
+    totalUniquePaymentCodeIdr += inv.unique_payment_code_idr ?? 0;
     grossCollectedIdr += inv.final_total_idr;
 
     const wibDate = formatWibIsoDate(new Date(inv.issued_at));
@@ -428,6 +430,7 @@ export async function getDashboardSummary(
     total_service_charge_idr: totalServiceChargeIdr,
     total_tax_11_idr: totalTax11Idr,
     total_rounding_nominal_idr: totalRoundingNominalIdr,
+    total_unique_payment_code_idr: totalUniquePaymentCodeIdr,
     gross_collected_idr: grossCollectedIdr,
     service_charge_idr: currentServiceChargeIdr,
     total_products: productsCountRes.rows[0]?.cnt ?? 0,
@@ -502,7 +505,7 @@ export async function getSalesSummary(
   const invoicesRes = await pool.query<InvoiceRow>(
     `SELECT i.id, i.order_id, i.invoice_number, i.receipt_lookup_code, i.customer_name,
             i.table_code, i.payment_method, i.subtotal_idr, i.discount_idr, i.service_charge_idr,
-            i.net_product_sales_idr, i.tax_11_idr, i.rounding_nominal_idr,
+            i.net_product_sales_idr, i.tax_11_idr, i.rounding_nominal_idr, i.unique_payment_code_idr,
             i.final_total_idr, i.cash_received_idr, i.cash_change_idr,
             i.payment_reference, i.cashier_user_id,
             COALESCE(i.cashier_username_snapshot, su.username) AS cashier_username,
@@ -523,6 +526,7 @@ export async function getSalesSummary(
   let totalServiceChargeIdr = 0;
   let totalTax11Idr = 0;
   let totalRoundingNominalIdr = 0;
+  let totalUniquePaymentCodeIdr = 0;
   let grossCollectedIdr = 0;
   let qrTotalIdr = 0;
   let cashTotalIdr = 0;
@@ -534,6 +538,7 @@ export async function getSalesSummary(
     totalServiceChargeIdr += inv.service_charge_idr;
     totalTax11Idr += inv.tax_11_idr;
     totalRoundingNominalIdr += inv.rounding_nominal_idr;
+    totalUniquePaymentCodeIdr += inv.unique_payment_code_idr ?? 0;
     grossCollectedIdr += inv.final_total_idr;
 
     if (inv.payment_method === 'QR') {
@@ -573,6 +578,7 @@ export async function getSalesSummary(
     total_rounding_nominal_idr: totalRoundingNominalIdr,
     net_shop_revenue_idr: netShopRevenueIdr,
     total_tax_11_idr: totalTax11Idr,
+    total_unique_payment_code_idr: totalUniquePaymentCodeIdr,
     gross_collected_idr: grossCollectedIdr,
     total_revenue_idr: netShopRevenueIdr,
     payment_split: {

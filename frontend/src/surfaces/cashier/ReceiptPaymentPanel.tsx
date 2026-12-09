@@ -20,6 +20,7 @@ import {
   evaluateCouponConditions,
   evaluateCouponEligibility,
   formatIdr,
+  formatUniqueCodePadded,
   type CouponConditionCartItem,
   type CouponDto,
   type CouponEligibilityEvaluation,
@@ -30,7 +31,7 @@ import {
   type ProductDto,
   type TableDto,
 } from '@starsglu/contracts';
-import { Button, EmptyState, ErrorBanner, Modal, StatusPill } from '../../shared/components';
+import { Button, EmptyState, ErrorBanner, Modal, PayableIdrAmount, StatusPill } from '../../shared/components';
 import { formatDestination } from '../../shared/destination';
 
 export interface WalkInDraftItem {
@@ -696,6 +697,7 @@ export function ReceiptPaymentPanel({
         paymentMethod,
         dibuletin,
         order.service_charge_idr,
+        paymentMethod === 'QR' ? order.unique_payment_code_idr : 0,
       )
     : {
         subtotal_idr: order.subtotal_idr,
@@ -705,6 +707,8 @@ export function ReceiptPaymentPanel({
         tax_idr: order.tax_idr,
         pre_rounding_total_idr: order.pre_rounding_total_idr,
         rounding_adjustment_idr: order.rounding_adjustment_idr,
+        unique_payment_code_idr: order.unique_payment_code_idr,
+        total_payable_idr: order.total_payable_idr ?? order.final_total_idr,
         final_total_idr: order.final_total_idr,
       };
 
@@ -1149,10 +1153,23 @@ export function ReceiptPaymentPanel({
             </dd>
           </div>
         ) : null}
+        {previewTotals.unique_payment_code_idr > 0 ? (
+          <div className="flex justify-between text-accent-text">
+            <dt>
+              Unique Payment Code (#{formatUniqueCodePadded(previewTotals.unique_payment_code_idr)})
+            </dt>
+            <dd data-testid="receipt-unique-payment-code" className="font-semibold">
+              +{formatIdr(previewTotals.unique_payment_code_idr)}
+            </dd>
+          </div>
+        ) : null}
         <div className="flex justify-between items-baseline pt-2 border-t border-border-subtle text-sm font-bold text-text-primary">
-          <dt>Grand Total</dt>
+          <dt>{previewTotals.unique_payment_code_idr > 0 ? 'Total Payable' : 'Grand Total'}</dt>
           <dd data-testid="receipt-grand-total" className="font-mono text-lg">
-            {formatIdr(previewTotals.final_total_idr)}
+            <PayableIdrAmount
+              amount={previewTotals.final_total_idr}
+              highlightLast3={previewTotals.unique_payment_code_idr > 0}
+            />
           </dd>
         </div>
       </dl>

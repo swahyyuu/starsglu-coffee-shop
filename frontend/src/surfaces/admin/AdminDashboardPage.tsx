@@ -231,7 +231,7 @@ export function AdminDashboardPage() {
                   {formatIdr(data.net_shop_revenue_idr)}
                 </p>
                 <p className="mt-1 text-xs text-vivid-cyan-100 tabular-nums">
-                  Excl. 11% PB1 · Service {formatIdr(data.total_service_charge_idr)}
+                  Excl. 11% PB1 &amp; QRIS Codes · Service {formatIdr(data.total_service_charge_idr)}
                 </p>
               </div>
             </article>
@@ -256,7 +256,9 @@ export function AdminDashboardPage() {
                   {formatIdr(data.total_tax_11_idr)}
                 </p>
                 <p className="mt-1 text-xs text-status-warning-text tabular-nums">
-                  Government Tax Payable (11% PB1) · Drawer {formatIdr(data.gross_collected_idr)}
+                  Government Tax Payable (11% PB1) · QRIS Codes{' '}
+                  {formatIdr(data.total_unique_payment_code_idr)} · Drawer{' '}
+                  {formatIdr(data.gross_collected_idr)}
                 </p>
               </div>
             </article>

@@ -422,13 +422,21 @@ export function AdminSalesPage() {
         {/* Drawer Gross Collected Summary + Store Service Charge Setting */}
         {!loading && summary ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <section className="lg:col-span-6 rounded-lg bg-surface border border-border-subtle p-4 flex flex-wrap items-center justify-between gap-4">
+            <section
+              data-testid="sales-reconciliation-summary"
+              className="lg:col-span-6 rounded-lg bg-surface border border-border-subtle p-4 flex flex-wrap items-center justify-between gap-4"
+            >
               <div>
                 <h2 className="text-xs font-semibold uppercase tracking-wide text-text-secondary">
                   Drawer Cash &amp; QRIS Reconciliation
                 </h2>
-                <p className="text-xs text-text-muted">
-                  Net Shop Revenue ({formatIdr(summary.net_shop_revenue_idr)}) + 11% PB1 Tax ({formatIdr(summary.total_tax_11_idr)})
+                <p className="text-xs text-text-muted tabular-nums">
+                  Net Shop Revenue ({formatIdr(summary.net_shop_revenue_idr)}) + 11% PB1 Tax (
+                  {formatIdr(summary.total_tax_11_idr)}) + QRIS Unique Codes (
+                  <span data-testid="sales-unique-code-total" className="font-semibold text-accent-text">
+                    {formatIdr(summary.total_unique_payment_code_idr)}
+                  </span>
+                  )
                 </p>
               </div>
               <div className="text-right tabular-nums">
@@ -584,7 +592,9 @@ export function AdminSalesPage() {
                 <div className="rounded-md border border-border-subtle p-3.5 flex items-center justify-between">
                   <div>
                     <p className="text-xs font-semibold text-text-secondary">Static QRIS (QR)</p>
-                    <p className="text-[11px] text-text-muted">Exact Rupiah settlement</p>
+                    <p className="text-[11px] text-text-muted tabular-nums">
+                      Includes {formatIdr(summary.total_unique_payment_code_idr)} unique payment codes
+                    </p>
                   </div>
                   <p className="font-display text-lg font-bold text-text-primary tabular-nums">
                     {formatIdr(summary.payment_split.qr_total_idr)}

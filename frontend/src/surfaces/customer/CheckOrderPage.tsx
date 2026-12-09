@@ -12,13 +12,14 @@ import {
 } from 'lucide-react';
 import {
   formatIdr,
+  formatUniqueCodePadded,
   formatWibDateTime,
   SGC_CODE_REGEX,
   type OrderDto,
   type OrderStatus,
 } from '@starsglu/contracts';
 import { ApiClientError, apiFetch } from '../../shared/apiClient';
-import { Button, ErrorBanner, StatusPill } from '../../shared/components';
+import { Button, ErrorBanner, PayableIdrAmount, StatusPill } from '../../shared/components';
 import { formatDestination, isTableDestination } from '../../shared/destination';
 import { CustomerShell } from '../../shared/shells';
 
@@ -492,15 +493,32 @@ export function CheckOrderPage() {
                   </div>
                 ) : null}
 
+                {order.unique_payment_code_idr > 0 ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <dt className="text-accent-text font-medium">
+                      Unique Payment Code (#{formatUniqueCodePadded(order.unique_payment_code_idr)})
+                    </dt>
+                    <dd
+                      data-testid="lookup-unique-payment-code"
+                      className="font-semibold text-accent-text tabular-nums"
+                    >
+                      +{formatIdr(order.unique_payment_code_idr)}
+                    </dd>
+                  </div>
+                ) : null}
+
                 <div className="pt-2.5 border-t border-border-subtle flex items-center justify-between gap-2">
                   <dt className="font-display text-base font-bold text-text-primary">
-                    {isUnpaid ? 'Total Due' : isCancelled ? 'Total' : 'Total Paid'}
+                    {isUnpaid ? 'Total Payable' : isCancelled ? 'Total' : 'Total Paid'}
                   </dt>
                   <dd
                     data-testid="lookup-final-total"
                     className="font-display text-lg font-bold text-text-primary tabular-nums"
                   >
-                    {formatIdr(order.final_total_idr)}
+                    <PayableIdrAmount
+                      amount={order.total_payable_idr ?? order.final_total_idr}
+                      highlightLast3={order.unique_payment_code_idr > 0}
+                    />
                   </dd>
                 </div>
               </dl>

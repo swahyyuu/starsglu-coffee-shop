@@ -398,6 +398,12 @@ export function AdminOrdersPage() {
           <span>Rounding Nominal (Dibuletin)</span>
           <span>+{formatIdr(selectedOrder.rounding_adjustment_idr)}</span>
         </div>
+        {selectedOrder.unique_payment_code_idr > 0 ? (
+          <div className="flex justify-between text-accent-text font-medium">
+            <span>Unique Payment Code</span>
+            <span>+{formatIdr(selectedOrder.unique_payment_code_idr)}</span>
+          </div>
+        ) : null}
         <div className="flex justify-between font-bold text-sm text-text-primary pt-1 border-t border-border-subtle">
           <span>Final Total</span>
           <span>{formatIdr(selectedOrder.final_total_idr)}</span>
