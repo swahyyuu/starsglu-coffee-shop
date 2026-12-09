@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Coins, Download, FileText, Landmark, ReceiptText, Settings2 } from 'lucide-react';
+import { Coins, Download, FileSpreadsheet, FileText, Landmark, ReceiptText, Settings2 } from 'lucide-react';
 import {
   formatIdr,
+  formatWibDateKey,
   formatWibDateTime,
+  type SalesExportFormat,
   type SalesExportLogDto,
   type SalesPeriod,
   type SalesSummaryResponse,
   type StoreSettingsDto,
 } from '@starsglu/contracts';
 import { apiFetch, apiFetchBlob } from '../../shared/apiClient';
-import { Button, EmptyState, ErrorBanner, Skeleton, StatusPill } from '../../shared/components';
+import { Button, EmptyState, ErrorBanner, Modal, Skeleton, StatusPill } from '../../shared/components';
 import { AdminShell } from '../../shared/shells';
 import { useAuth } from '../auth/useAuth';
 
@@ -19,20 +21,38 @@ const PERIOD_TABS: readonly { value: SalesPeriod; label: string }[] = [
   { value: 'MONTHLY', label: 'Monthly' },
 ];
 
+function getTodayWibIso(): string {
+  const key = formatWibDateKey(new Date());
+  return `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`;
+}
+
 export function AdminSalesPage() {
   const { user, logout } = useAuth();
   const [period, setPeriod] = useState<SalesPeriod>('TODAY');
   const [paymentMethod, setPaymentMethod] = useState<'ALL' | 'QR' | 'CASH'>('ALL');
-  const [couponCode, setCouponCode] = useState('');
 
   const [summary, setSummary] = useState<SalesSummaryResponse | null>(null);
   const [exportHistory, setExportHistory] = useState<SalesExportLogDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Item #2: exact integer Service Charge input + double confirmation modal
+  const [currentServiceChargeIdr, setCurrentServiceChargeIdr] = useState<number>(2000);
   const [serviceChargeInput, setServiceChargeInput] = useState('2000');
+  const [pendingServiceCharge, setPendingServiceCharge] = useState<number | null>(null);
+  const [serviceChargeValidationError, setServiceChargeValidationError] = useState<string | null>(null);
   const [savingSetting, setSavingSetting] = useState(false);
   const [settingSavedMsg, setSettingSavedMsg] = useState<string | null>(null);
+
+  // Items #6 & #14: Export Report configuration modal (Specific Date vs Date Range, PDF vs Excel .xlsx)
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportDateMode, setExportDateMode] = useState<'SPECIFIC_DATE' | 'DATE_RANGE'>('SPECIFIC_DATE');
+  const [exportSpecificDate, setExportSpecificDate] = useState<string>(() => getTodayWibIso());
+  const [exportDateFrom, setExportDateFrom] = useState<string>(() => getTodayWibIso());
+  const [exportDateTo, setExportDateTo] = useState<string>(() => getTodayWibIso());
+  const [exportFormat, setExportFormat] = useState<SalesExportFormat>('PDF');
+  const [exportModalError, setExportModalError] = useState<string | null>(null);
 
   const loadSalesAndHistory = useCallback(async () => {
     setLoading(true);
@@ -40,7 +60,6 @@ export function AdminSalesPage() {
     try {
       const params = new URLSearchParams({ period });
       if (paymentMethod !== 'ALL') params.set('payment_method', paymentMethod);
-      if (couponCode.trim()) params.set('coupon_code', couponCode.trim().toUpperCase());
 
       const [salesRes, historyRes, settingsRes] = await Promise.all([
         apiFetch<SalesSummaryResponse>(`/api/v1/admin/sales?${params.toString()}`),
@@ -49,29 +68,43 @@ export function AdminSalesPage() {
       ]);
       setSummary(salesRes);
       setExportHistory(historyRes);
+      setCurrentServiceChargeIdr(settingsRes.service_charge_idr);
       setServiceChargeInput(String(settingsRes.service_charge_idr));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load sales summary.');
     } finally {
       setLoading(false);
     }
-  }, [period, paymentMethod, couponCode]);
+  }, [period, paymentMethod]);
 
-  const handleSaveServiceCharge = async () => {
-    const parsed = Number.parseInt(serviceChargeInput, 10);
-    if (!Number.isSafeInteger(parsed) || parsed < 0) {
-      setError('Service charge must be a non-negative integer IDR.');
+  const handleRequestSaveServiceCharge = () => {
+    setServiceChargeValidationError(null);
+    const trimmed = serviceChargeInput.trim();
+    if (!/^\d+$/.test(trimmed)) {
+      setServiceChargeValidationError('Service charge must be a non-negative integer IDR.');
       return;
     }
+    const parsed = Number.parseInt(trimmed, 10);
+    if (!Number.isSafeInteger(parsed) || parsed < 0) {
+      setServiceChargeValidationError('Service charge must be a non-negative integer IDR.');
+      return;
+    }
+    setPendingServiceCharge(parsed);
+  };
+
+  const handleConfirmSaveServiceCharge = async () => {
+    if (pendingServiceCharge === null) return;
     setSavingSetting(true);
     setSettingSavedMsg(null);
     setError(null);
     try {
       const updated = await apiFetch<StoreSettingsDto>('/api/v1/admin/settings', {
         method: 'PUT',
-        body: JSON.stringify({ service_charge_idr: parsed }),
+        body: JSON.stringify({ service_charge_idr: pendingServiceCharge }),
       });
+      setCurrentServiceChargeIdr(updated.service_charge_idr);
       setServiceChargeInput(String(updated.service_charge_idr));
+      setPendingServiceCharge(null);
       setSettingSavedMsg(`Active Service Charge updated to ${formatIdr(updated.service_charge_idr)}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update service charge.');
@@ -84,23 +117,69 @@ export function AdminSalesPage() {
     void loadSalesAndHistory();
   }, [loadSalesAndHistory]);
 
-  const handleExportPdf = async () => {
+  const openExportModal = () => {
+    const today = getTodayWibIso();
+    setExportModalError(null);
+    if (summary) {
+      setExportSpecificDate(summary.date_to_wib || today);
+      setExportDateFrom(summary.date_from_wib || today);
+      setExportDateTo(summary.date_to_wib || today);
+      setExportDateMode(summary.period === 'TODAY' ? 'SPECIFIC_DATE' : 'DATE_RANGE');
+    }
+    setExportModalOpen(true);
+  };
+
+  const handleConfirmExport = async () => {
+    setExportModalError(null);
+    if (exportDateMode === 'SPECIFIC_DATE') {
+      if (!exportSpecificDate) {
+        setExportModalError('Please choose a specific WIB date.');
+        return;
+      }
+    } else {
+      if (!exportDateFrom || !exportDateTo) {
+        setExportModalError('Please select both From Date and To Date.');
+        return;
+      }
+      if (exportDateFrom > exportDateTo) {
+        setExportModalError('From Date must be on or before To Date.');
+        return;
+      }
+    }
+
     setExporting(true);
     setError(null);
     try {
-      const blob = await apiFetchBlob('/api/v1/admin/sales/export-pdf', {
+      const payload =
+        exportDateMode === 'SPECIFIC_DATE'
+          ? {
+              format: exportFormat,
+              date_mode: 'SPECIFIC_DATE',
+              specific_date: exportSpecificDate,
+              payment_method: paymentMethod,
+            }
+          : {
+              format: exportFormat,
+              date_mode: 'DATE_RANGE',
+              date_from: exportDateFrom,
+              date_to: exportDateTo,
+              payment_method: paymentMethod,
+            };
+
+      const blob = await apiFetchBlob('/api/v1/admin/sales/export', {
         method: 'POST',
-        body: JSON.stringify({
-          period,
-          payment_method: paymentMethod,
-          ...(couponCode.trim() ? { coupon_code: couponCode.trim().toUpperCase() } : {}),
-        }),
+        body: JSON.stringify(payload),
       });
 
+      const ext = exportFormat === 'XLSX' ? 'xlsx' : 'pdf';
+      const rangeSlug =
+        exportDateMode === 'SPECIFIC_DATE'
+          ? exportSpecificDate
+          : `${exportDateFrom}-to-${exportDateTo}`;
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download = `starsglu-sales-${period.toLowerCase()}.pdf`;
+      anchor.download = `starsglu-sales-${rangeSlug}.${ext}`;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
@@ -108,8 +187,9 @@ export function AdminSalesPage() {
 
       const historyRes = await apiFetch<SalesExportLogDto[]>('/api/v1/admin/sales/export-history');
       setExportHistory(historyRes);
+      setExportModalOpen(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to export sales PDF.');
+      setExportModalError(err instanceof Error ? err.message : 'Failed to export sales report.');
     } finally {
       setExporting(false);
     }
@@ -117,7 +197,7 @@ export function AdminSalesPage() {
 
   return (
     <AdminShell
-      pageTitle="Sales Summary & PDF Reporting"
+      pageTitle="Sales Summary & Reporting"
       staffName={user?.full_name ?? user?.username ?? 'Admin'}
       staffRole={user?.role}
       onLogout={() => void logout()}
@@ -125,11 +205,10 @@ export function AdminSalesPage() {
         <Button
           variant="highlight"
           size="sm"
-          loading={exporting}
           leftIcon={<Download className="w-4 h-4" aria-hidden="true" />}
-          onClick={() => void handleExportPdf()}
+          onClick={openExportModal}
         >
-          Export PDF Report
+          Export Report
         </Button>
       }
     >
@@ -175,25 +254,16 @@ export function AdminSalesPage() {
               <option value="QR">QRIS Only</option>
               <option value="CASH">Cash Only</option>
             </select>
-
-            <input
-              type="text"
-              aria-label="Filter by coupon code"
-              value={couponCode}
-              onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
-              placeholder="Coupon code (e.g. STARS20)"
-              className="h-[40px] w-44 px-3 rounded-sm bg-surface-subtle border border-border-subtle font-mono text-xs uppercase text-text-primary"
-            />
           </div>
         </section>
 
-        {/* Financial KPIs */}
+        {/* Financial KPIs (5 standalone cards separating Net Shop Revenue and 11% PB1 Tax Collected) */}
         {loading || !summary ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-            <Skeleton variant="kpi" count={4} />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+            <Skeleton variant="kpi" count={5} />
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
             <article className="min-h-[104px] rounded-md bg-surface border border-border-subtle p-4 flex flex-col justify-between">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-text-secondary">Net Product Sales</span>
@@ -266,54 +336,58 @@ export function AdminSalesPage() {
                 </p>
               </div>
             </article>
+
+            <article
+              data-testid="sales-tax-payable-card"
+              className="min-h-[104px] rounded-md bg-surface border border-status-warning-border p-4 flex flex-col justify-between"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-status-warning-text">
+                  11% PB1 Tax Collected
+                </span>
+                <Landmark className="w-4 h-4 text-status-warning-text" aria-hidden="true" />
+              </div>
+              <div>
+                <p
+                  data-testid="sales-tax-payable-value"
+                  className="font-display text-2xl font-bold text-text-primary tabular-nums"
+                >
+                  {formatIdr(summary.total_tax_11_idr)}
+                </p>
+                <p className="mt-1 text-xs text-text-muted tabular-nums">
+                  Government Tax Payable (11% PB1)
+                </p>
+              </div>
+            </article>
           </div>
         )}
 
-        {/* Separated Government Tax Payable (11% PB1) + Service Charge Store Setting */}
+        {/* Drawer Gross Collected Summary + Store Service Charge Setting */}
         {!loading && summary ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <section
-              data-testid="sales-tax-payable-card"
-              className="lg:col-span-7 rounded-lg bg-surface border border-border-subtle p-4 flex flex-wrap items-center justify-between gap-4"
-            >
-              <div className="flex items-center gap-3">
-                <span className="w-9 h-9 rounded-full bg-surface-subtle text-storm-green flex items-center justify-center shrink-0">
-                  <Landmark className="w-4 h-4" aria-hidden="true" />
-                </span>
-                <div>
-                  <h2 className="text-xs font-semibold uppercase tracking-wide text-text-secondary">
-                    Government Tax Payable (11% PB1)
-                  </h2>
-                  <p className="text-xs text-text-muted">
-                    Tracked separately from Net Shop Revenue · 11% on (Net Sales + Service Charge)
-                  </p>
-                </div>
+            <section className="lg:col-span-6 rounded-lg bg-surface border border-border-subtle p-4 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h2 className="text-xs font-semibold uppercase tracking-wide text-text-secondary">
+                  Drawer Cash &amp; QRIS Reconciliation
+                </h2>
+                <p className="text-xs text-text-muted">
+                  Net Shop Revenue ({formatIdr(summary.net_shop_revenue_idr)}) + 11% PB1 Tax ({formatIdr(summary.total_tax_11_idr)})
+                </p>
               </div>
-              <div className="flex items-center gap-5 tabular-nums">
-                <div className="text-right">
-                  <p className="text-[11px] font-medium text-text-muted">PB1 Payable</p>
-                  <p
-                    data-testid="sales-tax-payable-value"
-                    className="font-display text-xl font-bold text-text-primary"
-                  >
-                    {formatIdr(summary.total_tax_11_idr)}
-                  </p>
-                </div>
-                <div className="text-right border-l border-border-subtle pl-5">
-                  <p className="text-[11px] font-medium text-text-muted">Gross Collected (Drawer)</p>
-                  <p
-                    data-testid="sales-gross-collected-value"
-                    className="font-display text-xl font-bold text-text-primary"
-                  >
-                    {formatIdr(summary.gross_collected_idr)}
-                  </p>
-                </div>
+              <div className="text-right tabular-nums">
+                <p className="text-[11px] font-medium text-text-muted">Gross Collected (Drawer)</p>
+                <p
+                  data-testid="sales-gross-collected-value"
+                  className="font-display text-xl font-bold text-text-primary"
+                >
+                  {formatIdr(summary.gross_collected_idr)}
+                </p>
               </div>
             </section>
 
             <section
               data-testid="sales-service-charge-setting"
-              className="lg:col-span-5 rounded-lg bg-surface border border-border-subtle p-4 flex flex-wrap items-center justify-between gap-3"
+              className="lg:col-span-6 rounded-lg bg-surface border border-border-subtle p-4 flex flex-wrap items-center justify-between gap-3"
             >
               <div>
                 <label
@@ -323,7 +397,7 @@ export function AdminSalesPage() {
                   Store Service Charge (IDR)
                 </label>
                 <p className="text-[11px] text-text-muted">
-                  Applied automatically to all new orders
+                  Exact integer IDR applied to new orders · Current: {formatIdr(currentServiceChargeIdr)}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -331,11 +405,12 @@ export function AdminSalesPage() {
                   id="sales-service-charge-input"
                   type="number"
                   min={0}
-                  step={500}
+                  step={1}
                   value={serviceChargeInput}
                   onChange={(e) => {
                     setServiceChargeInput(e.target.value);
                     setSettingSavedMsg(null);
+                    setServiceChargeValidationError(null);
                   }}
                   className="h-9 w-28 px-2.5 rounded-sm border border-border-strong bg-surface font-mono text-xs font-semibold text-text-primary tabular-nums"
                 />
@@ -343,13 +418,21 @@ export function AdminSalesPage() {
                   variant="primary"
                   size="sm"
                   loading={savingSetting}
-                  onClick={() => void handleSaveServiceCharge()}
+                  onClick={handleRequestSaveServiceCharge}
                 >
                   Save
                 </Button>
               </div>
+              {serviceChargeValidationError ? (
+                <p role="alert" className="w-full text-xs font-semibold text-status-danger-text">
+                  {serviceChargeValidationError}
+                </p>
+              ) : null}
               {settingSavedMsg ? (
-                <p className="w-full text-xs font-semibold text-status-success-text tabular-nums">
+                <p
+                  data-testid="sales-service-charge-feedback"
+                  className="w-full text-xs font-semibold text-status-success-text tabular-nums"
+                >
                   {settingSavedMsg}
                 </p>
               ) : null}
@@ -467,7 +550,7 @@ export function AdminSalesPage() {
           </div>
         )}
 
-        {/* PDF Export Audit History */}
+        {/* Report Export Audit History */}
         <section
           data-testid="pdf-export-history-table"
           className="rounded-lg bg-surface border border-border-subtle overflow-hidden"
@@ -475,10 +558,10 @@ export function AdminSalesPage() {
           <div className="px-5 py-4 border-b border-border-subtle flex items-center justify-between gap-2">
             <div>
               <h2 className="font-display text-base font-semibold text-text-primary">
-                PDF Export History
+                Report Export History
               </h2>
               <p className="text-xs text-text-secondary">
-                Immutable sales_report_export_logs recording every report download
+                Immutable sales_report_export_logs recording every PDF and Excel (.xlsx) download
               </p>
             </div>
             <FileText className="w-4 h-4 text-text-muted" aria-hidden="true" />
@@ -487,8 +570,8 @@ export function AdminSalesPage() {
           {exportHistory.length === 0 ? (
             <div className="p-6">
               <EmptyState
-                title="No PDF exports recorded yet"
-                description="Click Export PDF Report above to download a report and log an audit entry."
+                title="No report exports recorded yet"
+                description="Click Export Report above to download a PDF or Excel report and log an audit entry."
                 icon={<FileText className="w-5 h-5" aria-hidden="true" />}
               />
             </div>
@@ -504,7 +587,7 @@ export function AdminSalesPage() {
                       Actor
                     </th>
                     <th scope="col" className="py-3 px-4">
-                      Period
+                      Format &amp; Date Scope
                     </th>
                     <th scope="col" className="py-3 px-4 text-right">
                       Invoices
@@ -518,34 +601,252 @@ export function AdminSalesPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border-subtle text-sm tabular-nums">
-                  {exportHistory.map((log) => (
-                    <tr key={log.id} className="h-[52px]">
-                      <td className="py-3 px-4 text-xs text-text-secondary whitespace-nowrap">
-                        {formatWibDateTime(log.exported_at)}
-                      </td>
-                      <td className="py-3 px-4 font-semibold text-text-primary">
-                        {log.actor_username ?? 'admin'}
-                      </td>
-                      <td className="py-3 px-4">
-                        <StatusPill status="IN_PROGRESS" label={log.period} />
-                      </td>
-                      <td className="py-3 px-4 text-right text-text-secondary">
-                        {log.invoice_count}
-                      </td>
-                      <td className="py-3 px-4 text-right font-medium text-accent-text">
-                        {formatIdr(log.total_rounding_nominal_idr)}
-                      </td>
-                      <td className="py-3 px-4 text-right font-semibold text-text-primary">
-                        {formatIdr(log.total_revenue_idr)}
-                      </td>
-                    </tr>
-                  ))}
+                  {exportHistory.map((log) => {
+                    const snap = log.filter_snapshot_json ?? {};
+                    const fmt = typeof snap.format === 'string' ? snap.format : 'PDF';
+                    const fromWib = typeof snap.date_from_wib === 'string' ? snap.date_from_wib : null;
+                    const toWib = typeof snap.date_to_wib === 'string' ? snap.date_to_wib : null;
+                    const scopeLabel =
+                      fromWib && toWib
+                        ? fromWib === toWib
+                          ? `${fmt} · ${fromWib}`
+                          : `${fmt} · ${fromWib} → ${toWib}`
+                        : `${fmt} · ${log.period}`;
+                    return (
+                      <tr key={log.id} className="h-[52px]">
+                        <td className="py-3 px-4 text-xs text-text-secondary whitespace-nowrap">
+                          {formatWibDateTime(log.exported_at)}
+                        </td>
+                        <td className="py-3 px-4 font-semibold text-text-primary">
+                          {log.actor_username ?? 'admin'}
+                        </td>
+                        <td className="py-3 px-4">
+                          <StatusPill status="IN_PROGRESS" label={scopeLabel} />
+                        </td>
+                        <td className="py-3 px-4 text-right text-text-secondary">
+                          {log.invoice_count}
+                        </td>
+                        <td className="py-3 px-4 text-right font-medium text-accent-text">
+                          {formatIdr(log.total_rounding_nominal_idr)}
+                        </td>
+                        <td className="py-3 px-4 text-right font-semibold text-text-primary">
+                          {formatIdr(log.total_revenue_idr)}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           )}
         </section>
       </div>
+
+      {/* Double Confirmation Modal for Service Charge Update (Item #2) */}
+      <Modal
+        open={pendingServiceCharge !== null}
+        onClose={() => setPendingServiceCharge(null)}
+        title="Confirm Service Charge Update"
+        description="Review the current vs. proposed Store Service Charge before updating."
+        maxWidthClass="max-w-[440px]"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => setPendingServiceCharge(null)}
+              disabled={savingSetting}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              loading={savingSetting}
+              onClick={() => void handleConfirmSaveServiceCharge()}
+            >
+              Confirm Update
+            </Button>
+          </>
+        }
+      >
+        {pendingServiceCharge !== null ? (
+          <div data-testid="confirm-service-charge-modal" className="space-y-3 text-sm">
+            <div className="rounded-md bg-surface-subtle border border-border-subtle p-3.5 space-y-2 tabular-nums">
+              <div className="flex items-center justify-between">
+                <span className="text-text-secondary">Current Service Charge</span>
+                <span className="font-mono font-semibold text-text-primary">
+                  {formatIdr(currentServiceChargeIdr)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between border-t border-border-subtle pt-2">
+                <span className="font-semibold text-text-primary">Proposed Service Charge</span>
+                <span className="font-mono font-bold text-accent-text">
+                  {formatIdr(pendingServiceCharge)}
+                </span>
+              </div>
+            </div>
+            <p className="text-xs text-text-secondary">
+              This new exact IDR amount applies immediately to all future customer and walk-in orders.
+              Existing paid invoices remain immutable.
+            </p>
+          </div>
+        ) : null}
+      </Modal>
+
+      {/* Date-Filtered PDF / Excel Export Configuration Modal (Items #6, #11, #14) */}
+      <Modal
+        open={exportModalOpen}
+        onClose={() => setExportModalOpen(false)}
+        title="Export Sales Report"
+        description="Choose a specific WIB date or date range and select PDF or Excel (.xlsx) format."
+        maxWidthClass="max-w-[480px]"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => setExportModalOpen(false)}
+              disabled={exporting}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="highlight"
+              loading={exporting}
+              leftIcon={<Download className="w-4 h-4" aria-hidden="true" />}
+              onClick={() => void handleConfirmExport()}
+            >
+              Download {exportFormat === 'XLSX' ? 'Excel (.xlsx)' : 'PDF (.pdf)'}
+            </Button>
+          </>
+        }
+      >
+        <div data-testid="sales-export-modal" className="space-y-4">
+          {exportModalError ? <ErrorBanner message={exportModalError} /> : null}
+
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-text-primary">Date Scope (WIB UTC+7)</p>
+            <div role="group" aria-label="Export date mode" className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                aria-pressed={exportDateMode === 'SPECIFIC_DATE'}
+                onClick={() => setExportDateMode('SPECIFIC_DATE')}
+                className={[
+                  'min-h-[38px] rounded-sm border px-3 text-xs font-semibold cursor-pointer',
+                  exportDateMode === 'SPECIFIC_DATE'
+                    ? 'bg-storm-green text-text-inverse border-storm-green'
+                    : 'bg-surface text-text-primary border-border-strong hover:bg-surface-subtle',
+                ].join(' ')}
+              >
+                Specific Date
+              </button>
+              <button
+                type="button"
+                aria-pressed={exportDateMode === 'DATE_RANGE'}
+                onClick={() => setExportDateMode('DATE_RANGE')}
+                className={[
+                  'min-h-[38px] rounded-sm border px-3 text-xs font-semibold cursor-pointer',
+                  exportDateMode === 'DATE_RANGE'
+                    ? 'bg-storm-green text-text-inverse border-storm-green'
+                    : 'bg-surface text-text-primary border-border-strong hover:bg-surface-subtle',
+                ].join(' ')}
+              >
+                From Date – To Date
+              </button>
+            </div>
+          </div>
+
+          {exportDateMode === 'SPECIFIC_DATE' ? (
+            <div>
+              <label
+                htmlFor="export-specific-date"
+                className="block text-xs font-semibold text-text-primary mb-1"
+              >
+                Specific Date (WIB)
+              </label>
+              <input
+                id="export-specific-date"
+                type="date"
+                value={exportSpecificDate}
+                onChange={(e) => setExportSpecificDate(e.target.value)}
+                className="w-full h-[42px] px-3 rounded-sm border border-border-strong font-mono text-sm tabular-nums"
+              />
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor="export-from-date"
+                  className="block text-xs font-semibold text-text-primary mb-1"
+                >
+                  From Date (WIB)
+                </label>
+                <input
+                  id="export-from-date"
+                  type="date"
+                  value={exportDateFrom}
+                  onChange={(e) => setExportDateFrom(e.target.value)}
+                  className="w-full h-[42px] px-3 rounded-sm border border-border-strong font-mono text-sm tabular-nums"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="export-to-date"
+                  className="block text-xs font-semibold text-text-primary mb-1"
+                >
+                  To Date (WIB)
+                </label>
+                <input
+                  id="export-to-date"
+                  type="date"
+                  value={exportDateTo}
+                  onChange={(e) => setExportDateTo(e.target.value)}
+                  className="w-full h-[42px] px-3 rounded-sm border border-border-strong font-mono text-sm tabular-nums"
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-text-primary">Output Format</p>
+            <div role="group" aria-label="Export output format" className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                aria-pressed={exportFormat === 'PDF'}
+                onClick={() => setExportFormat('PDF')}
+                className={[
+                  'min-h-[44px] rounded-sm border px-3 text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer',
+                  exportFormat === 'PDF'
+                    ? 'bg-storm-green text-text-inverse border-storm-green'
+                    : 'bg-surface text-text-primary border-border-strong hover:bg-surface-subtle',
+                ].join(' ')}
+              >
+                <FileText className="w-4 h-4" aria-hidden="true" />
+                <span>PDF (.pdf)</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={exportFormat === 'XLSX'}
+                onClick={() => setExportFormat('XLSX')}
+                className={[
+                  'min-h-[44px] rounded-sm border px-3 text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer',
+                  exportFormat === 'XLSX'
+                    ? 'bg-storm-green text-text-inverse border-storm-green'
+                    : 'bg-surface text-text-primary border-border-strong hover:bg-surface-subtle',
+                ].join(' ')}
+              >
+                <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
+                <span>Excel (.xlsx)</span>
+              </button>
+            </div>
+            <p className="text-[11px] text-text-muted">
+              Active payment filter:{' '}
+              <strong className="text-text-primary">
+                {paymentMethod === 'ALL' ? 'All Payment Methods' : paymentMethod}
+              </strong>
+              . Every export is logged to the immutable audit trail.
+            </p>
+          </div>
+        </div>
+      </Modal>
     </AdminShell>
   );
 }

@@ -233,9 +233,9 @@ export interface MockOtpRecord {
 
 export interface StaffAuditLogEntry {
   id: string;
-  staff_id: string;
+  staff_id: string | null;
   target_username: string;
-  actor_user_id: string;
+  actor_user_id: string | null;
   actor_username: string;
   actor_role: string;
   action: string;
@@ -1037,6 +1037,58 @@ function createSeedState(): MockDbState {
       created_at: nowIso,
     },
     {
+      id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb05',
+      order_id: completedOrderId,
+      actor_type: 'GUEST',
+      actor_user_id: null,
+      actor_username: null,
+      actor_role: null,
+      action: 'ORDER_CREATED',
+      before_snapshot_json: null,
+      after_snapshot_json: { order_code: 'SGC-4M7P3Q', final_total_idr: completedTotals.final_total_idr },
+      metadata_json: { table_code: 'T02', payment_method: 'QR' },
+      created_at: nowIso,
+    },
+    {
+      id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb06',
+      order_id: completedOrderId,
+      actor_type: 'STAFF',
+      actor_user_id: STAFF_CASHIER_ID,
+      actor_username: 'cashier',
+      actor_role: 'CASHIER',
+      action: 'ORDER_EDITED_BY_CASHIER',
+      before_snapshot_json: {
+        table_code: 'T02',
+        subtotal_idr: 30_000,
+        items: [{ name: 'Americano', qty: 1 }],
+      },
+      after_snapshot_json: {
+        table_code: 'T02',
+        subtotal_idr: 34_000,
+        items: [{ name: 'Matcha Latte', qty: 1 }],
+      },
+      metadata_json: { note: 'Switched drink per guest request' },
+      created_at: nowIso,
+    },
+    {
+      id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb07',
+      order_id: completedOrderId,
+      actor_type: 'STAFF',
+      actor_user_id: STAFF_CASHIER_ID,
+      actor_username: 'cashier',
+      actor_role: 'CASHIER',
+      action: 'PAYMENT_VERIFIED',
+      before_snapshot_json: { order_status: 'WAITING_PAYMENT' },
+      after_snapshot_json: {
+        order_status: 'PAID',
+        receipt_lookup_code: 'SGC-4M7P3Q',
+        invoice_number: completedInvoice.invoice_number,
+        final_total_idr: completedTotals.final_total_idr,
+      },
+      metadata_json: { payment_method: 'QR', dibuletin: false },
+      created_at: nowIso,
+    },
+    {
       id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb04',
       order_id: cancelledOrderId,
       actor_type: 'SYSTEM',
@@ -1807,20 +1859,59 @@ function toWibIsoDate(isoOrDate: string | Date): string {
   return `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`;
 }
 
-export function computeDashboardSummary(range: DashboardRange): DashboardResponse {
-  const daysBack = range === '7d' ? 7 : range === '30d' ? 30 : 365;
-  const cutoffMs = Date.now() - daysBack * 86_400_000;
-  const scopedInvoices = db.invoices.filter((inv) => Date.parse(inv.issued_at) >= cutoffMs);
+function addWibDays(isoDate: string, delta: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y!, m! - 1, d! + delta));
+  return dt.toISOString().slice(0, 10);
+}
+
+export function computeDashboardSummary(
+  range: DashboardRange,
+  customDateFrom?: string | null,
+  customDateTo?: string | null,
+): DashboardResponse {
+  const todayWib = toWibIsoDate(new Date());
+  let fromWib = todayWib;
+  let toWib = todayWib;
+
+  if (range === 'today') {
+    fromWib = todayWib;
+    toWib = todayWib;
+  } else if (range === '7d') {
+    fromWib = addWibDays(todayWib, -6);
+  } else if (range === '30d') {
+    fromWib = addWibDays(todayWib, -29);
+  } else if (range === 'custom') {
+    fromWib = customDateFrom || todayWib;
+    toWib = customDateTo || fromWib;
+  } else {
+    fromWib = addWibDays(todayWib, -365);
+  }
+
+  const scopedInvoices = db.invoices.filter((inv) => {
+    const invDate = toWibIsoDate(inv.issued_at);
+    return invDate >= fromWib && invDate <= toWib;
+  });
 
   const categoryMap = new Map<string, number>();
   const topProductsMap = new Map<string, TopProductSales>();
   const seriesMap = new Map<string, { total_revenue_idr: number; rounding_nominal_idr: number }>();
 
-  // Pre-seed continuous daily buckets for 7d/30d or recent 7 points for clean Recharts presentation
-  const bucketCount = range === '7d' ? 7 : range === '30d' ? 10 : 6;
-  for (let i = bucketCount - 1; i >= 0; i -= 1) {
-    const label = toWibIsoDate(new Date(Date.now() - i * 86_400_000));
-    seriesMap.set(label, { total_revenue_idr: 0, rounding_nominal_idr: 0 });
+  if (range === 'today') {
+    seriesMap.set(todayWib, { total_revenue_idr: 0, rounding_nominal_idr: 0 });
+  } else if (range === 'custom') {
+    const startMs = Date.parse(`${fromWib}T00:00:00Z`);
+    const endMs = Date.parse(`${toWib}T00:00:00Z`);
+    const spanDays = Math.min(31, Math.max(0, Math.round((endMs - startMs) / 86_400_000)));
+    for (let i = 0; i <= spanDays; i += 1) {
+      seriesMap.set(addWibDays(fromWib, i), { total_revenue_idr: 0, rounding_nominal_idr: 0 });
+    }
+  } else {
+    const bucketCount = range === '7d' ? 7 : range === '30d' ? 10 : 6;
+    for (let i = bucketCount - 1; i >= 0; i -= 1) {
+      const label = addWibDays(todayWib, -i);
+      seriesMap.set(label, { total_revenue_idr: 0, rounding_nominal_idr: 0 });
+    }
   }
 
   let netShopRevenueIdr = 0;
@@ -1895,6 +1986,8 @@ export function computeDashboardSummary(range: DashboardRange): DashboardRespons
 
   return {
     range,
+    date_from_wib: fromWib,
+    date_to_wib: toWib,
     total_revenue_idr: netShopRevenueIdr,
     net_shop_revenue_idr: netShopRevenueIdr,
     total_service_charge_idr: totalServiceChargeIdr,
@@ -1917,18 +2010,40 @@ export function computeSalesSummary(
   period: SalesPeriod,
   paymentMethodFilter?: string | null,
   couponCodeFilter?: string | null,
+  specificDate?: string | null,
+  dateFrom?: string | null,
+  dateTo?: string | null,
 ): SalesSummaryResponse {
   const now = new Date();
+  const wibToday = toWibIsoDate(now);
   const todayKey = formatWibDateKey(now);
-  const weekCutoffMs = Date.now() - 6 * 86_400_000;
-  const currentMonthPrefix = todayKey.slice(0, 6);
+  const weekStartWib = addWibDays(wibToday, -6);
+  const currentMonthStartWib = `${todayKey.slice(0, 4)}-${todayKey.slice(4, 6)}-01`;
   const normalizedCoupon = (couponCodeFilter ?? '').trim().toUpperCase();
 
+  let effectivePeriod: SalesPeriod = period;
+  let wibFrom = wibToday;
+  let wibTo = wibToday;
+
+  if (specificDate) {
+    effectivePeriod = 'CUSTOM';
+    wibFrom = specificDate;
+    wibTo = specificDate;
+  } else if (dateFrom || dateTo) {
+    effectivePeriod = 'CUSTOM';
+    wibFrom = dateFrom || dateTo || wibToday;
+    wibTo = dateTo || dateFrom || wibToday;
+  } else if (period === 'WEEKLY') {
+    wibFrom = weekStartWib;
+    wibTo = wibToday;
+  } else if (period === 'MONTHLY') {
+    wibFrom = currentMonthStartWib;
+    wibTo = wibToday;
+  }
+
   const filteredInvoices = db.invoices.filter((inv) => {
-    const invKey = formatWibDateKey(new Date(inv.issued_at));
-    if (period === 'TODAY' && invKey !== todayKey) return false;
-    if (period === 'WEEKLY' && Date.parse(inv.issued_at) < weekCutoffMs) return false;
-    if (period === 'MONTHLY' && invKey.slice(0, 6) !== currentMonthPrefix) return false;
+    const invDate = toWibIsoDate(inv.issued_at);
+    if (invDate < wibFrom || invDate > wibTo) return false;
 
     if (paymentMethodFilter && paymentMethodFilter !== 'ALL') {
       if (inv.payment_method !== paymentMethodFilter) return false;
@@ -1985,18 +2100,10 @@ export function computeSalesSummary(
     { category_name: 'Rounding Nominal', amount_idr: totalRoundingIdr },
   ];
 
-  const wibToday = toWibIsoDate(now);
-  const wibFrom =
-    period === 'TODAY'
-      ? wibToday
-      : period === 'WEEKLY'
-        ? toWibIsoDate(new Date(weekCutoffMs))
-        : `${todayKey.slice(0, 4)}-${todayKey.slice(4, 6)}-01`;
-
   return {
-    period,
+    period: effectivePeriod,
     date_from_wib: wibFrom,
-    date_to_wib: wibToday,
+    date_to_wib: wibTo,
     invoice_count: filteredInvoices.length,
     gross_subtotal_idr: grossSubtotalIdr,
     total_discount_idr: totalDiscountIdr,

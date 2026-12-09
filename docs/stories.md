@@ -220,7 +220,7 @@
 *(Verified Batch 2.5E: `15/15` unit tests, `7/7` backend Vitest files / `43/43` tests, `typecheck`/`lint`/`build` across `shared/`, `backend/`, `frontend/`, `46/46` Playwright `@mock`, and `8/8` Playwright `@live` (`USE_MOCKS=false`).)*
 
 ### Batch 2.5F — Queued V1.1 Backlog (`#2, #3, #4, #6, #7, #8, #11, #14, #20, #21, #22, #23, #24, #25, #26`)
-- [ ] **Items #2, #3, #4, #6, #7, #8, #11, #14, #20, #21, #22, #23, #24, #25, #26:** Queued for Batch 2.5F.
+- [x] **Items #2, #3, #4, #6, #7, #8, #11, #14, #20, #21, #22, #23, #24, #25, #26:** Implemented & verified on `feat/starsglu-v1` (migration `004_batch25f.sql`, tabular PDF + Excel `.xlsx` exports, standalone `11% PB1 Tax Collected` KPIs, Dashboard `Today`/`Custom` presets, exact IDR Service Charge double confirmation, endpoint-only Admin Orders, safe Table/QR & Staff deletion with audit/invoice preservation, Option Group helper notes, `Add New Category`, `"Available Quota"` label, and mandatory confirmation on every delete action). Passed `15/15` unit tests, `45/45` backend Vitest tests, `46/46` Playwright `@mock` tests, and `8/8` Playwright `@live` tests.
 
 ### Batch 2.5G — Queued V1.1 Backlog (`#1`)
 - [ ] **Item #1:** Queued for Batch 2.5G.

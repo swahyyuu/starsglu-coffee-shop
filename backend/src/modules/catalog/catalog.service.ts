@@ -59,7 +59,7 @@ interface OptionRow {
 interface ProductAuditRow {
   id: string;
   product_id: string;
-  actor_user_id: string;
+  actor_user_id: string | null;
   actor_username: string | null;
   actor_role: string;
   action: string;
@@ -887,7 +887,8 @@ export async function getProductAuditLogs(
   }
 
   const res = await pool.query<ProductAuditRow>(
-    `SELECT l.id, l.product_id, l.actor_user_id, u.username AS actor_username,
+    `SELECT l.id, l.product_id, l.actor_user_id,
+            COALESCE(l.actor_username_snapshot, u.username) AS actor_username,
             l.actor_role, l.action, l.before_snapshot_json, l.after_snapshot_json, l.created_at
      FROM product_audit_logs l
      LEFT JOIN staff_users u ON u.id = l.actor_user_id

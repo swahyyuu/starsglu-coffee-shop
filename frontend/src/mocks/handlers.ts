@@ -538,7 +538,12 @@ export const handlers = [
     if ('response' in auth) return auth.response;
     const url = new URL(request.url);
     const range = (url.searchParams.get('range') ?? '30d') as DashboardRange;
-    return HttpResponse.json(computeDashboardSummary(range));
+    const dateFrom = url.searchParams.get('date_from');
+    const dateTo = url.searchParams.get('date_to');
+    if (range === 'custom' && dateFrom && dateTo && dateFrom > dateTo) {
+      return jsonError(400, 'VALIDATION_ERROR', 'From date must be on or before To date.');
+    }
+    return HttpResponse.json(computeDashboardSummary(range, dateFrom, dateTo));
   }),
 
   http.get('/api/v1/admin/products', () => {
@@ -801,15 +806,15 @@ export const handlers = [
     const url = new URL(request.url);
     const q = (url.searchParams.get('q') ?? url.searchParams.get('search') ?? '').trim().toLowerCase();
     const status = url.searchParams.get('order_status') ?? url.searchParams.get('status') ?? '';
-    const paymentStatus = url.searchParams.get('payment_status') ?? '';
     const method = url.searchParams.get('payment_method') ?? '';
     const tableCode = (url.searchParams.get('table_code') ?? '').trim().toUpperCase();
     const dateFrom = url.searchParams.get('date_from') ?? '';
     const dateTo = url.searchParams.get('date_to') ?? '';
 
-    let orders = [...db.orders];
+    let orders = db.orders.filter(
+      (o) => o.order_status === 'COMPLETED' || o.order_status === 'CANCELLED',
+    );
     if (status) orders = orders.filter((o) => o.order_status === status);
-    if (paymentStatus) orders = orders.filter((o) => o.payment_status === paymentStatus);
     if (method) orders = orders.filter((o) => o.payment_method === method);
     if (tableCode) orders = orders.filter((o) => o.table_code === tableCode);
     if (dateFrom) {
@@ -873,27 +878,51 @@ export const handlers = [
     const period = (url.searchParams.get('period') ?? 'TODAY') as SalesPeriod;
     const paymentMethod = url.searchParams.get('payment_method');
     const couponCode = url.searchParams.get('coupon_code');
-    return HttpResponse.json(computeSalesSummary(period, paymentMethod, couponCode));
+    const specificDate = url.searchParams.get('specific_date');
+    const dateFrom = url.searchParams.get('date_from');
+    const dateTo = url.searchParams.get('date_to');
+    return HttpResponse.json(
+      computeSalesSummary(period, paymentMethod, couponCode, specificDate, dateFrom, dateTo),
+    );
   }),
 
-  http.post('/api/v1/admin/sales/export-pdf', async ({ request }) => {
+  http.post('/api/v1/admin/sales/export', async ({ request }) => {
     const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
     const db = getMockDb();
     const body = (await request.json().catch(() => ({}))) as {
       period?: SalesPeriod;
+      format?: 'PDF' | 'XLSX';
+      date_mode?: string;
+      specific_date?: string;
+      date_from?: string;
+      date_to?: string;
       payment_method?: string;
       coupon_code?: string;
     };
+    const format = body.format === 'XLSX' ? 'XLSX' : 'PDF';
     const period: SalesPeriod = body.period ?? 'TODAY';
-    const summary = computeSalesSummary(period, body.payment_method, body.coupon_code);
+    const summary = computeSalesSummary(
+      period,
+      body.payment_method,
+      body.coupon_code,
+      body.specific_date,
+      body.date_from,
+      body.date_to,
+    );
 
     const log = {
       id: crypto.randomUUID(),
       actor_user_id: auth.user.id,
       actor_username: auth.user.username,
-      period,
+      period: summary.period,
       filter_snapshot_json: {
+        format,
+        date_mode:
+          body.date_mode ??
+          (body.specific_date ? 'SPECIFIC_DATE' : body.date_from || body.date_to ? 'DATE_RANGE' : 'PERIOD'),
+        date_from_wib: summary.date_from_wib,
+        date_to_wib: summary.date_to_wib,
         payment_method: body.payment_method ?? 'ALL',
         ...(body.coupon_code ? { coupon_code: body.coupon_code } : {}),
       },
@@ -904,12 +933,80 @@ export const handlers = [
     };
     db.salesExportLogs.unshift(log);
 
-    const pdfStub = `%PDF-1.4\n% StarsGlu Cafe Sales Report (${period}) Total: ${summary.total_revenue_idr}\n%%EOF`;
+    const rangeSlug =
+      summary.date_from_wib === summary.date_to_wib
+        ? summary.date_from_wib
+        : `${summary.date_from_wib}-to-${summary.date_to_wib}`;
+
+    if (format === 'XLSX') {
+      // Minimal valid ZIP/XLSX signature stub for @mock browser download verification
+      const xlsxStub = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]);
+      return new HttpResponse(xlsxStub, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': `attachment; filename="starsglu-sales-${rangeSlug}.xlsx"`,
+        },
+      });
+    }
+
+    const pdfStub = `%PDF-1.4\n% StarsGlu Cafe Sales Report (${summary.period} ${rangeSlug}) Total: ${summary.total_revenue_idr}\n%%EOF`;
     return new HttpResponse(pdfStub, {
       status: 200,
       headers: {
         'Content-Type': 'application/pdf',
-        'Content-Disposition': `attachment; filename="starsglu-sales-${period.toLowerCase()}.pdf"`,
+        'Content-Disposition': `attachment; filename="starsglu-sales-${rangeSlug}.pdf"`,
+      },
+    });
+  }),
+
+  http.post('/api/v1/admin/sales/export-pdf', async ({ request }) => {
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
+    if ('response' in auth) return auth.response;
+    const db = getMockDb();
+    const body = (await request.json().catch(() => ({}))) as {
+      period?: SalesPeriod;
+      specific_date?: string;
+      date_from?: string;
+      date_to?: string;
+      payment_method?: string;
+      coupon_code?: string;
+    };
+    const period: SalesPeriod = body.period ?? 'TODAY';
+    const summary = computeSalesSummary(
+      period,
+      body.payment_method,
+      body.coupon_code,
+      body.specific_date,
+      body.date_from,
+      body.date_to,
+    );
+
+    const log = {
+      id: crypto.randomUUID(),
+      actor_user_id: auth.user.id,
+      actor_username: auth.user.username,
+      period: summary.period,
+      filter_snapshot_json: {
+        format: 'PDF',
+        date_from_wib: summary.date_from_wib,
+        date_to_wib: summary.date_to_wib,
+        payment_method: body.payment_method ?? 'ALL',
+        ...(body.coupon_code ? { coupon_code: body.coupon_code } : {}),
+      },
+      invoice_count: summary.invoice_count,
+      total_revenue_idr: summary.total_revenue_idr,
+      total_rounding_nominal_idr: summary.total_rounding_nominal_idr,
+      exported_at: new Date().toISOString(),
+    };
+    db.salesExportLogs.unshift(log);
+
+    const pdfStub = `%PDF-1.4\n% StarsGlu Cafe Sales Report (${summary.period}) Total: ${summary.total_revenue_idr}\n%%EOF`;
+    return new HttpResponse(pdfStub, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `attachment; filename="starsglu-sales-${summary.period.toLowerCase()}.pdf"`,
       },
     });
   }),
@@ -1006,14 +1103,6 @@ export const handlers = [
     const table = db.tables[idx]!;
     if (table.table_code === 'COUNTER' || table.table_code === 'TAKE_AWAY') {
       return jsonError(409, 'CANNOT_DELETE_SYSTEM_TABLE', `System destination ${table.table_code} cannot be deleted.`);
-    }
-    const orderCount = db.orders.filter((o) => o.table_code === table.table_code).length;
-    if (orderCount > 0) {
-      return jsonError(
-        409,
-        'TABLE_HAS_ORDERS',
-        `Table ${table.table_code} is referenced by ${orderCount} historical order(s) and cannot be deleted. Deactivate it instead to preserve order integrity.`,
-      );
     }
     db.tables.splice(idx, 1);
     return HttpResponse.json({
@@ -1287,5 +1376,79 @@ export const handlers = [
       created_at: new Date().toISOString(),
     });
     return HttpResponse.json(staff);
+  }),
+
+  http.delete('/api/v1/admin/staff/:id', ({ params }) => {
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
+    if ('response' in auth) return auth.response;
+    const db = getMockDb();
+    const targetId = String(params.id);
+
+    if (targetId === auth.user.id) {
+      return jsonError(400, 'CANNOT_DELETE_SELF', 'You cannot delete your own active account.');
+    }
+
+    const idx = db.staffUsers.findIndex((u) => u.id === targetId);
+    if (idx === -1) return jsonError(404, 'STAFF_NOT_FOUND', 'Staff user not found');
+    const target = db.staffUsers[idx]!;
+
+    if (target.role === 'DEVELOPER' && auth.user.role !== 'DEVELOPER') {
+      return jsonError(403, 'FORBIDDEN', 'ADMIN accounts cannot delete DEVELOPER accounts.');
+    }
+
+    if (target.role === 'DEVELOPER' && target.status === 'ACTIVE') {
+      const activeDevs = db.staffUsers.filter(
+        (u) => u.role === 'DEVELOPER' && u.status === 'ACTIVE',
+      ).length;
+      if (activeDevs <= 1) {
+        return jsonError(409, 'LAST_DEVELOPER', 'Cannot delete the final active DEVELOPER account.');
+      }
+    }
+
+    db.staffUsers.splice(idx, 1);
+    delete db.staffPasswords[target.id];
+    delete db.staffOtps[target.id];
+
+    // Preserve historical snapshots (actor_user_id -> null, username retained)
+    for (const log of db.orderAuditLogs) {
+      if (log.actor_user_id === target.id) {
+        log.actor_username = log.actor_username ?? target.username;
+        log.actor_user_id = null;
+      }
+    }
+    for (const log of db.productAuditLogs) {
+      if (log.actor_user_id === target.id) {
+        log.actor_username = log.actor_username ?? target.username;
+        log.actor_user_id = null;
+      }
+    }
+    for (const log of db.salesExportLogs) {
+      if (log.actor_user_id === target.id) {
+        log.actor_username = log.actor_username ?? target.username;
+        log.actor_user_id = null;
+      }
+    }
+    for (const log of db.staffAuditLogs) {
+      if (log.staff_id === target.id) log.staff_id = null;
+      if (log.actor_user_id === target.id) log.actor_user_id = null;
+    }
+
+    db.staffAuditLogs.unshift({
+      id: crypto.randomUUID(),
+      staff_id: null,
+      target_username: target.username,
+      actor_user_id: auth.user.id,
+      actor_username: auth.user.username,
+      actor_role: auth.user.role,
+      action: 'STAFF_DELETED',
+      summary: `Deleted ${target.role} account @${target.username} (${target.email}); historical audit & invoice snapshots preserved.`,
+      created_at: new Date().toISOString(),
+    });
+
+    return HttpResponse.json({
+      deleted: true,
+      id: target.id,
+      username: target.username,
+    });
   }),
 ];

@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   Coffee,
   Coins,
+  Landmark,
   PackageCheck,
   ReceiptText,
   TrendingUp,
@@ -22,13 +23,13 @@ import {
 } from 'recharts';
 import {
   formatIdr,
+  formatWibDateKey,
   formatWibDateTime,
   type DashboardRange,
   type DashboardResponse,
-  type StoreSettingsDto,
 } from '@starsglu/contracts';
 import { apiFetch } from '../../shared/apiClient';
-import { Button, ErrorBanner, Skeleton, StatusPill } from '../../shared/components';
+import { ErrorBanner, Skeleton, StatusPill } from '../../shared/components';
 import { formatDestination, isTableDestination } from '../../shared/destination';
 import { AdminShell } from '../../shared/shells';
 import { useAuth } from '../auth/useAuth';
@@ -36,10 +37,17 @@ import { useAuth } from '../auth/useAuth';
 const CHART_PALETTE = ['#0F282F', '#007A7C', '#4A5D63', '#02EFF0', '#8D999D'];
 
 const RANGE_OPTIONS: readonly { value: DashboardRange; label: string }[] = [
-  { value: '7d', label: '7 Days' },
-  { value: '30d', label: '30 Days' },
-  { value: '12m', label: '12 Months' },
+  { value: 'today', label: 'Today' },
+  { value: '7d', label: '7D' },
+  { value: '30d', label: '30D' },
+  { value: '12m', label: '12M' },
+  { value: 'custom', label: 'Custom' },
 ];
+
+function getTodayWibIso(): string {
+  const key = formatWibDateKey(new Date());
+  return `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`;
+}
 
 function formatCompactIdrAxis(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
@@ -90,52 +98,34 @@ function RevenueTooltip({
 export function AdminDashboardPage() {
   const { user, logout } = useAuth();
   const [range, setRange] = useState<DashboardRange>('30d');
+  const [customFrom, setCustomFrom] = useState<string>(() => getTodayWibIso());
+  const [customTo, setCustomTo] = useState<string>(() => getTodayWibIso());
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [serviceChargeInput, setServiceChargeInput] = useState('2000');
-  const [savingServiceCharge, setSavingServiceCharge] = useState(false);
-  const [serviceChargeFeedback, setServiceChargeFeedback] = useState<string | null>(null);
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await apiFetch<DashboardResponse>(`/api/v1/admin/dashboard?range=${range}`);
+      const params = new URLSearchParams({ range });
+      if (range === 'custom') {
+        if (customFrom > customTo) {
+          setError('Custom From date must be on or before To date.');
+          setLoading(false);
+          return;
+        }
+        params.set('date_from', customFrom);
+        params.set('date_to', customTo);
+      }
+      const res = await apiFetch<DashboardResponse>(`/api/v1/admin/dashboard?${params.toString()}`);
       setData(res);
-      setServiceChargeInput(String(res.service_charge_idr));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load dashboard analytics.');
     } finally {
       setLoading(false);
     }
-  }, [range]);
-
-  const handleSaveServiceCharge = async () => {
-    const parsed = Number.parseInt(serviceChargeInput, 10);
-    if (!Number.isSafeInteger(parsed) || parsed < 0) {
-      setError('Service charge must be a non-negative integer IDR.');
-      return;
-    }
-    setSavingServiceCharge(true);
-    setServiceChargeFeedback(null);
-    setError(null);
-    try {
-      const updated = await apiFetch<StoreSettingsDto>('/api/v1/admin/settings', {
-        method: 'PUT',
-        body: JSON.stringify({ service_charge_idr: parsed }),
-      });
-      setServiceChargeInput(String(updated.service_charge_idr));
-      setData((prev) =>
-        prev ? { ...prev, service_charge_idr: updated.service_charge_idr } : prev,
-      );
-      setServiceChargeFeedback(`Saved Service Charge: ${formatIdr(updated.service_charge_idr)}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update service charge.');
-    } finally {
-      setSavingServiceCharge(false);
-    }
-  };
+  }, [range, customFrom, customTo]);
 
   useEffect(() => {
     void loadDashboard();
@@ -151,30 +141,55 @@ export function AdminDashboardPage() {
   }, [data]);
 
   const rangeToolbar = (
-    <div
-      role="group"
-      aria-label="Dashboard timeframe"
-      className="inline-flex items-center rounded-md bg-surface-subtle p-1 border border-border-subtle"
-    >
-      {RANGE_OPTIONS.map((opt) => {
-        const active = range === opt.value;
-        return (
-          <button
-            key={opt.value}
-            type="button"
-            onClick={() => setRange(opt.value)}
-            aria-pressed={active}
-            className={[
-              'min-h-[34px] px-3 rounded-sm text-xs font-semibold transition-colors duration-150 cursor-pointer',
-              active
-                ? 'bg-storm-green text-text-inverse'
-                : 'text-text-secondary hover:text-text-primary',
-            ].join(' ')}
-          >
-            {opt.label}
-          </button>
-        );
-      })}
+    <div className="flex flex-wrap items-center gap-2">
+      <div
+        role="group"
+        aria-label="Dashboard timeframe"
+        className="inline-flex items-center rounded-md bg-surface-subtle p-1 border border-border-subtle"
+      >
+        {RANGE_OPTIONS.map((opt) => {
+          const active = range === opt.value;
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => setRange(opt.value)}
+              aria-pressed={active}
+              className={[
+                'min-h-[34px] px-3 rounded-sm text-xs font-semibold transition-colors duration-150 cursor-pointer',
+                active
+                  ? 'bg-storm-green text-text-inverse'
+                  : 'text-text-secondary hover:text-text-primary',
+              ].join(' ')}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {range === 'custom' ? (
+        <div
+          data-testid="dashboard-custom-date-range"
+          className="inline-flex flex-wrap items-center gap-1.5 rounded-md bg-surface-subtle p-1 border border-border-subtle"
+        >
+          <input
+            type="date"
+            aria-label="Dashboard from date (WIB)"
+            value={customFrom}
+            onChange={(e) => setCustomFrom(e.target.value)}
+            className="h-[34px] px-2 rounded-sm border border-border-strong bg-surface text-xs font-mono text-text-primary tabular-nums"
+          />
+          <span className="text-xs text-text-muted px-0.5">to</span>
+          <input
+            type="date"
+            aria-label="Dashboard to date (WIB)"
+            value={customTo}
+            onChange={(e) => setCustomTo(e.target.value)}
+            className="h-[34px] px-2 rounded-sm border border-border-strong bg-surface text-xs font-mono text-text-primary tabular-nums"
+          />
+        </div>
+      ) : null}
     </div>
   );
 
@@ -189,13 +204,16 @@ export function AdminDashboardPage() {
       <div className="space-y-5">
         {error ? <ErrorBanner message={error} onRetry={() => void loadDashboard()} /> : null}
 
-        {/* 4-Card KPI Strip (Summary.jpg layout + Document.jpg Brand Gradient Highlight Card) */}
+        {/* 5-Card KPI Strip (Net Shop Revenue, Standalone 11% PB1 Tax Payable, Rounding Nominal, Products, Completed Orders) */}
         {loading || !data ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-            <Skeleton variant="kpi" count={4} />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+            <Skeleton variant="kpi" count={5} />
           </div>
         ) : (
-          <section aria-label="Key store performance indicators" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <section
+            aria-label="Key store performance indicators"
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4"
+          >
             <article
               data-testid="kpi-total-revenue"
               className="min-h-[104px] rounded-md bg-surface border border-border-subtle p-4 flex flex-col justify-between"
@@ -209,11 +227,36 @@ export function AdminDashboardPage() {
                 </span>
               </div>
               <div>
-                <p className="kpi-value font-display text-[26px] font-bold tracking-tight text-text-primary leading-tight">
+                <p className="kpi-value font-display text-[24px] font-bold tracking-tight text-text-primary leading-tight">
                   {formatIdr(data.net_shop_revenue_idr)}
                 </p>
                 <p className="mt-1 text-xs text-text-muted tabular-nums">
-                  Excl. {formatIdr(data.total_tax_11_idr)} 11% PB1 Tax Payable
+                  Excl. 11% PB1 · Service {formatIdr(data.total_service_charge_idr)}
+                </p>
+              </div>
+            </article>
+
+            <article
+              data-testid="kpi-pb1-tax"
+              className="min-h-[104px] rounded-md bg-surface border border-status-warning-border p-4 flex flex-col justify-between"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-status-warning-text">
+                  11% PB1 Tax Collected
+                </span>
+                <span className="w-8 h-8 rounded-full bg-status-warning-bg text-status-warning-text flex items-center justify-center">
+                  <Landmark className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                </span>
+              </div>
+              <div>
+                <p
+                  data-testid="dashboard-tax-payable"
+                  className="kpi-value font-display text-[24px] font-bold tracking-tight text-text-primary leading-tight"
+                >
+                  {formatIdr(data.total_tax_11_idr)}
+                </p>
+                <p className="mt-1 text-xs text-text-muted tabular-nums">
+                  Government Tax Payable (11% PB1) · Drawer {formatIdr(data.gross_collected_idr)}
                 </p>
               </div>
             </article>
@@ -231,7 +274,7 @@ export function AdminDashboardPage() {
                 </span>
               </div>
               <div>
-                <p className="kpi-value font-display text-[26px] font-bold tracking-tight text-white leading-tight">
+                <p className="kpi-value font-display text-[24px] font-bold tracking-tight text-white leading-tight">
                   {formatIdr(data.total_rounding_nominal_idr)}
                 </p>
                 <p className="mt-1 text-xs text-vivid-cyan-100">Standalone Cash Rp 500 surplus</p>
@@ -249,7 +292,7 @@ export function AdminDashboardPage() {
                 </span>
               </div>
               <div>
-                <p className="kpi-value font-display text-[26px] font-bold tracking-tight text-text-primary leading-tight">
+                <p className="kpi-value font-display text-[24px] font-bold tracking-tight text-text-primary leading-tight">
                   {data.total_products}
                 </p>
                 <p className="mt-1 text-xs text-text-muted">Active non-archived menu items</p>
@@ -267,89 +310,12 @@ export function AdminDashboardPage() {
                 </span>
               </div>
               <div>
-                <p className="kpi-value font-display text-[26px] font-bold tracking-tight text-text-primary leading-tight">
+                <p className="kpi-value font-display text-[24px] font-bold tracking-tight text-text-primary leading-tight">
                   {data.all_time_completed_orders}
                 </p>
                 <p className="mt-1 text-xs text-text-muted">All-time paid &amp; settled orders</p>
               </div>
             </article>
-          </section>
-        )}
-
-        {/* Store Service Charge Setting + Separated PB1 Tax Summary Strip */}
-        {loading || !data ? (
-          <div
-            className="min-h-[76px] rounded-lg bg-surface border border-border-subtle p-4 animate-pulse"
-            aria-hidden="true"
-          />
-        ) : (
-          <section
-            data-testid="service-charge-setting-card"
-            aria-label="Store Service Charge and Tax Payable"
-            className="min-h-[76px] rounded-lg bg-surface border border-border-subtle p-4 flex flex-wrap items-center justify-between gap-4"
-          >
-            <div className="flex flex-wrap items-center gap-4 text-xs tabular-nums">
-              <div>
-                <p className="font-semibold text-text-secondary">Government Tax Payable (11% PB1)</p>
-                <p
-                  data-testid="dashboard-tax-payable"
-                  className="font-display text-base font-bold text-text-primary"
-                >
-                  {formatIdr(data.total_tax_11_idr)}
-                </p>
-              </div>
-              <div className="h-7 w-px bg-border-subtle hidden sm:block" aria-hidden="true" />
-              <div>
-                <p className="font-semibold text-text-secondary">Service Charge Collected</p>
-                <p className="font-display text-base font-bold text-text-primary">
-                  {formatIdr(data.total_service_charge_idr)}
-                </p>
-              </div>
-              <div className="h-7 w-px bg-border-subtle hidden sm:block" aria-hidden="true" />
-              <div>
-                <p className="font-semibold text-text-secondary">Gross Collected (Drawer)</p>
-                <p className="font-display text-base font-bold text-text-primary">
-                  {formatIdr(data.gross_collected_idr)}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <label
-                htmlFor="dashboard-service-charge-input"
-                className="text-xs font-semibold text-text-primary"
-              >
-                Service Charge (IDR)
-              </label>
-              <input
-                id="dashboard-service-charge-input"
-                type="number"
-                min={0}
-                step={500}
-                value={serviceChargeInput}
-                onChange={(e) => {
-                  setServiceChargeInput(e.target.value);
-                  setServiceChargeFeedback(null);
-                }}
-                className="h-9 w-28 px-2.5 rounded-sm border border-border-strong bg-surface font-mono text-xs font-semibold text-text-primary tabular-nums"
-              />
-              <Button
-                variant="primary"
-                size="sm"
-                loading={savingServiceCharge}
-                onClick={() => void handleSaveServiceCharge()}
-              >
-                Save Service Charge
-              </Button>
-              {serviceChargeFeedback ? (
-                <span
-                  data-testid="service-charge-feedback"
-                  className="text-xs font-semibold text-status-success-text tabular-nums"
-                >
-                  {serviceChargeFeedback}
-                </span>
-              ) : null}
-            </div>
           </section>
         )}
 

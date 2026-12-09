@@ -247,6 +247,13 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await admin.expectDashboardLoaded();
     await admin.expectDashboardChartsRendered();
     await admin.expectRoundingCategoryRow('dashboard-revenue-by-category');
+    await expect(page.getByTestId('kpi-pb1-tax')).toContainText('11% PB1 Tax Collected');
+    await expect(page.getByTestId('service-charge-setting-card')).toHaveCount(0);
+    await page
+      .getByRole('group', { name: 'Dashboard timeframe' })
+      .getByRole('button', { name: 'Today', exact: true })
+      .click();
+    await expect(page.getByTestId('kpi-total-revenue')).toBeVisible();
 
     // === Journey 5: Admin Product CRUD + real PNG MinIO upload + Product & Order Audit ===
     await admin.navigateSidebar('Products');
@@ -281,15 +288,18 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await page.keyboard.press('Escape');
     await expect(auditDialog).toBeHidden();
 
-    // Archive synthetic test product so catalog stays clean
+    // Archive synthetic test product via mandatory confirmation modal (Item #23) so catalog stays clean
     await productRow.getByRole('button', { name: `Archive ${createdProductName}` }).click();
+    await expect(page.getByTestId('archive-product-modal')).toBeVisible();
+    await page.getByRole('button', { name: 'Confirm Archive', exact: true }).click();
     await expect(productRow).toHaveCount(0);
 
-    // Order Audit Timeline verification
+    // Order Audit Timeline verification (Admin Orders shows COMPLETED & CANCELLED endpoint orders only, Item #20)
     await admin.navigateSidebar('Orders');
     await expect(page).toHaveURL(/\/admin\/orders/);
+    await expect(page.getByLabel('Payment status')).toHaveCount(0);
     if (lastOrderSgcCode) {
-      await admin.filterOrders({ search: lastOrderSgcCode });
+      await admin.filterOrders({ status: 'Completed', search: lastOrderSgcCode });
       await admin.openOrderAuditTimeline(lastOrderSgcCode);
       const orderAuditDialog = page.getByRole('dialog');
       await expect(orderAuditDialog).toContainText('ORDER_EDITED_BY_CASHIER');
@@ -300,20 +310,33 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
       await expect(orderAuditDialog).toBeHidden();
     }
 
-    // === Journey 6: Admin Sales Summary + Rounding Nominal Category + Separated 11% PB1 Tax + Live PDF Export ===
+    // === Journey 6: Admin Sales Summary + Rounding Nominal Category + Separated 11% PB1 Tax + Live PDF & Excel Export ===
     await admin.navigateSidebar('Sales');
     await expect(page).toHaveURL(/\/admin\/sales/);
+    await expect(page.getByLabel('Filter by coupon code')).toHaveCount(0);
     await expect(page.getByTestId('sales-rounding-kpi')).toBeVisible();
     await expect(page.getByTestId('sales-service-charge-kpi')).toBeVisible();
-    await expect(page.getByTestId('sales-tax-payable-card')).toContainText('Government Tax Payable (11% PB1)');
+    await expect(page.getByTestId('sales-tax-payable-card')).toContainText('11% PB1 Tax Collected');
     await admin.expectRoundingCategoryRow('sales-category-breakdown');
+
+    // Item #2: Exact manual integer IDR Service Charge + double-confirmation modal (restore 2000 right after)
+    const scInput = page.getByLabel('Store Service Charge (IDR)');
+    await scInput.fill('2500');
+    await page.getByTestId('sales-service-charge-setting').getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByTestId('confirm-service-charge-modal')).toBeVisible();
+    await page.getByRole('button', { name: 'Confirm Update', exact: true }).click();
+    await expect(page.getByTestId('sales-service-charge-feedback')).toContainText('Rp 2.500');
+    await scInput.fill('2000');
+    await page.getByTestId('sales-service-charge-setting').getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm Update', exact: true }).click();
+    await expect(page.getByTestId('sales-service-charge-feedback')).toContainText('Rp 2.000');
 
     await admin.selectSalesPeriod('Monthly');
     const pdfResponsePromise = page.waitForResponse(
       (res) =>
-        res.url().includes('/api/v1/admin/sales/export-pdf') && res.request().method() === 'POST',
+        res.url().includes('/api/v1/admin/sales/export') && res.request().method() === 'POST',
     );
-    await admin.exportSalesPdf();
+    await admin.exportSalesReport({ dateMode: 'From Date – To Date', format: 'PDF (.pdf)' });
     const pdfResponse = await pdfResponsePromise;
     expect(pdfResponse.status()).toBe(200);
     expect(pdfResponse.headers()['content-type']).toContain('application/pdf');
@@ -321,7 +344,22 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     expect(pdfBuffer.byteLength).toBeGreaterThan(1024);
     expect(pdfBuffer.subarray(0, 5).toString('ascii')).toBe('%PDF-');
 
-    await expect(page.getByTestId('pdf-export-history-table')).toContainText('MONTHLY');
+    const xlsxResponsePromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/admin/sales/export') && res.request().method() === 'POST',
+    );
+    await admin.exportSalesReport({ dateMode: 'Specific Date', format: 'Excel (.xlsx)' });
+    const xlsxResponse = await xlsxResponsePromise;
+    expect(xlsxResponse.status()).toBe(200);
+    expect(xlsxResponse.headers()['content-type']).toContain(
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    const xlsxBuffer = await xlsxResponse.body();
+    expect(xlsxBuffer[0]).toBe(0x50);
+    expect(xlsxBuffer[1]).toBe(0x4b);
+
+    await expect(page.getByTestId('pdf-export-history-table')).toContainText('PDF');
+    await expect(page.getByTestId('pdf-export-history-table')).toContainText('XLSX');
     await expect(page.getByTestId('pdf-export-history-table')).toContainText('admin');
 
     // === Journey 7: Tables QR + Delete + Mailpit Email-OTP Staff Onboarding + RBAC 403 + Deactivation 401 ===
@@ -415,6 +453,13 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     expect(postRevokeMe.status()).toBe(401);
 
     await newCashierContext.close();
+
+    // Item #4: Delete synthetic test CASHIER account via confirmation modal -> cleans up & records STAFF_DELETED
+    await page.getByTestId(`staff-delete-${staffUsername}`).click();
+    await expect(page.getByTestId('delete-staff-modal')).toBeVisible();
+    await page.getByRole('button', { name: 'Confirm Delete', exact: true }).click();
+    await expect(page.getByTestId(`staff-row-${staffUsername}`)).toHaveCount(0);
+    await expect(page.getByTestId('staff-audit-log')).toContainText('STAFF_DELETED');
 
     // Log in as DEVELOPER in fresh context & confirm full access across both surfaces
     const devContext = await browser.newContext();

@@ -50,10 +50,13 @@ export type OptionSelectionType = z.infer<typeof optionSelectionTypeSchema>;
 export const couponDiscountTypeSchema = z.enum(['PERCENT', 'FIXED']);
 export type CouponDiscountType = z.infer<typeof couponDiscountTypeSchema>;
 
-export const salesPeriodSchema = z.enum(['TODAY', 'WEEKLY', 'MONTHLY']);
+export const salesPeriodSchema = z.enum(['TODAY', 'WEEKLY', 'MONTHLY', 'CUSTOM']);
 export type SalesPeriod = z.infer<typeof salesPeriodSchema>;
 
-export const dashboardRangeSchema = z.enum(['7d', '30d', '12m']);
+export const salesExportFormatSchema = z.enum(['PDF', 'XLSX']);
+export type SalesExportFormat = z.infer<typeof salesExportFormatSchema>;
+
+export const dashboardRangeSchema = z.enum(['today', '7d', '30d', '12m', 'custom']);
 export type DashboardRange = z.infer<typeof dashboardRangeSchema>;
 
 export const actorTypeSchema = z.enum(['GUEST', 'STAFF', 'SYSTEM']);
@@ -453,7 +456,7 @@ export type OrderAuditLogDto = z.infer<typeof orderAuditLogDtoSchema>;
 export const productAuditLogDtoSchema = z.object({
   id: uuidSchema,
   product_id: uuidSchema,
-  actor_user_id: uuidSchema,
+  actor_user_id: uuidSchema.nullable(),
   actor_username: z.string().nullable().optional(),
   actor_role: z.string().min(1),
   action: z.string().min(1),
@@ -465,7 +468,7 @@ export type ProductAuditLogDto = z.infer<typeof productAuditLogDtoSchema>;
 
 export const salesExportLogDtoSchema = z.object({
   id: uuidSchema,
-  actor_user_id: uuidSchema,
+  actor_user_id: uuidSchema.nullable(),
   actor_username: z.string().optional(),
   period: salesPeriodSchema,
   filter_snapshot_json: z.record(z.string(), z.unknown()),
@@ -478,7 +481,7 @@ export type SalesExportLogDto = z.infer<typeof salesExportLogDtoSchema>;
 
 export const staffAuditLogDtoSchema = z.object({
   id: uuidSchema,
-  staff_id: uuidSchema,
+  staff_id: uuidSchema.nullable(),
   target_username: z.string().min(1),
   actor_user_id: uuidSchema.nullable(),
   actor_username: z.string().min(1),
@@ -488,6 +491,13 @@ export const staffAuditLogDtoSchema = z.object({
   created_at: z.string(),
 });
 export type StaffAuditLogDto = z.infer<typeof staffAuditLogDtoSchema>;
+
+export const deleteStaffResponseSchema = z.object({
+  deleted: z.literal(true),
+  id: uuidSchema,
+  username: z.string().regex(USERNAME_REGEX),
+});
+export type DeleteStaffResponse = z.infer<typeof deleteStaffResponseSchema>;
 
 // === Admin Dashboard & Sales ===
 export const revenueByCategoryItemSchema = z.object({
@@ -513,6 +523,8 @@ export type TopProductSales = z.infer<typeof topProductSalesSchema>;
 
 export const dashboardResponseSchema = z.object({
   range: dashboardRangeSchema,
+  date_from_wib: z.string().optional(),
+  date_to_wib: z.string().optional(),
   total_revenue_idr: nonNegativeIntIdrSchema,
   net_shop_revenue_idr: nonNegativeIntIdrSchema,
   total_service_charge_idr: nonNegativeIntIdrSchema,

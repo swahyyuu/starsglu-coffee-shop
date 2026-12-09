@@ -591,4 +591,124 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
       if (prevAdminEnv !== undefined) process.env.ADMIN_IDLE_TIMEOUT_SECONDS = prevAdminEnv;
     }
   });
+
+  it('DELETE /api/v1/admin/staff/:id enforces guards and preserves audit snapshots (Item #4)', async () => {
+    const devMeRes = await fetch(`${baseUrl}/api/v1/auth/me`, { headers: { cookie: devCookie } });
+    const devMe = (await devMeRes.json()) as { id: string; username: string };
+
+    // 1. Self-deletion blocked (400 CANNOT_DELETE_SELF)
+    const selfDelRes = await fetch(`${baseUrl}/api/v1/admin/staff/${devMe.id}`, {
+      method: 'DELETE',
+      headers: { cookie: devCookie },
+    });
+    expect(selfDelRes.status).toBe(400);
+    expect(((await selfDelRes.json()) as { error: { code: string } }).error.code).toBe(
+      'CANNOT_DELETE_SELF',
+    );
+
+    // 2. ADMIN cannot delete DEVELOPER (403 FORBIDDEN)
+    const adminDelDevRes = await fetch(`${baseUrl}/api/v1/admin/staff/${devMe.id}`, {
+      method: 'DELETE',
+      headers: { cookie: adminCookie },
+    });
+    expect(adminDelDevRes.status).toBe(403);
+
+    // 3. Create temp CASHIER + verify OTP + insert order_audit_logs referencing them + delete -> preserves audit snapshot
+    const suffix = Date.now().toString().slice(-6);
+    const tempUsername = `del_staff_${suffix}`;
+    const tempEmail = `${tempUsername}@starsglu.id`;
+
+    const createRes = await fetch(`${baseUrl}/api/v1/admin/staff`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: devCookie },
+      body: JSON.stringify({
+        email: tempEmail,
+        phone_number: '081234567888',
+        username: tempUsername,
+        role: 'CASHIER',
+        password: 'StarsGlu#2026',
+        retype_password: 'StarsGlu#2026',
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const tempUser = (await createRes.json()) as { id: string; username: string };
+    createdUserIds.push(tempUser.id);
+
+    const mail = [...sentEmails].reverse().find((m) => m.to === tempEmail);
+    assert.ok(mail);
+    const verifyRes = await fetch(`${baseUrl}/api/v1/admin/staff/${tempUser.id}/verify-otp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: devCookie },
+      body: JSON.stringify({ otp_code: mail.otp }),
+    });
+    expect(verifyRes.status).toBe(200);
+
+    const tempLogin = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: tempUsername, password: 'StarsGlu#2026' }),
+    });
+    expect(tempLogin.status).toBe(200);
+    const tempCookie = extractSetCookieHeader(tempLogin);
+
+    // Attach an order_audit_logs row pointing at tempUser.id
+    const seededOrderId = '88888888-8888-4888-8888-888888888801';
+    const auditLogRes = await pool.query<{ id: string }>(
+      `INSERT INTO order_audit_logs (order_id, actor_type, actor_user_id, actor_role, action)
+       VALUES ($1, 'STAFF', $2, 'CASHIER', 'ORDER_STATUS_CHANGED')
+       RETURNING id`,
+      [seededOrderId, tempUser.id],
+    );
+    const insertedOrderAuditId = auditLogRes.rows[0]!.id;
+
+    try {
+      const delRes = await fetch(`${baseUrl}/api/v1/admin/staff/${tempUser.id}`, {
+        method: 'DELETE',
+        headers: { cookie: devCookie },
+      });
+      expect(delRes.status).toBe(200);
+      expect(await delRes.json()).toEqual({
+        deleted: true,
+        id: tempUser.id,
+        username: tempUsername,
+      });
+
+      // Redis session immediately revoked -> 401
+      const meAfterDel = await fetch(`${baseUrl}/api/v1/auth/me`, {
+        headers: { cookie: tempCookie },
+      });
+      expect(meAfterDel.status).toBe(401);
+
+      // order_audit_logs row preserved with actor_user_id = NULL + preserved username snapshot
+      const preservedAudit = await pool.query<{
+        actor_user_id: string | null;
+        actor_username_snapshot: string | null;
+      }>(
+        `SELECT actor_user_id, actor_username_snapshot FROM order_audit_logs WHERE id = $1`,
+        [insertedOrderAuditId],
+      );
+      expect(preservedAudit.rows[0]?.actor_user_id).toBeNull();
+      expect(preservedAudit.rows[0]?.actor_username_snapshot).toBe(tempUsername);
+
+      // staff_audit_logs recorded STAFF_DELETED and preserved previous logs for tempUsername
+      const staffAuditRes = await fetch(`${baseUrl}/api/v1/admin/staff/audit`, {
+        headers: { cookie: devCookie },
+      });
+      const staffLogs = (await staffAuditRes.json()) as Array<{
+        action: string;
+        target_username: string;
+      }>;
+      expect(
+        staffLogs.some((l) => l.action === 'STAFF_DELETED' && l.target_username === tempUsername),
+      ).toBe(true);
+      expect(
+        staffLogs.some(
+          (l) => l.action === 'STAFF_EMAIL_OTP_VERIFIED' && l.target_username === tempUsername,
+        ),
+      ).toBe(true);
+    } finally {
+      await pool.query(`DELETE FROM order_audit_logs WHERE id = $1`, [insertedOrderAuditId]);
+      await pool.query(`DELETE FROM staff_audit_logs WHERE target_username = $1`, [tempUsername]);
+    }
+  });
 });

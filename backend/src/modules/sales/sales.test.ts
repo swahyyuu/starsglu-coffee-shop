@@ -430,6 +430,27 @@ describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)'
       headers: { cookie: adminCookie },
     });
     expect(sevenDayRes.status).toBe(200);
+
+    // Item #8: Today preset and custom WIB date range
+    const todayRes = await fetch(`${baseUrl}/api/v1/admin/dashboard?range=today`, {
+      headers: { cookie: adminCookie },
+    });
+    expect(todayRes.status).toBe(200);
+    const todayDash = (await todayRes.json()) as DashboardResponse;
+    expect(todayDash.range).toBe('today');
+    expect(todayDash.revenue_series.length).toBe(1);
+
+    const customRes = await fetch(
+      `${baseUrl}/api/v1/admin/dashboard?range=custom&date_from=2026-12-06&date_to=2026-12-07`,
+      { headers: { cookie: adminCookie } },
+    );
+    expect(customRes.status).toBe(200);
+    const customDash = (await customRes.json()) as DashboardResponse;
+    expect(customDash.range).toBe('custom');
+    expect(customDash.date_from_wib).toBe('2026-12-06');
+    expect(customDash.date_to_wib).toBe('2026-12-07');
+    expect(customDash.net_shop_revenue_idr).toBeGreaterThanOrEqual(138_368);
+    expect(customDash.total_tax_11_idr).toBeGreaterThanOrEqual(15_152);
   });
 
   it('exports application/pdf sales report and writes sales_report_export_logs audit entry', async () => {
@@ -464,6 +485,77 @@ describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)'
     expect(latest.invoice_count).toBe(2);
     expect(latest.total_revenue_idr).toBe(95_988);
     expect(latest.total_rounding_nominal_idr).toBe(246);
+
+    // Items #6, #11, #14: Date-range PDF and Specific-date Excel (.xlsx) export via /api/v1/admin/sales/export
+    const rangePdfRes = await fetch(`${baseUrl}/api/v1/admin/sales/export`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({
+        format: 'PDF',
+        date_mode: 'DATE_RANGE',
+        date_from: '2026-12-06',
+        date_to: '2026-12-07',
+        payment_method: 'ALL',
+      }),
+    });
+    expect(rangePdfRes.status).toBe(200);
+    expect(rangePdfRes.headers.get('content-type')).toContain('application/pdf');
+    const rangePdfBytes = new Uint8Array(await rangePdfRes.arrayBuffer());
+    expect(Buffer.from(rangePdfBytes.subarray(0, 5)).toString('ascii')).toBe('%PDF-');
+    expect(rangePdfBytes.byteLength).toBeGreaterThan(1000);
+
+    const xlsxRes = await fetch(`${baseUrl}/api/v1/admin/sales/export`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({
+        format: 'XLSX',
+        date_mode: 'SPECIFIC_DATE',
+        specific_date: '2026-12-07',
+        payment_method: 'ALL',
+      }),
+    });
+    expect(xlsxRes.status).toBe(200);
+    expect(xlsxRes.headers.get('content-type')).toContain(
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    const xlsxBytes = new Uint8Array(await xlsxRes.arrayBuffer());
+    expect(xlsxBytes[0]).toBe(0x50); // 'P'
+    expect(xlsxBytes[1]).toBe(0x4b); // 'K' (ZIP container for .xlsx)
+    expect(xlsxBytes.byteLength).toBeGreaterThan(500);
+
+    const historyAfterRes = await fetch(`${baseUrl}/api/v1/admin/sales/export-history`, {
+      headers: { cookie: adminCookie },
+    });
+    const historyAfter = (await historyAfterRes.json()) as SalesExportLogDto[];
+    createdExportLogIds.push(historyAfter[0]!.id, historyAfter[1]!.id);
+    expect(historyAfter[0]!.filter_snapshot_json).toMatchObject({
+      format: 'XLSX',
+      date_from_wib: '2026-12-07',
+      date_to_wib: '2026-12-07',
+    });
+    expect(historyAfter[0]!.total_revenue_idr).toBe(95_988);
+    expect(historyAfter[1]!.filter_snapshot_json).toMatchObject({
+      format: 'PDF',
+      date_from_wib: '2026-12-06',
+      date_to_wib: '2026-12-07',
+    });
+  });
+
+  it('restricts GET /api/v1/admin/orders strictly to COMPLETED and CANCELLED endpoint orders (Item #20)', async () => {
+    const allEndpointRes = await fetch(`${baseUrl}/api/v1/admin/orders`, {
+      headers: { cookie: adminCookie },
+    });
+    expect(allEndpointRes.status).toBe(200);
+    const allEndpoint = (await allEndpointRes.json()) as OrderDto[];
+    expect(allEndpoint.length).toBeGreaterThanOrEqual(3);
+    for (const ord of allEndpoint) {
+      expect(['COMPLETED', 'CANCELLED']).toContain(ord.order_status);
+    }
+
+    const badStatusRes = await fetch(`${baseUrl}/api/v1/admin/orders?order_status=WAITING_PAYMENT`, {
+      headers: { cookie: adminCookie },
+    });
+    expect(badStatusRes.status).toBe(400);
   });
 
   it('filters Admin orders and returns chronological order_audit_logs timeline', async () => {

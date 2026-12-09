@@ -262,7 +262,7 @@ export function AdminCouponsPage() {
             <div className="p-6">
               <EmptyState
                 title="No coupons configured"
-                description="Create a percentage or fixed IDR coupon with an atomic global usage cap."
+                description="Create a percentage or fixed IDR coupon with an available quota cap."
                 icon={<TicketPercent className="w-5 h-5" aria-hidden="true" />}
                 actionLabel="Create Coupon"
                 onAction={openCreateModal}
@@ -283,7 +283,7 @@ export function AdminCouponsPage() {
                       Min Subtotal
                     </th>
                     <th scope="col" className="py-3 px-4">
-                      Atomic Quota
+                      Available Quota
                     </th>
                     <th scope="col" className="py-3 px-4">
                       Expires (WIB)
@@ -403,7 +403,7 @@ export function AdminCouponsPage() {
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         title={editingCoupon ? `Edit Coupon — ${editingCoupon.code}` : 'Create Discount Coupon'}
-        description="Coupons apply manually (max 1 per order) before 11% tax with atomic quota enforcement."
+        description="Coupons apply manually (max 1 per order) before 11% tax with available quota enforcement."
         footer={
           <>
             <Button variant="secondary" onClick={() => setModalOpen(false)} disabled={saving}>

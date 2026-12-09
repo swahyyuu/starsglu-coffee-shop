@@ -182,19 +182,6 @@ export async function deleteAdminTable(pool: Pool, idRaw: string): Promise<Delet
       );
     }
 
-    const orderCountRes = await client.query<{ cnt: number }>(
-      `SELECT COUNT(*)::int AS cnt FROM orders WHERE table_code = $1`,
-      [existing.table_code],
-    );
-    const orderCount = orderCountRes.rows[0]?.cnt ?? 0;
-    if (orderCount > 0) {
-      throw new AppError(
-        409,
-        'TABLE_HAS_ORDERS',
-        `Table ${existing.table_code} is referenced by ${orderCount} historical order(s) and cannot be deleted. Deactivate it instead to preserve order integrity.`,
-      );
-    }
-
     await client.query(`DELETE FROM cafe_tables WHERE id = $1`, [tableId]);
     return {
       deleted: true,

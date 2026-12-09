@@ -8,6 +8,7 @@ import {
   type DashboardResponse,
   type RevenueByCategoryItem,
   type RevenueSeriesPoint,
+  type SalesExportFormat,
   type SalesExportLogDto,
   type SalesPeriod,
   type SalesSummaryResponse,
@@ -17,6 +18,7 @@ import {
 import { AppError } from '../../infra/errors.js';
 import { loadOrdersByIds, mapInvoiceRow, type InvoiceRow } from '../orders/orders.service.js';
 import { getServiceChargeIdr } from '../settings/settings.service.js';
+import { generateSalesReportXlsx } from './salesExcel.js';
 import { generateSalesReportPdf } from './salesPdf.js';
 
 const WIB_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
@@ -93,23 +95,55 @@ function computeWibSalesBounds(
   };
 }
 
-const dashboardRangeEnum = z.enum(['7d', '30d', '12m']) satisfies z.ZodType<DashboardRange>;
-const salesPeriodEnum = z.enum(['TODAY', 'WEEKLY', 'MONTHLY']) satisfies z.ZodType<SalesPeriod>;
+const dashboardRangeEnum = z.enum([
+  'today',
+  '7d',
+  '30d',
+  '12m',
+  'custom',
+]) satisfies z.ZodType<DashboardRange>;
+const salesPeriodEnum = z.enum([
+  'TODAY',
+  'WEEKLY',
+  'MONTHLY',
+  'CUSTOM',
+]) satisfies z.ZodType<SalesPeriod>;
+const exportFormatEnum = z.enum(['PDF', 'XLSX']) satisfies z.ZodType<SalesExportFormat>;
 
 const dashboardQuerySchema = z.object({
   range: dashboardRangeEnum.default('30d'),
+  date_from: z.string().trim().optional(),
+  date_to: z.string().trim().optional(),
 });
 
 const salesFilterSchema = z.object({
   period: salesPeriodEnum.default('TODAY'),
   reference_date: z.string().trim().optional(),
+  specific_date: z.string().trim().optional(),
+  date_from: z.string().trim().optional(),
+  date_to: z.string().trim().optional(),
+  date_mode: z.enum(['SPECIFIC_DATE', 'DATE_RANGE', 'PERIOD']).optional(),
+  format: exportFormatEnum.default('PDF'),
   payment_method: z.enum(['ALL', 'QR', 'CASH']).default('ALL'),
   coupon_code: z.string().trim().optional(),
 });
 
+function daysBetweenIso(startIso: string, endIso: string): number {
+  const [sy, sm, sd] = startIso.split('-').map(Number);
+  const [ey, em, ed] = endIso.split('-').map(Number);
+  const startUtc = Date.UTC(sy!, sm! - 1, sd!);
+  const endUtc = Date.UTC(ey!, em! - 1, ed!);
+  return Math.round((endUtc - startUtc) / 86_400_000);
+}
+
 function parseSalesFilterInput(rawInput: unknown, errorMessage: string): {
   period: SalesPeriod;
   reference_date?: string;
+  specific_date?: string;
+  date_from?: string;
+  date_to?: string;
+  date_mode?: 'SPECIFIC_DATE' | 'DATE_RANGE' | 'PERIOD';
+  format: SalesExportFormat;
   payment_method: 'ALL' | 'QR' | 'CASH';
   coupon_code?: string;
 } {
@@ -129,6 +163,39 @@ function parseSalesFilterInput(rawInput: unknown, errorMessage: string): {
     );
   }
 
+  const specificDate = parsed.data.specific_date || undefined;
+  if (specificDate !== undefined && !isValidCalendarDate(specificDate)) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      'specific_date must be a valid YYYY-MM-DD WIB calendar date.',
+    );
+  }
+
+  const dateFrom = parsed.data.date_from || undefined;
+  const dateTo = parsed.data.date_to || undefined;
+  if (dateFrom !== undefined && !isValidCalendarDate(dateFrom)) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      'date_from must be a valid YYYY-MM-DD WIB calendar date.',
+    );
+  }
+  if (dateTo !== undefined && !isValidCalendarDate(dateTo)) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      'date_to must be a valid YYYY-MM-DD WIB calendar date.',
+    );
+  }
+  if (dateFrom && dateTo && dateFrom > dateTo) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      'date_from must be on or before date_to.',
+    );
+  }
+
   const couponCode = parsed.data.coupon_code
     ? parsed.data.coupon_code.toUpperCase()
     : undefined;
@@ -139,6 +206,11 @@ function parseSalesFilterInput(rawInput: unknown, errorMessage: string): {
   return {
     period: parsed.data.period,
     reference_date: refDate,
+    specific_date: specificDate,
+    date_from: dateFrom,
+    date_to: dateTo,
+    date_mode: parsed.data.date_mode,
+    format: parsed.data.format,
     payment_method: parsed.data.payment_method,
     coupon_code: couponCode,
   };
@@ -197,14 +269,21 @@ export async function getDashboardSummary(
     });
   }
 
-  const { range } = parsed.data;
+  const { range, date_from: rawDateFrom, date_to: rawDateTo } = parsed.data;
   const todayWib = formatWibIsoDate(new Date());
-  const endExclusiveWib = addDaysIso(todayWib, 1);
+  let endExclusiveWib = addDaysIso(todayWib, 1);
 
   const seriesMap = new Map<string, { total_revenue_idr: number; rounding_nominal_idr: number }>();
   let startWib = todayWib;
+  let dateToWib = todayWib;
+  let monthlyBuckets = false;
 
-  if (range === '7d') {
+  if (range === 'today') {
+    startWib = todayWib;
+    dateToWib = todayWib;
+    endExclusiveWib = addDaysIso(todayWib, 1);
+    seriesMap.set(todayWib, { total_revenue_idr: 0, rounding_nominal_idr: 0 });
+  } else if (range === '7d') {
     startWib = addDaysIso(todayWib, -6);
     for (let i = 6; i >= 0; i -= 1) {
       seriesMap.set(addDaysIso(todayWib, -i), { total_revenue_idr: 0, rounding_nominal_idr: 0 });
@@ -214,7 +293,37 @@ export async function getDashboardSummary(
     for (let i = 29; i >= 0; i -= 1) {
       seriesMap.set(addDaysIso(todayWib, -i), { total_revenue_idr: 0, rounding_nominal_idr: 0 });
     }
+  } else if (range === 'custom') {
+    const customFrom = rawDateFrom || todayWib;
+    const customTo = rawDateTo || customFrom;
+    if (!isValidCalendarDate(customFrom) || !isValidCalendarDate(customTo)) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Custom dashboard dates must be YYYY-MM-DD WIB.');
+    }
+    if (customFrom > customTo) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'From date must be on or before To date.');
+    }
+    const daySpan = daysBetweenIso(customFrom, customTo);
+    if (daySpan > 366) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Custom dashboard date range cannot exceed 366 days.');
+    }
+    startWib = customFrom;
+    dateToWib = customTo;
+    endExclusiveWib = addDaysIso(customTo, 1);
+    monthlyBuckets = daySpan > 62;
+    if (monthlyBuckets) {
+      let cursor = startOfMonthIso(customFrom);
+      const endMonth = startOfMonthIso(customTo);
+      while (cursor <= endMonth) {
+        seriesMap.set(cursor.slice(0, 7), { total_revenue_idr: 0, rounding_nominal_idr: 0 });
+        cursor = addMonthsToMonthStart(cursor, 1);
+      }
+    } else {
+      for (let i = 0; i <= daySpan; i += 1) {
+        seriesMap.set(addDaysIso(customFrom, i), { total_revenue_idr: 0, rounding_nominal_idr: 0 });
+      }
+    }
   } else {
+    monthlyBuckets = true;
     const currentMonthStart = startOfMonthIso(todayWib);
     startWib = addMonthsToMonthStart(currentMonthStart, -11);
     for (let i = 11; i >= 0; i -= 1) {
@@ -229,7 +338,8 @@ export async function getDashboardSummary(
               i.table_code, i.payment_method, i.subtotal_idr, i.discount_idr, i.service_charge_idr,
               i.net_product_sales_idr, i.tax_11_idr, i.rounding_nominal_idr,
               i.final_total_idr, i.cash_received_idr, i.cash_change_idr,
-              i.payment_reference, i.cashier_user_id, su.username AS cashier_username,
+              i.payment_reference, i.cashier_user_id,
+              COALESCE(i.cashier_username_snapshot, su.username) AS cashier_username,
               i.items_snapshot_json, i.issued_at
        FROM invoices i
        LEFT JOIN staff_users su ON su.id = i.cashier_user_id
@@ -274,7 +384,7 @@ export async function getDashboardSummary(
     grossCollectedIdr += inv.final_total_idr;
 
     const wibDate = formatWibIsoDate(new Date(inv.issued_at));
-    const bucketKey = range === '12m' ? wibDate.slice(0, 7) : wibDate;
+    const bucketKey = monthlyBuckets ? wibDate.slice(0, 7) : wibDate;
     const point = seriesMap.get(bucketKey) ?? {
       total_revenue_idr: 0,
       rounding_nominal_idr: 0,
@@ -315,6 +425,8 @@ export async function getDashboardSummary(
 
   return {
     range,
+    date_from_wib: startWib,
+    date_to_wib: dateToWib,
     total_revenue_idr: netShopRevenueIdr,
     net_shop_revenue_idr: netShopRevenueIdr,
     total_service_charge_idr: totalServiceChargeIdr,
@@ -335,15 +447,44 @@ export async function getSalesSummary(
   pool: Pool,
   rawQuery: unknown,
 ): Promise<SalesSummaryResponse> {
-  const { period, reference_date, payment_method, coupon_code } = parseSalesFilterInput(
-    rawQuery,
-    'Invalid sales query parameters.',
-  );
-  const refWib = reference_date ?? formatWibIsoDate(new Date());
-  const { startWib, endExclusiveWib, dateFromWib, dateToWib } = computeWibSalesBounds(
-    period,
-    refWib,
-  );
+  const { period, reference_date, specific_date, date_from, date_to, payment_method, coupon_code } =
+    parseSalesFilterInput(rawQuery, 'Invalid sales query parameters.');
+  const todayWib = formatWibIsoDate(new Date());
+
+  let effectivePeriod: SalesPeriod = period;
+  let startWib: string;
+  let endExclusiveWib: string;
+  let dateFromWib: string;
+  let dateToWib: string;
+
+  if (specific_date) {
+    effectivePeriod = 'CUSTOM';
+    startWib = specific_date;
+    endExclusiveWib = addDaysIso(specific_date, 1);
+    dateFromWib = specific_date;
+    dateToWib = specific_date;
+  } else if (date_from || date_to) {
+    const resolvedFrom = date_from ?? date_to ?? todayWib;
+    const resolvedTo = date_to ?? date_from ?? todayWib;
+    effectivePeriod = 'CUSTOM';
+    startWib = resolvedFrom;
+    endExclusiveWib = addDaysIso(resolvedTo, 1);
+    dateFromWib = resolvedFrom;
+    dateToWib = resolvedTo;
+  } else if (period === 'CUSTOM') {
+    const refWib = reference_date ?? todayWib;
+    startWib = refWib;
+    endExclusiveWib = addDaysIso(refWib, 1);
+    dateFromWib = refWib;
+    dateToWib = refWib;
+  } else {
+    const refWib = reference_date ?? todayWib;
+    const bounds = computeWibSalesBounds(period, refWib);
+    startWib = bounds.startWib;
+    endExclusiveWib = bounds.endExclusiveWib;
+    dateFromWib = bounds.dateFromWib;
+    dateToWib = bounds.dateToWib;
+  }
 
   const conditions: string[] = [
     `i.issued_at >= (($1::date)::timestamp AT TIME ZONE 'Asia/Jakarta')`,
@@ -367,7 +508,8 @@ export async function getSalesSummary(
             i.table_code, i.payment_method, i.subtotal_idr, i.discount_idr, i.service_charge_idr,
             i.net_product_sales_idr, i.tax_11_idr, i.rounding_nominal_idr,
             i.final_total_idr, i.cash_received_idr, i.cash_change_idr,
-            i.payment_reference, i.cashier_user_id, su.username AS cashier_username,
+            i.payment_reference, i.cashier_user_id,
+            COALESCE(i.cashier_username_snapshot, su.username) AS cashier_username,
             i.items_snapshot_json, i.issued_at
      FROM invoices i
      LEFT JOIN staff_users su ON su.id = i.cashier_user_id
@@ -424,7 +566,7 @@ export async function getSalesSummary(
   ];
 
   return {
-    period,
+    period: effectivePeriod,
     date_from_wib: dateFromWib,
     date_to_wib: dateToWib,
     invoice_count: invoices.length,
@@ -446,31 +588,58 @@ export async function getSalesSummary(
   };
 }
 
-export async function exportSalesPdfReport(
+export async function exportSalesReport(
   pool: Pool,
   actor: StaffUserDto,
   rawBody: unknown,
-): Promise<{ buffer: Buffer; filename: string; exportLog: SalesExportLogDto }> {
-  const { period, reference_date, payment_method, coupon_code } = parseSalesFilterInput(
-    rawBody,
-    'Invalid sales PDF export request.',
-  );
+): Promise<{
+  buffer: Buffer;
+  filename: string;
+  contentType: string;
+  exportLog: SalesExportLogDto;
+}> {
+  const {
+    period,
+    reference_date,
+    specific_date,
+    date_from,
+    date_to,
+    date_mode,
+    format,
+    payment_method,
+    coupon_code,
+  } = parseSalesFilterInput(rawBody, 'Invalid sales report export request.');
+
   const summary = await getSalesSummary(pool, {
     period,
     reference_date,
+    specific_date,
+    date_from,
+    date_to,
     payment_method,
     coupon_code,
   });
 
   const exportedAt = new Date();
-  const buffer = await generateSalesReportPdf(summary, {
+  const reportOpts = {
     exportedBy: actor.username,
     exportedAt,
     paymentMethodFilter: payment_method,
     couponCodeFilter: coupon_code ?? null,
-  });
+  };
+
+  const buffer =
+    format === 'XLSX'
+      ? await generateSalesReportXlsx(summary, reportOpts)
+      : await generateSalesReportPdf(summary, reportOpts);
+
+  const resolvedDateMode =
+    date_mode ??
+    (specific_date ? 'SPECIFIC_DATE' : date_from || date_to ? 'DATE_RANGE' : 'PERIOD');
 
   const filterSnapshot: Record<string, unknown> = {
+    format,
+    date_mode: resolvedDateMode,
     payment_method,
     date_from_wib: summary.date_from_wib,
     date_to_wib: summary.date_to_wib,
@@ -480,14 +649,15 @@ export async function exportSalesPdfReport(
   const exportId = crypto.randomUUID();
   const insertRes = await pool.query<ExportLogRow>(
     `INSERT INTO sales_report_export_logs (
-       id, actor_user_id, period, filter_snapshot_json,
+       id, actor_user_id, actor_username_snapshot, period, filter_snapshot_json,
        invoice_count, total_revenue_idr, total_rounding_nominal_idr, exported_at
-     ) VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8)
+     ) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9)
      RETURNING id, actor_user_id, period, filter_snapshot_json,
                invoice_count, total_revenue_idr, total_rounding_nominal_idr, exported_at`,
     [
       exportId,
       actor.id,
+      actor.username,
       summary.period,
       JSON.stringify(filterSnapshot),
       summary.invoice_count,
@@ -513,14 +683,37 @@ export async function exportSalesPdfReport(
         : new Date(row.exported_at).toISOString(),
   };
 
-  const filename = `starsglu-sales-${summary.period.toLowerCase()}-${summary.date_from_wib}.pdf`;
-  return { buffer, filename, exportLog };
+  const rangeSlug =
+    summary.date_from_wib === summary.date_to_wib
+      ? summary.date_from_wib
+      : `${summary.date_from_wib}-to-${summary.date_to_wib}`;
+  const ext = format === 'XLSX' ? 'xlsx' : 'pdf';
+  const contentType =
+    format === 'XLSX'
+      ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      : 'application/pdf';
+  const filename = `starsglu-sales-${rangeSlug}.${ext}`;
+  return { buffer, filename, contentType, exportLog };
+}
+
+export async function exportSalesPdfReport(
+  pool: Pool,
+  actor: StaffUserDto,
+  rawBody: unknown,
+): Promise<{ buffer: Buffer; filename: string; exportLog: SalesExportLogDto }> {
+  const result = await exportSalesReport(pool, actor, rawBody);
+  return {
+    buffer: result.buffer,
+    filename: result.filename,
+    exportLog: result.exportLog,
+  };
 }
 
 export async function listSalesExportHistory(pool: Pool): Promise<SalesExportLogDto[]> {
   const res = await pool.query<ExportLogRow>(
-    `SELECT l.id, l.actor_user_id, su.username AS actor_username, l.period,
-            l.filter_snapshot_json, l.invoice_count, l.total_revenue_idr,
+    `SELECT l.id, l.actor_user_id,
+            COALESCE(l.actor_username_snapshot, su.username) AS actor_username,
+            l.period, l.filter_snapshot_json, l.invoice_count, l.total_revenue_idr,
             l.total_rounding_nominal_idr, l.exported_at
      FROM sales_report_export_logs l
      LEFT JOIN staff_users su ON su.id = l.actor_user_id

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Archive, History, Pencil, Plus, Search } from 'lucide-react';
+import { Archive, FolderPlus, History, Pencil, Plus, Search } from 'lucide-react';
 import {
   formatIdr,
   type CategoryDto,
@@ -7,7 +7,7 @@ import {
   type ProductDto,
 } from '@starsglu/contracts';
 import { apiFetch } from '../../shared/apiClient';
-import { Button, EmptyState, ErrorBanner, Skeleton, StatusPill } from '../../shared/components';
+import { Button, EmptyState, ErrorBanner, Modal, Skeleton, StatusPill } from '../../shared/components';
 import { AdminShell } from '../../shared/shells';
 import { useAuth } from '../auth/useAuth';
 import { AuditDrawer, type AuditTimelineEntry } from './AuditDrawer';
@@ -38,6 +38,16 @@ export function AdminProductsPage() {
   const [auditEntries, setAuditEntries] = useState<AuditTimelineEntry[]>([]);
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
+
+  // Item #23: Mandatory archive product confirmation modal
+  const [archiveTarget, setArchiveTarget] = useState<ProductDto | null>(null);
+  const [archiving, setArchiving] = useState(false);
+
+  // Item #24: Add New Category modal
+  const [categoryModalOpen, setCategoryModalOpen] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [savingCategory, setSavingCategory] = useState(false);
+  const [categoryError, setCategoryError] = useState<string | null>(null);
 
   const loadCatalog = useCallback(async () => {
     setLoading(true);
@@ -83,12 +93,47 @@ export function AdminProductsPage() {
     }
   };
 
-  const handleArchiveProduct = async (product: ProductDto) => {
+  const handleConfirmArchiveProduct = async () => {
+    if (!archiveTarget) return;
+    setArchiving(true);
+    setError(null);
     try {
-      await apiFetch(`/api/v1/admin/products/${product.id}`, { method: 'DELETE' });
-      setProducts((prev) => prev.filter((p) => p.id !== product.id));
+      await apiFetch(`/api/v1/admin/products/${archiveTarget.id}`, { method: 'DELETE' });
+      setProducts((prev) => prev.filter((p) => p.id !== archiveTarget.id));
+      setArchiveTarget(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to archive product.');
+    } finally {
+      setArchiving(false);
+    }
+  };
+
+  const handleCreateCategory = async (name: string): Promise<CategoryDto> => {
+    const created = await apiFetch<CategoryDto>('/api/v1/admin/categories', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    });
+    setCategories((prev) => [...prev, created]);
+    return created;
+  };
+
+  const handleSubmitCategoryModal = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const trimmed = newCategoryName.trim();
+    if (!trimmed) {
+      setCategoryError('Category name is required.');
+      return;
+    }
+    setSavingCategory(true);
+    setCategoryError(null);
+    try {
+      await handleCreateCategory(trimmed);
+      setNewCategoryName('');
+      setCategoryModalOpen(false);
+    } catch (err) {
+      setCategoryError(err instanceof Error ? err.message : 'Unable to create category.');
+    } finally {
+      setSavingCategory(false);
     }
   };
 
@@ -181,18 +226,32 @@ export function AdminProductsPage() {
       staffRole={user?.role}
       onLogout={() => void logout()}
       headerActions={
-        <Button
-          variant="primary"
-          size="sm"
-          leftIcon={<Plus className="w-4 h-4" aria-hidden="true" />}
-          onClick={() => {
-            setEditingProduct(null);
-            setFormError(null);
-            setFormOpen(true);
-          }}
-        >
-          Add Product
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<FolderPlus className="w-4 h-4" aria-hidden="true" />}
+            onClick={() => {
+              setNewCategoryName('');
+              setCategoryError(null);
+              setCategoryModalOpen(true);
+            }}
+          >
+            Add New Category
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            leftIcon={<Plus className="w-4 h-4" aria-hidden="true" />}
+            onClick={() => {
+              setEditingProduct(null);
+              setFormError(null);
+              setFormOpen(true);
+            }}
+          >
+            Add Product
+          </Button>
+        </div>
       }
     >
       <div className="space-y-5">
@@ -384,7 +443,7 @@ export function AdminProductsPage() {
                             variant="destructive"
                             size="sm"
                             aria-label={`Archive ${product.name}`}
-                            onClick={() => void handleArchiveProduct(product)}
+                            onClick={() => setArchiveTarget(product)}
                           >
                             <Archive className="w-3.5 h-3.5" aria-hidden="true" />
                           </Button>
@@ -409,6 +468,7 @@ export function AdminProductsPage() {
         editingProduct={editingProduct}
         saving={savingProduct}
         serverError={formError}
+        onCreateCategory={handleCreateCategory}
         onSubmit={handleSaveProduct}
       />
 
@@ -422,6 +482,96 @@ export function AdminProductsPage() {
         onRetry={auditProduct ? () => void loadProductAudit(auditProduct) : undefined}
         entries={auditEntries}
       />
+
+      {/* Item #24: Add New Category Modal */}
+      <Modal
+        open={categoryModalOpen}
+        onClose={() => setCategoryModalOpen(false)}
+        title="Add New Category"
+        description="Categories organize products across /menu, Cashier POS, and Admin reporting."
+        maxWidthClass="max-w-[420px]"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => setCategoryModalOpen(false)}
+              disabled={savingCategory}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="admin-category-form"
+              variant="primary"
+              loading={savingCategory}
+            >
+              Create Category
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="admin-category-form"
+          onSubmit={(e) => void handleSubmitCategoryModal(e)}
+          className="space-y-3"
+        >
+          {categoryError ? <ErrorBanner message={categoryError} /> : null}
+          <div>
+            <label
+              htmlFor="new-category-name"
+              className="block text-xs font-semibold text-text-primary mb-1.5"
+            >
+              Category Name
+            </label>
+            <input
+              id="new-category-name"
+              type="text"
+              maxLength={80}
+              value={newCategoryName}
+              onChange={(e) => setNewCategoryName(e.target.value)}
+              placeholder="e.g. Tea & Matcha, Cold Brew"
+              className="w-full h-[44px] px-3 rounded-sm border border-border-strong bg-surface text-sm text-text-primary"
+            />
+          </div>
+        </form>
+      </Modal>
+
+      {/* Item #23: Mandatory Archive Product Confirmation Modal */}
+      <Modal
+        open={Boolean(archiveTarget)}
+        onClose={() => setArchiveTarget(null)}
+        title={archiveTarget ? `Archive Product — ${archiveTarget.name}?` : 'Archive Product'}
+        description="Archived products are hidden from /menu and Cashier POS while preserving historical order items and audit trails."
+        maxWidthClass="max-w-[420px]"
+        footer={
+          archiveTarget ? (
+            <>
+              <Button
+                variant="secondary"
+                onClick={() => setArchiveTarget(null)}
+                disabled={archiving}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                loading={archiving}
+                onClick={() => void handleConfirmArchiveProduct()}
+              >
+                Confirm Archive
+              </Button>
+            </>
+          ) : undefined
+        }
+      >
+        {archiveTarget ? (
+          <div data-testid="archive-product-modal" className="text-sm text-text-secondary">
+            Are you sure you want to archive{' '}
+            <strong className="text-text-primary">{archiveTarget.name}</strong>? You can still
+            inspect its immutable audit history anytime.
+          </div>
+        ) : null}
+      </Modal>
     </AdminShell>
   );
 }

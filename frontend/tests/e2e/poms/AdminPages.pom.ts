@@ -58,9 +58,16 @@ export class AdminPagesPom {
     await expect(this.page.getByRole('dialog')).toBeVisible();
   }
 
-  async filterOrders(opts: { search?: string; status?: string; method?: string }): Promise<void> {
+  async filterOrders(opts: {
+    search?: string;
+    status?: 'All Endpoint Orders' | 'Completed' | 'Cancelled';
+    method?: string;
+  }): Promise<void> {
     if (opts.status !== undefined) {
-      await this.page.getByLabel('Order status').selectOption(opts.status);
+      await this.page
+        .getByRole('group', { name: 'Endpoint order status' })
+        .getByRole('button', { name: opts.status, exact: true })
+        .click();
     }
     if (opts.method !== undefined) {
       await this.page.getByLabel('Payment method').selectOption(opts.method);
@@ -83,8 +90,45 @@ export class AdminPagesPom {
       .click();
   }
 
+  async exportSalesReport(options?: {
+    dateMode?: 'Specific Date' | 'From Date – To Date';
+    specificDate?: string;
+    fromDate?: string;
+    toDate?: string;
+    format?: 'PDF (.pdf)' | 'Excel (.xlsx)';
+  }): Promise<void> {
+    await this.page.getByRole('button', { name: /Export Report/i }).click();
+    const dialog = this.page.getByRole('dialog', { name: 'Export Sales Report' });
+    const modal = dialog.getByTestId('sales-export-modal');
+    await expect(modal).toBeVisible();
+
+    if (options?.dateMode) {
+      await modal
+        .getByRole('group', { name: 'Export date mode' })
+        .getByRole('button', { name: options.dateMode, exact: true })
+        .click();
+    }
+    if (options?.specificDate) {
+      await modal.getByLabel('Specific Date (WIB)').fill(options.specificDate);
+    }
+    if (options?.fromDate) {
+      await modal.getByLabel('From Date (WIB)').fill(options.fromDate);
+    }
+    if (options?.toDate) {
+      await modal.getByLabel('To Date (WIB)').fill(options.toDate);
+    }
+    if (options?.format) {
+      await modal
+        .getByRole('group', { name: 'Export output format' })
+        .getByRole('button', { name: options.format, exact: true })
+        .click();
+    }
+    await dialog.getByRole('button', { name: /Download/i }).click();
+    await expect(dialog).toBeHidden();
+  }
+
   async exportSalesPdf(): Promise<void> {
-    await this.page.getByRole('button', { name: /Export PDF Report/i }).click();
+    await this.exportSalesReport({ format: 'PDF (.pdf)' });
   }
 
   async expectUniversalQrTarget(origin: string): Promise<void> {

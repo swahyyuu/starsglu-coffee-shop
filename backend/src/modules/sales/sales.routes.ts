@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { requireStaffRole } from '../auth/auth.guard.js';
 import {
-  exportSalesPdfReport,
+  exportSalesReport,
   getDashboardSummary,
   getSalesSummary,
   listSalesExportHistory,
@@ -22,9 +22,9 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
     return reply.code(200).send(summary);
   });
 
-  app.post('/api/v1/admin/sales/export-pdf', { preHandler: adminOnly }, async (request, reply) => {
+  app.post('/api/v1/admin/sales/export', { preHandler: adminOnly }, async (request, reply) => {
     const { pool } = app.starsgluInfra;
-    const { buffer, filename, exportLog } = await exportSalesPdfReport(
+    const { buffer, filename, contentType, exportLog } = await exportSalesReport(
       pool,
       request.staffUser!,
       request.body,
@@ -32,7 +32,27 @@ export async function salesRoutes(app: FastifyInstance): Promise<void> {
 
     return reply
       .code(200)
-      .header('Content-Type', 'application/pdf')
+      .header('Content-Type', contentType)
+      .header('Content-Disposition', `attachment; filename="${filename}"`)
+      .header('X-Export-Log-Id', exportLog.id)
+      .send(buffer);
+  });
+
+  app.post('/api/v1/admin/sales/export-pdf', { preHandler: adminOnly }, async (request, reply) => {
+    const { pool } = app.starsgluInfra;
+    const rawBody =
+      request.body && typeof request.body === 'object'
+        ? { ...(request.body as Record<string, unknown>), format: 'PDF' }
+        : { format: 'PDF' };
+    const { buffer, filename, contentType, exportLog } = await exportSalesReport(
+      pool,
+      request.staffUser!,
+      rawBody,
+    );
+
+    return reply
+      .code(200)
+      .header('Content-Type', contentType)
       .header('Content-Disposition', `attachment; filename="${filename}"`)
       .header('X-Export-Log-Id', exportLog.id)
       .send(buffer);

@@ -6,7 +6,6 @@ import {
   type OrderAuditLogDto,
   type OrderStatus,
   type PaymentMethod,
-  type PaymentStatus,
 } from '@starsglu/contracts';
 import { AppError } from '../../infra/errors.js';
 import { requireStaffRole } from '../auth/auth.guard.js';
@@ -26,24 +25,17 @@ function isValidCalendarDate(dateStr: string): boolean {
   );
 }
 
-const orderStatusEnum = z.enum([
-  'WAITING_PAYMENT',
-  'PAID',
-  'IN_PROGRESS',
-  'READY',
-  'COMPLETED',
-  'CANCELLED',
-]) satisfies z.ZodType<OrderStatus>;
+const endpointOrderStatusEnum = z.enum(['COMPLETED', 'CANCELLED']) satisfies z.ZodType<
+  Extract<OrderStatus, 'COMPLETED' | 'CANCELLED'>
+>;
 
-const paymentStatusEnum = z.enum(['UNPAID', 'PAID']) satisfies z.ZodType<PaymentStatus>;
 const paymentMethodEnum = z.enum(['QR', 'CASH']) satisfies z.ZodType<PaymentMethod>;
 
 const adminOrdersQuerySchema = z.object({
   q: z.string().trim().max(100).optional(),
   search: z.string().trim().max(100).optional(),
-  order_status: orderStatusEnum.optional(),
-  status: orderStatusEnum.optional(),
-  payment_status: paymentStatusEnum.optional(),
+  order_status: endpointOrderStatusEnum.optional(),
+  status: endpointOrderStatusEnum.optional(),
   payment_method: paymentMethodEnum.optional(),
   table_code: z.string().trim().optional(),
   date_from: z.string().trim().optional(),
@@ -109,11 +101,8 @@ export async function adminOrdersRoutes(app: FastifyInstance): Promise<void> {
     if (orderStatus) {
       conditions.push(`o.order_status = $${paramIndex++}`);
       values.push(orderStatus);
-    }
-
-    if (query.payment_status) {
-      conditions.push(`o.payment_status = $${paramIndex++}`);
-      values.push(query.payment_status);
+    } else {
+      conditions.push(`o.order_status IN ('COMPLETED', 'CANCELLED')`);
     }
 
     if (query.payment_method) {
@@ -192,7 +181,7 @@ export async function adminOrdersRoutes(app: FastifyInstance): Promise<void> {
 
       const logsRes = await pool.query<OrderAuditRow>(
         `SELECT l.id, l.order_id, l.actor_type, l.actor_user_id,
-                su.username AS actor_username, l.actor_role, l.action,
+                COALESCE(l.actor_username_snapshot, su.username) AS actor_username, l.actor_role, l.action,
                 l.before_snapshot_json, l.after_snapshot_json, l.metadata_json, l.created_at
          FROM order_audit_logs l
          LEFT JOIN staff_users su ON su.id = l.actor_user_id

@@ -428,17 +428,36 @@ describe('Catalog CRUD, Tables Registry, MinIO Image Upload & Product Audit (US-
       table_code: renamedCode,
     });
 
-    // Table referenced by historical orders (seeded T01) returns 409 TABLE_HAS_ORDERS
+    // Item #21: Table referenced by historical orders can still be deleted cleanly without altering historical orders
     const t01 = listBody.tables.find((t) => t.table_code === 'T01');
     assert.ok(t01, 'Expected T01 in tables');
     const deleteUsedRes = await fetch(`${baseUrl}/api/v1/admin/tables/${t01.id}`, {
       method: 'DELETE',
       headers: { cookie: adminCookie },
     });
-    expect(deleteUsedRes.status).toBe(409);
-    const usedErr = (await deleteUsedRes.json()) as { error: { code: string; message: string } };
-    expect(usedErr.error.code).toBe('TABLE_HAS_ORDERS');
-    expect(usedErr.error.message).toMatch(/Deactivate/i);
+    expect(deleteUsedRes.status).toBe(200);
+    const usedDeleted = (await deleteUsedRes.json()) as {
+      deleted: boolean;
+      id: string;
+      table_code: string;
+    };
+    expect(usedDeleted).toEqual({
+      deleted: true,
+      id: t01.id,
+      table_code: 'T01',
+    });
+
+    // Historical seeded order retains its T01 snapshot
+    const t01OrderRes = await pool.query<{ table_code: string }>(
+      `SELECT table_code FROM orders WHERE id = '88888888-8888-4888-8888-888888888801'`,
+    );
+    expect(t01OrderRes.rows[0]?.table_code).toBe('T01');
+
+    // Re-create T01 with its deterministic seed ID so remaining suites keep T01 active
+    await pool.query(
+      `INSERT INTO cafe_tables (id, table_code, is_active) VALUES ($1, 'T01', TRUE) ON CONFLICT (table_code) DO NOTHING`,
+      [t01.id],
+    );
 
     // System destination COUNTER cannot be deleted
     const counter = listBody.tables.find((t) => t.table_code === 'COUNTER');

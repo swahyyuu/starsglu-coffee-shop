@@ -321,10 +321,10 @@ test.describe('Stage 1 Task 7 Gate: WCAG 2.1 AA, Core Web Vitals, Asset Hygiene 
       await expect(page.locator('body')).not.toContainText(/\$\s?\d/);
     }
 
-    // Verify Vivid Cyan CTA contrast on /admin/sales (Export PDF Report)
+    // Verify Vivid Cyan CTA contrast on /admin/sales (Export Report)
     await page.goto('/admin/sales');
     await expect(page.getByTestId('sales-rounding-kpi')).toBeVisible();
-    const exportPdfBtn = page.getByRole('button', { name: /Export PDF Report/i });
+    const exportPdfBtn = page.getByRole('button', { name: /Export Report/i });
     const exportColors = await exportPdfBtn.evaluate((el) => {
       const style = getComputedStyle(el);
       return { bg: style.backgroundColor, color: style.color };

@@ -51,6 +51,7 @@ export interface ProductFormModalProps {
   editingProduct: ProductDto | null;
   saving: boolean;
   serverError: string | null;
+  onCreateCategory?: (name: string) => Promise<CategoryDto>;
   onSubmit: (payload: ProductFormSubmitPayload) => Promise<void>;
 }
 
@@ -77,10 +78,15 @@ export function ProductFormModal({
   editingProduct,
   saving,
   serverError,
+  onCreateCategory,
   onSubmit,
 }: ProductFormModalProps) {
   const [name, setName] = useState('');
   const [categoryId, setCategoryId] = useState('');
+  const [inlineCategoryOpen, setInlineCategoryOpen] = useState(false);
+  const [inlineCategoryName, setInlineCategoryName] = useState('');
+  const [creatingCategory, setCreatingCategory] = useState(false);
+  const [inlineCategoryError, setInlineCategoryError] = useState<string | null>(null);
   const [description, setDescription] = useState('');
   const [priceIdr, setPriceIdr] = useState('30000');
   const [isAvailable, setIsAvailable] = useState(true);
@@ -94,6 +100,9 @@ export function ProductFormModal({
     if (!open) return;
     setName(editingProduct?.name ?? '');
     setCategoryId(editingProduct?.category_id ?? categories[0]?.id ?? '');
+    setInlineCategoryOpen(false);
+    setInlineCategoryName('');
+    setInlineCategoryError(null);
     setDescription(editingProduct?.description ?? '');
     setPriceIdr(editingProduct ? String(editingProduct.price_idr) : '30000');
     setIsAvailable(editingProduct?.is_available ?? true);
@@ -103,6 +112,27 @@ export function ProductFormModal({
     setOptionGroups(createInitialGroups(editingProduct));
     setValidationError(null);
   }, [open, editingProduct, categories]);
+
+  const handleInlineCreateCategory = async () => {
+    if (!onCreateCategory) return;
+    const trimmed = inlineCategoryName.trim();
+    if (!trimmed) {
+      setInlineCategoryError('Category name is required.');
+      return;
+    }
+    setCreatingCategory(true);
+    setInlineCategoryError(null);
+    try {
+      const created = await onCreateCategory(trimmed);
+      setCategoryId(created.id);
+      setInlineCategoryName('');
+      setInlineCategoryOpen(false);
+    } catch (err) {
+      setInlineCategoryError(err instanceof Error ? err.message : 'Unable to create category.');
+    } finally {
+      setCreatingCategory(false);
+    }
+  };
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0] ?? null;
@@ -281,9 +311,23 @@ export function ProductFormModal({
           </div>
 
           <div>
-            <label htmlFor="prod-category" className="block text-xs font-semibold text-text-primary mb-1.5">
-              Category
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label htmlFor="prod-category" className="block text-xs font-semibold text-text-primary">
+                Category
+              </label>
+              {onCreateCategory ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInlineCategoryOpen((prev) => !prev);
+                    setInlineCategoryError(null);
+                  }}
+                  className="text-xs font-semibold text-accent-text hover:underline cursor-pointer"
+                >
+                  {inlineCategoryOpen ? 'Close' : '+ New Category'}
+                </button>
+              ) : null}
+            </div>
             <select
               id="prod-category"
               value={categoryId}
@@ -296,6 +340,35 @@ export function ProductFormModal({
                 </option>
               ))}
             </select>
+            {inlineCategoryOpen ? (
+              <div className="mt-2 rounded-sm border border-border-subtle bg-surface-subtle p-2.5 space-y-2">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    aria-label="New category name"
+                    maxLength={80}
+                    value={inlineCategoryName}
+                    onChange={(e) => setInlineCategoryName(e.target.value)}
+                    placeholder="New category name"
+                    className="flex-1 h-[36px] px-2.5 rounded-sm border border-border-strong bg-surface text-xs text-text-primary"
+                  />
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    loading={creatingCategory}
+                    onClick={() => void handleInlineCreateCategory()}
+                  >
+                    Create
+                  </Button>
+                </div>
+                {inlineCategoryError ? (
+                  <p role="alert" className="text-[11px] font-medium text-status-danger-text">
+                    {inlineCategoryError}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
           </div>
 
           <div>
@@ -409,6 +482,22 @@ export function ProductFormModal({
             </Button>
           </div>
 
+          <div
+            data-testid="option-group-helper-notes"
+            className="rounded-md bg-surface-subtle/70 border border-border-subtle px-3 py-2 text-[11px] text-text-secondary space-y-1"
+          >
+            <p>
+              <strong className="text-text-primary">Single vs. Multi-Select:</strong>{' '}
+              <code>SINGLE</code> allows 1 choice (e.g. Hot/Iced); <code>MULTIPLE</code> allows any
+              number of add-ons.
+            </p>
+            <p>
+              <strong className="text-text-primary">Extra Price (IDR) &amp; Checkout Display:</strong>{' '}
+              Set surcharge per choice (<code>0</code> for free). Selected labels and price deltas
+              appear on <code>/menu</code>, cart, and order receipts.
+            </p>
+          </div>
+
           {optionGroups.length === 0 ? (
             <p className="text-xs text-text-muted">
               No modifier groups configured. Add Temperature, Cup Size, or paid Add-Ons if needed.
@@ -473,6 +562,13 @@ export function ProductFormModal({
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                   </div>
+
+                  <p className="text-[11px] text-text-muted">
+                    {group.selection_type === 'SINGLE'
+                      ? `Single-select (${group.is_required ? 'required before adding to cart' : 'optional'})`
+                      : `Multi-select add-ons (${group.is_required ? 'at least 1 required' : 'optional'})`}
+                    {' · Enter extra IDR price delta per choice (0 = included).'}
+                  </p>
 
                   <div className="space-y-1.5 pl-2 border-l-2 border-border-subtle">
                     {group.options.map((opt) => (

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { CheckCircle2, Circle, KeyRound, MailCheck, Plus, ShieldCheck, UserPlus } from 'lucide-react';
+import { CheckCircle2, Circle, KeyRound, MailCheck, Plus, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
 import {
   formatWibDateTime,
   validatePasswordStrength,
+  type DeleteStaffResponse,
   type StaffAuditLogDto,
   type StaffRole,
   type StaffUserDto,
@@ -28,6 +29,11 @@ export function AdminStaffPage() {
   const [resetRetype, setResetRetype] = useState('');
   const [resetting, setResetting] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
+
+  // Item #4 & #23: Delete Staff account with confirmation modal
+  const [deleteTarget, setDeleteTarget] = useState<StaffUserDto | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const loadStaffAndLogs = useCallback(async () => {
     setLoading(true);
@@ -84,6 +90,23 @@ export function AdminStaffPage() {
     setResetTarget(null);
     setResetError(null);
   }, []);
+
+  const handleConfirmDeleteStaff = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await apiFetch<DeleteStaffResponse>(`/api/v1/admin/staff/${deleteTarget.id}`, {
+        method: 'DELETE',
+      });
+      setDeleteTarget(null);
+      await loadStaffAndLogs();
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'Unable to delete staff account.');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const handleResetPasswordSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -298,6 +321,28 @@ export function AdminStaffPage() {
                                 {staff.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
                               </Button>
                             ) : null}
+
+                            <Button
+                              data-testid={`staff-delete-${staff.username}`}
+                              variant="ghost"
+                              size="sm"
+                              disabled={isSelf || isProtectedDeveloper}
+                              aria-label={`Delete staff ${staff.username}`}
+                              title={
+                                isSelf
+                                  ? 'You cannot delete your own active account'
+                                  : isProtectedDeveloper
+                                    ? 'Only DEVELOPER accounts can delete DEVELOPER accounts'
+                                    : `Delete @${staff.username}`
+                              }
+                              onClick={() => {
+                                setDeleteTarget(staff);
+                                setDeleteError(null);
+                              }}
+                              className="text-status-danger-text hover:bg-status-danger-bg disabled:opacity-50"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            </Button>
                           </div>
                         </td>
                       </tr>
@@ -462,6 +507,53 @@ export function AdminStaffPage() {
             ))}
           </ul>
         </form>
+      </Modal>
+
+      {/* Item #4 & #23: Delete Staff Account Confirmation Modal */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          setDeleteTarget(null);
+          setDeleteError(null);
+        }}
+        title={deleteTarget ? `Delete Staff Account — @${deleteTarget.username}?` : 'Delete Staff'}
+        description="Permanently removes this login while preserving historical order audits, invoices, and staff audit logs."
+        maxWidthClass="max-w-[440px]"
+        footer={
+          deleteTarget ? (
+            <>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setDeleteTarget(null);
+                  setDeleteError(null);
+                }}
+                disabled={deleting}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                loading={deleting}
+                onClick={() => void handleConfirmDeleteStaff()}
+              >
+                Confirm Delete
+              </Button>
+            </>
+          ) : undefined
+        }
+      >
+        <div data-testid="delete-staff-modal" className="space-y-3 text-sm text-text-secondary">
+          {deleteError ? <ErrorBanner message={deleteError} /> : null}
+          {deleteTarget ? (
+            <p>
+              Are you sure you want to delete{' '}
+              <strong className="text-text-primary">{deleteTarget.full_name}</strong> (
+              <span className="font-mono text-text-primary">@{deleteTarget.username}</span>,{' '}
+              {deleteTarget.role})? Active sessions will be revoked immediately.
+            </p>
+          ) : null}
+        </div>
       </Modal>
     </AdminShell>
   );

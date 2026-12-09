@@ -7,7 +7,7 @@ import {
   type DeleteTableResponse,
   type TableDto,
 } from '@starsglu/contracts';
-import { ApiClientError, apiFetch } from '../../shared/apiClient';
+import { apiFetch } from '../../shared/apiClient';
 import { Button, ErrorBanner, Modal, Skeleton, StatusPill } from '../../shared/components';
 import { AdminShell } from '../../shared/shells';
 import { useAuth } from '../auth/useAuth';
@@ -142,13 +142,7 @@ export function AdminTablesPage() {
       setTables((prev) => prev.filter((t) => t.id !== deleteTarget.id));
       setDeleteTarget(null);
     } catch (err) {
-      if (err instanceof ApiClientError && err.code === 'TABLE_HAS_ORDERS') {
-        setDeleteError(
-          `Table ${deleteTarget.table_code} has historical orders and cannot be deleted. Please Deactivate it instead to preserve order integrity.`,
-        );
-      } else {
-        setDeleteError(err instanceof Error ? err.message : 'Unable to delete table.');
-      }
+      setDeleteError(err instanceof Error ? err.message : 'Unable to delete table.');
     } finally {
       setDeleting(false);
     }
@@ -474,26 +468,13 @@ export function AdminTablesPage() {
         open={Boolean(deleteTarget)}
         onClose={handleCloseDeleteModal}
         title={deleteTarget ? `Delete Table — ${deleteTarget.table_code}?` : 'Delete Table'}
-        description="Only unused tables with 0 historical orders can be permanently deleted."
+        description="Deleting removes this table/QR code from active selection while preserving all historical orders, receipts, and audit logs."
         footer={
           deleteTarget ? (
             <>
               <Button variant="secondary" onClick={handleCloseDeleteModal} disabled={deleting}>
                 Cancel
               </Button>
-              {deleteError && deleteTarget.is_active ? (
-                <Button
-                  variant="highlight"
-                  onClick={() => {
-                    const target = deleteTarget;
-                    setDeleteTarget(null);
-                    setDeleteError(null);
-                    void handleToggleTable(target);
-                  }}
-                >
-                  Deactivate Instead
-                </Button>
-              ) : null}
               <Button
                 variant="destructive"
                 loading={deleting}
@@ -509,13 +490,12 @@ export function AdminTablesPage() {
           {deleteError ? <ErrorBanner message={deleteError} /> : null}
           {deleteTarget ? (
             <p>
-              Are you sure you want to permanently remove table{' '}
+              Are you sure you want to delete table{' '}
               <span className="font-mono font-bold text-text-primary">
                 {deleteTarget.table_code}
               </span>
-              ? If this table already has historical orders, use{' '}
-              <strong className="text-text-primary">Deactivate</strong> instead so past receipts and
-              audits remain intact.
+              ? Historical orders, invoices, and audit logs keep their table snapshot intact, and
+              you can re-create this table code anytime to generate a fresh QR.
             </p>
           ) : null}
         </div>

@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { requireStaffRole } from './auth.guard.js';
 import {
   createStaffUser,
+  deleteStaffUser,
   listStaffAuditLogs,
   listStaffUsers,
   resendStaffOtp,
@@ -108,6 +109,21 @@ export async function staffRoutes(app: FastifyInstance): Promise<void> {
         request.body,
       );
       return reply.code(200).send(updated);
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    '/api/v1/admin/staff/:id',
+    { preHandler: adminOnly },
+    async (request, reply) => {
+      const { pool, redis } = app.starsgluInfra;
+      const deleted = await deleteStaffUser(
+        pool,
+        redis,
+        request.staffUser!,
+        request.params.id,
+      );
+      return reply.code(200).send(deleted);
     },
   );
 }

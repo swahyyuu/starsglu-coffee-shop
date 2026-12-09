@@ -12,6 +12,7 @@ import {
   uuidSchema,
   validatePasswordStrength,
   verifyOtpRequestSchema,
+  type DeleteStaffResponse,
   type StaffAuditLogDto,
   type StaffUserDto,
 } from '@starsglu/contracts';
@@ -84,7 +85,7 @@ function otpKeys(userId: string) {
 
 interface StaffAuditRow {
   id: string;
-  staff_id: string;
+  staff_id: string | null;
   target_username: string;
   actor_user_id: string | null;
   actor_username: string;
@@ -97,7 +98,7 @@ interface StaffAuditRow {
 async function recordStaffAuditLog(
   db: Pick<Pool, 'query'>,
   params: {
-    staffId: string;
+    staffId: string | null;
     targetUsername: string;
     actor: StaffUserDto;
     action: string;
@@ -554,4 +555,100 @@ export async function updateStaffRole(
   });
 
   return mapStaffUserRow(updated.rows[0]!);
+}
+
+export async function deleteStaffUser(
+  pool: Pool,
+  redis: Redis,
+  actor: StaffUserDto,
+  rawStaffId: string,
+): Promise<DeleteStaffResponse> {
+  const staffId = assertValidStaffId(rawStaffId);
+
+  if (staffId === actor.id) {
+    throw new AppError(
+      400,
+      'CANNOT_DELETE_SELF',
+      'You cannot delete your own active account.',
+    );
+  }
+
+  const deleted = await withTransaction(pool, async (client) => {
+    const existingRes = await client.query<StaffUserRow>(
+      `SELECT id, username, email, phone_number, full_name, role, status, email_verified_at, created_at
+       FROM staff_users
+       WHERE id = $1
+       FOR UPDATE`,
+      [staffId],
+    );
+    const target = existingRes.rows[0];
+    if (!target) {
+      throw new AppError(404, 'STAFF_NOT_FOUND', 'Staff user not found.');
+    }
+
+    assertActorCanManageTarget(actor, target);
+
+    if (target.role === 'DEVELOPER' && target.status === 'ACTIVE') {
+      const devCountRes = await client.query<{ cnt: number }>(
+        `SELECT COUNT(*)::int AS cnt
+         FROM staff_users
+         WHERE role = 'DEVELOPER' AND status = 'ACTIVE'`,
+      );
+      if ((devCountRes.rows[0]?.cnt ?? 0) <= 1) {
+        throw new AppError(
+          409,
+          'LAST_DEVELOPER',
+          'Cannot delete the final active DEVELOPER account.',
+        );
+      }
+    }
+
+    // Preserve historical username snapshots before ON DELETE SET NULL clears actor_user_id/cashier_user_id
+    await client.query(
+      `UPDATE order_audit_logs
+       SET actor_username_snapshot = COALESCE(actor_username_snapshot, $2)
+       WHERE actor_user_id = $1`,
+      [staffId, target.username],
+    );
+    await client.query(
+      `UPDATE invoices
+       SET cashier_username_snapshot = COALESCE(cashier_username_snapshot, $2)
+       WHERE cashier_user_id = $1`,
+      [staffId, target.username],
+    );
+    await client.query(
+      `UPDATE product_audit_logs
+       SET actor_username_snapshot = COALESCE(actor_username_snapshot, $2)
+       WHERE actor_user_id = $1`,
+      [staffId, target.username],
+    );
+    await client.query(
+      `UPDATE sales_report_export_logs
+       SET actor_username_snapshot = COALESCE(actor_username_snapshot, $2)
+       WHERE actor_user_id = $1`,
+      [staffId, target.username],
+    );
+
+    await client.query(`DELETE FROM staff_users WHERE id = $1`, [staffId]);
+
+    await recordStaffAuditLog(client, {
+      staffId: null,
+      targetUsername: target.username,
+      actor,
+      action: 'STAFF_DELETED',
+      summary: `Deleted ${target.role} account @${target.username} (${target.email}); historical audit & invoice snapshots preserved.`,
+    });
+
+    return {
+      deleted: true as const,
+      id: target.id,
+      username: target.username,
+    };
+  });
+
+  await revokeAllUserSessions(redis, staffId);
+  const keys = otpKeys(staffId);
+  await redis.del(keys.hashKey, keys.attemptsKey, keys.cooldownKey).catch(() => {});
+
+  return deleted;
 }

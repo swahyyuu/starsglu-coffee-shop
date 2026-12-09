@@ -191,7 +191,8 @@ export async function loadOrdersByIds(
             i.table_code, i.payment_method, i.subtotal_idr, i.discount_idr, i.service_charge_idr,
             i.net_product_sales_idr, i.tax_11_idr, i.rounding_nominal_idr,
             i.final_total_idr, i.cash_received_idr, i.cash_change_idr,
-            i.payment_reference, i.cashier_user_id, su.username AS cashier_username,
+            i.payment_reference, i.cashier_user_id,
+            COALESCE(i.cashier_username_snapshot, su.username) AS cashier_username,
             i.items_snapshot_json, i.issued_at
      FROM invoices i
      LEFT JOIN staff_users su ON su.id = i.cashier_user_id
