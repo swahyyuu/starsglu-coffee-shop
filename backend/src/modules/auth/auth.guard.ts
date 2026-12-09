@@ -49,6 +49,8 @@ export interface StaffUserRow {
   status: StaffStatus;
   email_verified_at: Date | string | null;
   created_at: Date | string;
+  totp_enabled: boolean;
+  totp_enrolled_at: Date | string | null;
 }
 
 export function mapStaffUserRow(row: StaffUserRow): StaffUserDto {
@@ -67,6 +69,13 @@ export function mapStaffUserRow(row: StaffUserRow): StaffUserDto {
           ? row.email_verified_at.toISOString()
           : row.email_verified_at,
     created_at: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
+    totp_enabled: Boolean(row.totp_enabled),
+    totp_enrolled_at:
+      row.totp_enrolled_at === null || row.totp_enrolled_at === undefined
+        ? null
+        : row.totp_enrolled_at instanceof Date
+          ? row.totp_enrolled_at.toISOString()
+          : row.totp_enrolled_at,
   };
 }
 
@@ -149,7 +158,8 @@ export function requireStaffRole(
     }
 
     const result = await pool.query<StaffUserRow>(
-      `SELECT id, username, email, phone_number, full_name, role, status, email_verified_at, created_at
+      `SELECT id, username, email, phone_number, full_name, role, status,
+              email_verified_at, created_at, totp_enabled, totp_enrolled_at
        FROM staff_users
        WHERE id = $1`,
       [userId],

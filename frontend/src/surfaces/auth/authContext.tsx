@@ -7,7 +7,11 @@ import {
   type ReactNode,
 } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import type { StaffUserDto } from '@starsglu/contracts';
+import type {
+  LoginChallengeResponse,
+  StaffUserDto,
+  TotpSetupVerifyResponse,
+} from '@starsglu/contracts';
 import {
   ApiClientError,
   apiFetch,
@@ -147,11 +151,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [staffPortal, hasCheckedSession, refresh]);
 
-  const login = useCallback(async (username: string, password: string): Promise<StaffUserDto> => {
-    const profile = await apiFetch<StaffUserDto>('/api/v1/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ username, password }),
-    });
+  const applyAuthenticatedProfile = useCallback((profile: StaffUserDto) => {
     lastActivityAtRef.current = Date.now();
     lastThrottleAtRef.current = Date.now();
     setIdleWarningOpen(false);
@@ -165,8 +165,54 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setLoggedOutExplicitly(false);
     setUser(profile);
     setHasCheckedSession(true);
-    return profile;
   }, []);
+
+  const login = useCallback(
+    async (username: string, password: string): Promise<LoginChallengeResponse> => {
+      return apiFetch<LoginChallengeResponse>('/api/v1/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ username, password }),
+      });
+    },
+    [],
+  );
+
+  const verifyTotpSetup = useCallback(
+    async (challengeToken: string, totpCode: string): Promise<TotpSetupVerifyResponse> => {
+      return apiFetch<TotpSetupVerifyResponse>('/api/v1/auth/totp/setup-verify', {
+        method: 'POST',
+        body: JSON.stringify({ challenge_token: challengeToken, totp_code: totpCode }),
+      });
+    },
+    [],
+  );
+
+  const verifyTotpLogin = useCallback(
+    async (
+      challengeToken: string,
+      code: string,
+      useBackupCode: boolean = false,
+    ): Promise<StaffUserDto> => {
+      const profile = await apiFetch<StaffUserDto>('/api/v1/auth/totp/verify', {
+        method: 'POST',
+        body: JSON.stringify({
+          challenge_token: challengeToken,
+          code,
+          use_backup_code: useBackupCode,
+        }),
+      });
+      applyAuthenticatedProfile(profile);
+      return profile;
+    },
+    [applyAuthenticatedProfile],
+  );
+
+  const completeAuthenticatedLogin = useCallback(
+    (profile: StaffUserDto) => {
+      applyAuthenticatedProfile(profile);
+    },
+    [applyAuthenticatedProfile],
+  );
 
   const logout = useCallback(async () => {
     setIdleWarningOpen(false);
@@ -259,11 +305,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loggedOutExplicitly,
       timedOutReason,
       login,
+      verifyTotpSetup,
+      verifyTotpLogin,
+      completeAuthenticatedLogin,
       logout,
       refresh,
       staySignedIn,
     }),
-    [user, loading, loggedOutExplicitly, timedOutReason, login, logout, refresh, staySignedIn],
+    [
+      user,
+      loading,
+      loggedOutExplicitly,
+      timedOutReason,
+      login,
+      verifyTotpSetup,
+      verifyTotpLogin,
+      completeAuthenticatedLogin,
+      logout,
+      refresh,
+      staySignedIn,
+    ],
   );
 
   return (

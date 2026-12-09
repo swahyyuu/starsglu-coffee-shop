@@ -423,5 +423,5 @@ Stage 2.5 introduces five locked V1.1 business-rule deltas rolled out incrementa
 ### Batch 2.5F — Queued V1.1 Enhancements (`#2, #3, #4, #6, #7, #8, #11, #14, #20, #21, #22, #23, #24, #25, #26`)
 - Tracked enhancement items `#2, #3, #4, #6, #7, #8, #11, #14, #20, #21, #22, #23, #24, #25, #26` deferred to Batch 2.5F.
 
-### Batch 2.5G — Queued V1.1 Enhancement (`#1`)
-- Tracked enhancement item `#1` deferred to Batch 2.5G.
+### Batch 2.5G — Free $0 RFC 6238 Google Authenticator TOTP 2FA (`#1` — Complete)
+- **#1 — Two-Step Staff TOTP 2FA & Recovery Codes:** Enforce two-step login across `CASHIER`, `ADMIN`, and `DEVELOPER` (`POST /api/v1/auth/login` issuing a 5-minute single-use Redis `challenge_token` -> `TOTP_SETUP_REQUIRED` with offline QR SVG/manual Base32 secret and 8 single-use hashed backup recovery codes via `POST /api/v1/auth/totp/setup-verify`, or `TOTP_REQUIRED` via `POST /api/v1/auth/totp/verify` with 5-attempt Redis lockout), plus `/admin/staff` `2FA Active` / `2FA Pending Setup` badges, RBAC-protected `"Reset 2FA"` (`POST /api/v1/admin/staff/:id/reset-2fa`), and immutable `TOTP_ENROLLED` / `TOTP_VERIFIED` / `TOTP_BACKUP_USED` / `TOTP_RESET_BY_ADMIN` audit logs.

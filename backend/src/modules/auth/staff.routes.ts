@@ -7,6 +7,7 @@ import {
   listStaffUsers,
   resendStaffOtp,
   resetStaffPassword,
+  resetStaffTotp,
   updateStaffRole,
   updateStaffStatus,
   verifyStaffOtp,
@@ -78,6 +79,16 @@ export async function staffRoutes(app: FastifyInstance): Promise<void> {
         request.body,
       );
       return reply.code(200).send(result);
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/admin/staff/:id/reset-2fa',
+    { preHandler: adminOnly },
+    async (request, reply) => {
+      const { pool, redis } = app.starsgluInfra;
+      const updated = await resetStaffTotp(pool, redis, request.staffUser!, request.params.id);
+      return reply.code(200).send(updated);
     },
   );
 

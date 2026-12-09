@@ -12,13 +12,7 @@ import { createPgPool } from '../../infra/db.js';
 import { runMigrations } from '../../infra/migrate.js';
 import { createRedisClients } from '../../infra/redis.js';
 import { seedDatabase } from '../../infra/seed.js';
-
-function extractCookieValue(res: Response, name: string): string | null {
-  const setCookie = res.headers.get('set-cookie');
-  if (!setCookie) return null;
-  const match = setCookie.match(new RegExp(`${name}=([^;]+)`));
-  return match?.[1] ?? null;
-}
+import { loginStaffWithTotp, TEST_TOTP_SECRETS } from '../auth/authTestHelper.js';
 
 describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)', () => {
   const pool = createPgPool();
@@ -48,23 +42,22 @@ describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)'
 
     baseUrl = await app.listen({ port: 0, host: '127.0.0.1' });
 
-    const adminLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ username: 'admin', password: 'StarsGluAdmin#2026' }),
-    });
-    expect(adminLoginRes.status).toBe(200);
-    adminCookie = `starsglu_staff_sid=${extractCookieValue(adminLoginRes, 'starsglu_staff_sid')}`;
-    const adminProfile = (await adminLoginRes.json()) as { id: string };
-    adminUserId = adminProfile.id;
+    const adminAuth = await loginStaffWithTotp(
+      baseUrl,
+      'admin',
+      'StarsGluAdmin#2026',
+      TEST_TOTP_SECRETS.admin,
+    );
+    adminCookie = adminAuth.cookie;
+    adminUserId = adminAuth.user.id;
 
-    const cashierLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ username: 'cashier', password: 'StarsGluCashier#2026' }),
-    });
-    expect(cashierLoginRes.status).toBe(200);
-    cashierCookie = `starsglu_staff_sid=${extractCookieValue(cashierLoginRes, 'starsglu_staff_sid')}`;
+    const cashierAuth = await loginStaffWithTotp(
+      baseUrl,
+      'cashier',
+      'StarsGluCashier#2026',
+      TEST_TOTP_SECRETS.cashier,
+    );
+    cashierCookie = cashierAuth.cookie;
 
     // Clean any leftover fixtures from interrupted runs on 2026-12-07 / 2026-12-06
     const wibDec7IssuedAt = '2026-12-06T17:30:00Z'; // 2026-12-07 00:30:00 WIB

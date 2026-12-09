@@ -11,13 +11,7 @@ import { createPgPool } from '../../infra/db.js';
 import { runMigrations } from '../../infra/migrate.js';
 import { createRedisClients } from '../../infra/redis.js';
 import { seedDatabase } from '../../infra/seed.js';
-
-function extractCookieValue(res: Response, name: string): string | null {
-  const setCookie = res.headers.get('set-cookie');
-  if (!setCookie) return null;
-  const match = setCookie.match(new RegExp(`${name}=([^;]+)`));
-  return match?.[1] ?? null;
-}
+import { loginStaffWithTotp, TEST_TOTP_SECRETS } from '../auth/authTestHelper.js';
 
 describe('Cashier POS SSE Stream, Unpaid Edit, Availability Guard, Dibuletin & Invoicing (US-12)', () => {
   const pool = createPgPool();
@@ -46,29 +40,29 @@ describe('Cashier POS SSE Stream, Unpaid Edit, Availability Guard, Dibuletin & I
 
     baseUrl = await app.listen({ port: 0, host: '127.0.0.1' });
 
-    const devLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ username: 'developer', password: 'StarsGluDev#2026' }),
-    });
-    expect(devLoginRes.status).toBe(200);
-    devCookie = `starsglu_staff_sid=${extractCookieValue(devLoginRes, 'starsglu_staff_sid')}`;
+    const devAuth = await loginStaffWithTotp(
+      baseUrl,
+      'developer',
+      'StarsGluDev#2026',
+      TEST_TOTP_SECRETS.developer,
+    );
+    devCookie = devAuth.cookie;
 
-    const adminLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ username: 'admin', password: 'StarsGluAdmin#2026' }),
-    });
-    expect(adminLoginRes.status).toBe(200);
-    adminCookie = `starsglu_staff_sid=${extractCookieValue(adminLoginRes, 'starsglu_staff_sid')}`;
+    const adminAuth = await loginStaffWithTotp(
+      baseUrl,
+      'admin',
+      'StarsGluAdmin#2026',
+      TEST_TOTP_SECRETS.admin,
+    );
+    adminCookie = adminAuth.cookie;
 
-    const cashierLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ username: 'cashier', password: 'StarsGluCashier#2026' }),
-    });
-    expect(cashierLoginRes.status).toBe(200);
-    cashierCookie = `starsglu_staff_sid=${extractCookieValue(cashierLoginRes, 'starsglu_staff_sid')}`;
+    const cashierAuth = await loginStaffWithTotp(
+      baseUrl,
+      'cashier',
+      'StarsGluCashier#2026',
+      TEST_TOTP_SECRETS.cashier,
+    );
+    cashierCookie = cashierAuth.cookie;
   });
 
   afterAll(async () => {

@@ -11,7 +11,9 @@ export type PillDomainStatus =
   | 'IN_STOCK'
   | 'SOLD_OUT'
   | 'AVAILABLE'
-  | 'NEED_RESTOCK';
+  | 'NEED_RESTOCK'
+  | '2FA_ACTIVE'
+  | '2FA_PENDING';
 
 export interface StatusPillProps {
   status: PillDomainStatus;
@@ -115,6 +117,16 @@ const STATUS_STYLE_MAP: Record<PillDomainStatus, StatusStyle> = {
     classes: 'bg-status-danger-bg text-status-danger-text border-status-danger-border',
     dotClass: 'bg-status-danger-text',
     defaultLabel: 'Need to re-stock',
+  },
+  '2FA_ACTIVE': {
+    classes: 'bg-status-success-bg text-status-success-text border-status-success-border',
+    dotClass: 'bg-status-success-text',
+    defaultLabel: '2FA Active',
+  },
+  '2FA_PENDING': {
+    classes: 'bg-status-warning-bg text-status-warning-text border-status-warning-border',
+    dotClass: 'bg-status-warning-text',
+    defaultLabel: '2FA Pending Setup',
   },
 };
 

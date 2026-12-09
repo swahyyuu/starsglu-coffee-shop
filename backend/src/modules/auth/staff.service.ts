@@ -24,6 +24,7 @@ import {
   revokeAllUserSessions,
   type StaffUserRow,
 } from './auth.guard.js';
+import { recordStaffAuditLog } from './staffAudit.js';
 
 const STAFF_OTP_TTL_SECONDS = 600;
 const STAFF_OTP_RESEND_COOLDOWN_SECONDS = 60;
@@ -95,31 +96,7 @@ interface StaffAuditRow {
   created_at: Date | string;
 }
 
-async function recordStaffAuditLog(
-  db: Pick<Pool, 'query'>,
-  params: {
-    staffId: string | null;
-    targetUsername: string;
-    actor: StaffUserDto;
-    action: string;
-    summary: string;
-  },
-): Promise<void> {
-  await db.query(
-    `INSERT INTO staff_audit_logs (
-       staff_id, target_username, actor_user_id, actor_username, actor_role, action, summary
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-    [
-      params.staffId,
-      params.targetUsername,
-      params.actor.id,
-      params.actor.username,
-      params.actor.role,
-      params.action,
-      params.summary,
-    ],
-  );
-}
+const STAFF_PUBLIC_COLUMNS = `id, username, email, phone_number, full_name, role, status, email_verified_at, created_at, totp_enabled, totp_enrolled_at`;
 
 export async function listStaffAuditLogs(pool: Pool): Promise<StaffAuditLogDto[]> {
   const result = await pool.query<StaffAuditRow>(
@@ -144,7 +121,7 @@ export async function listStaffAuditLogs(pool: Pool): Promise<StaffAuditLogDto[]
 
 export async function listStaffUsers(pool: Pool): Promise<StaffUserDto[]> {
   const result = await pool.query<StaffUserRow>(
-    `SELECT id, username, email, phone_number, full_name, role, status, email_verified_at, created_at
+    `SELECT ${STAFF_PUBLIC_COLUMNS}
      FROM staff_users
      ORDER BY created_at ASC`,
   );
@@ -210,7 +187,7 @@ export async function createStaffUser(
         `INSERT INTO staff_users (
            username, email, phone_number, full_name, role, password_hash, status
          ) VALUES ($1, $2, $3, $4, $5, $6, 'PENDING_EMAIL_VERIFICATION')
-         RETURNING id, username, email, phone_number, full_name, role, status, email_verified_at, created_at`,
+         RETURNING ${STAFF_PUBLIC_COLUMNS}`,
         [username, email.toLowerCase(), phone_number, full_name ?? username, role, passwordHash],
       );
       const row = insertRes.rows[0]!;
@@ -264,7 +241,7 @@ export async function verifyStaffOtp(
   }
 
   const userRes = await pool.query<StaffUserRow>(
-    `SELECT id, username, email, phone_number, full_name, role, status, email_verified_at, created_at
+    `SELECT ${STAFF_PUBLIC_COLUMNS}
      FROM staff_users
      WHERE id = $1`,
     [staffId],
@@ -309,7 +286,7 @@ export async function verifyStaffOtp(
     `UPDATE staff_users
      SET status = 'ACTIVE', email_verified_at = NOW(), updated_at = NOW()
      WHERE id = $1
-     RETURNING id, username, email, phone_number, full_name, role, status, email_verified_at, created_at`,
+     RETURNING ${STAFF_PUBLIC_COLUMNS}`,
     [staffId],
   );
 
@@ -333,7 +310,7 @@ export async function resendStaffOtp(
 ): Promise<{ sent: boolean; cooldown_seconds: number }> {
   const staffId = assertValidStaffId(rawStaffId);
   const userRes = await pool.query<StaffUserRow>(
-    `SELECT id, username, email, phone_number, full_name, role, status, email_verified_at, created_at
+    `SELECT ${STAFF_PUBLIC_COLUMNS}
      FROM staff_users
      WHERE id = $1`,
     [staffId],
@@ -460,7 +437,7 @@ export async function updateStaffStatus(
   }
 
   const existingRes = await pool.query<StaffUserRow>(
-    `SELECT id, username, email, phone_number, full_name, role, status, email_verified_at, created_at
+    `SELECT ${STAFF_PUBLIC_COLUMNS}
      FROM staff_users
      WHERE id = $1`,
     [staffId],
@@ -483,7 +460,7 @@ export async function updateStaffStatus(
     `UPDATE staff_users
      SET status = $1, updated_at = NOW()
      WHERE id = $2
-     RETURNING id, username, email, phone_number, full_name, role, status, email_verified_at, created_at`,
+     RETURNING ${STAFF_PUBLIC_COLUMNS}`,
     [parsed.data.status, staffId],
   );
 
@@ -515,7 +492,7 @@ export async function updateStaffRole(
   }
 
   const existingRes = await pool.query<StaffUserRow>(
-    `SELECT id, username, email, phone_number, full_name, role, status, email_verified_at, created_at
+    `SELECT ${STAFF_PUBLIC_COLUMNS}
      FROM staff_users
      WHERE id = $1`,
     [staffId],
@@ -542,7 +519,7 @@ export async function updateStaffRole(
     `UPDATE staff_users
      SET role = $1, updated_at = NOW()
      WHERE id = $2
-     RETURNING id, username, email, phone_number, full_name, role, status, email_verified_at, created_at`,
+     RETURNING ${STAFF_PUBLIC_COLUMNS}`,
     [parsed.data.role, staffId],
   );
 
@@ -555,6 +532,58 @@ export async function updateStaffRole(
   });
 
   return mapStaffUserRow(updated.rows[0]!);
+}
+
+export async function resetStaffTotp(
+  pool: Pool,
+  redis: Redis,
+  actor: StaffUserDto,
+  rawStaffId: string,
+): Promise<StaffUserDto> {
+  const staffId = assertValidStaffId(rawStaffId);
+
+  const updated = await withTransaction(pool, async (client) => {
+    const existingRes = await client.query<StaffUserRow>(
+      `SELECT ${STAFF_PUBLIC_COLUMNS}
+       FROM staff_users
+       WHERE id = $1
+       FOR UPDATE`,
+      [staffId],
+    );
+    const target = existingRes.rows[0];
+    if (!target) {
+      throw new AppError(404, 'STAFF_NOT_FOUND', 'Staff user not found.');
+    }
+
+    assertActorCanManageTarget(actor, target);
+
+    const upd = await client.query<StaffUserRow>(
+      `UPDATE staff_users
+       SET totp_secret = NULL,
+           totp_enabled = FALSE,
+           totp_enrolled_at = NULL,
+           totp_backup_codes_hash = '[]'::jsonb,
+           updated_at = NOW()
+       WHERE id = $1
+       RETURNING ${STAFF_PUBLIC_COLUMNS}`,
+      [staffId],
+    );
+
+    await recordStaffAuditLog(client, {
+      staffId,
+      targetUsername: target.username,
+      actor,
+      action: 'TOTP_RESET_BY_ADMIN',
+      summary: `Reset Google Authenticator 2FA for @${target.username} (${target.role}); cleared secret & backup codes and revoked active sessions.`,
+    });
+
+    return mapStaffUserRow(upd.rows[0]!);
+  });
+
+  await revokeAllUserSessions(redis, staffId);
+  await redis.del(`auth:totp:failed:${staffId}`).catch(() => {});
+
+  return updated;
 }
 
 export async function deleteStaffUser(

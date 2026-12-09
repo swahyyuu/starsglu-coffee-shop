@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { computeTestTotpCode } from '../helpers/totp';
 import { AdminPagesPom } from '../poms/AdminPages.pom';
 import { StaffLoginPagePom } from '../poms/StaffLoginPage.pom';
 
@@ -293,6 +294,9 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await expect(page.getByTestId('staff-toggle-status-developer')).toBeDisabled();
     await expect(page.getByTestId('staff-delete-developer')).toBeDisabled();
     await expect(page.getByTestId('staff-reset-password-developer')).toBeDisabled();
+    await expect(page.getByTestId('staff-reset-2fa-developer')).toBeDisabled();
+    await expect(page.getByTestId('staff-2fa-status-admin')).toContainText('2FA Active');
+    await expect(page.getByTestId('staff-2fa-status-cashier')).toContainText('2FA Active');
     await expect(page.getByLabel('Role for developer')).toBeDisabled();
 
     await admin.openAddStaffModal();
@@ -385,5 +389,135 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
       );
       expect(severe, `Severe axe violations on ${route}`).toEqual([]);
     }
+  });
+
+  test('@mock Batch 2.5G Item #1: First-time QR enrollment, 8 backup codes, TOTP verification, single-use backup login, and Admin Reset 2FA RBAC', async ({
+    page,
+  }) => {
+    const admin = new AdminPagesPom(page);
+    const loginPom = new StaffLoginPagePom(page);
+    await loginAsAdmin(page);
+    await admin.expectDashboardLoaded();
+
+    // Verify ADMIN cannot reset DEVELOPER 2FA via UI or direct API
+    await admin.navigateSidebar('Staff');
+    await expect(page.getByTestId('staff-reset-2fa-developer')).toBeDisabled();
+    const devResetProbe = await page.evaluate(async () => {
+      const staffRes = await fetch('/api/v1/admin/staff');
+      const staff = (await staffRes.json()) as Array<{ id: string; role: string }>;
+      const dev = staff.find((s) => s.role === 'DEVELOPER');
+      const resetRes = await fetch(`/api/v1/admin/staff/${dev!.id}/reset-2fa`, { method: 'POST' });
+      return resetRes.status;
+    });
+    expect(devResetProbe).toBe(403);
+
+    // Create & verify Email-OTP for a new CASHIER staff member
+    await admin.openAddStaffModal();
+    await admin.fillStaffStep1({
+      email: 'totp.cashier@starsglu.id',
+      phone: '081355500999',
+      username: 'totp_cashier',
+      role: 'CASHIER',
+      password: 'StarsGlu#2026',
+      retypePassword: 'StarsGlu#2026',
+    });
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Create & Send OTP', exact: true })
+      .click();
+    await admin.submitOtpCode('123456');
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(page.getByTestId('staff-2fa-status-totp_cashier')).toContainText(
+      '2FA Pending Setup',
+    );
+    await expect(page.getByTestId('staff-reset-2fa-totp_cashier')).toBeDisabled();
+
+    // Log out and sign in as totp_cashier -> Step 1 lands on Google Authenticator Setup
+    await page.getByRole('button', { name: 'Logout', exact: true }).click();
+    await expect(page).toHaveURL(/\/login/);
+
+    await loginPom.submitCredentials('totp_cashier', 'StarsGlu#2026');
+    await expect(page.getByTestId('totp-setup-panel')).toBeVisible();
+    await expect(page.getByTestId('totp-setup-qr')).toBeVisible();
+    const qrLoaded = await page
+      .getByTestId('totp-setup-qr')
+      .evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0);
+    expect(qrLoaded).toBe(true);
+
+    const manualSecret = (await page.getByTestId('totp-manual-secret').innerText()).trim();
+    expect(manualSecret.length).toBeGreaterThanOrEqual(16);
+    const validSetupCode = computeTestTotpCode(manualSecret);
+    const badSetupCode = validSetupCode === '000000' ? '999999' : '000000';
+
+    // Invalid 6-digit code during enrollment is rejected
+    await page.getByTestId('totp-setup-code-input').fill(badSetupCode);
+    await page.getByRole('button', { name: 'Verify & Enable 2FA', exact: true }).click();
+    await loginPom.expectError('Incorrect 6-digit Google Authenticator code.');
+
+    // Valid code displays 8 backup recovery codes + enforces "I have saved my recovery codes"
+    await page.getByTestId('totp-setup-code-input').fill(validSetupCode);
+    await page.getByRole('button', { name: 'Verify & Enable 2FA', exact: true }).click();
+
+    const backupList = page.getByTestId('totp-backup-codes-list');
+    await expect(backupList).toBeVisible();
+    const backupCodes = (await backupList.locator('> div').allInnerTexts()).map((c) => c.trim());
+    expect(backupCodes).toHaveLength(8);
+    await expect(page.getByRole('button', { name: 'Copy Codes', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Download (.txt)', exact: true })).toBeVisible();
+
+    const continueBtn = page.getByRole('button', { name: 'Continue to Workspace', exact: true });
+    await expect(continueBtn).toBeDisabled();
+    await page.getByTestId('totp-backup-saved-checkbox').check();
+    await expect(continueBtn).toBeEnabled();
+    await continueBtn.click();
+    await expect(page).toHaveURL(/\/cashier\/orders/);
+
+    // Log out, re-login -> standard 2FA prompt -> invalid code rejected -> single-use backup code succeeds
+    await page.getByRole('button', { name: 'Logout', exact: true }).click();
+    await expect(page).toHaveURL(/\/login/);
+
+    await loginPom.submitCredentials('totp_cashier', 'StarsGlu#2026');
+    await expect(page.getByTestId('totp-verify-panel')).toBeVisible();
+    const validLoginCode = computeTestTotpCode(manualSecret);
+    const badLoginCode = validLoginCode === '111111' ? '222222' : '111111';
+    await loginPom.submitTotpCode(badLoginCode);
+    await loginPom.expectError('Incorrect 6-digit Google Authenticator code.');
+
+    await loginPom.submitBackupCode(backupCodes[0]!);
+    await expect(page).toHaveURL(/\/cashier\/orders/);
+
+    // Reusing the same backup recovery code is rejected
+    await page.getByRole('button', { name: 'Logout', exact: true }).click();
+    await expect(page).toHaveURL(/\/login/);
+    await loginPom.submitCredentials('totp_cashier', 'StarsGlu#2026');
+    await loginPom.submitBackupCode(backupCodes[0]!);
+    await loginPom.expectError('Invalid or already-used backup recovery code.');
+
+    // Switching back to Authenticator code succeeds
+    await page.getByTestId('totp-toggle-backup-mode').click();
+    await loginPom.submitTotpCode(computeTestTotpCode(manualSecret));
+    await expect(page).toHaveURL(/\/cashier\/orders/);
+
+    // Admin resets 2FA for totp_cashier -> badge flips to 2FA Pending Setup & audit logs TOTP_RESET_BY_ADMIN
+    await page.getByRole('button', { name: 'Logout', exact: true }).click();
+    await expect(page).toHaveURL(/\/login/);
+    await loginPom.login('admin', 'StarsGlu#2026');
+    await admin.expectDashboardLoaded();
+    await admin.navigateSidebar('Staff');
+    await expect(page.getByTestId('staff-2fa-status-totp_cashier')).toContainText('2FA Active');
+
+    await page.getByTestId('staff-reset-2fa-totp_cashier').click();
+    await expect(page.getByTestId('reset-2fa-modal')).toBeVisible();
+    await page.getByRole('button', { name: 'Confirm Reset 2FA', exact: true }).click();
+    await expect(page.getByTestId('reset-2fa-modal')).toBeHidden();
+    await expect(page.getByTestId('staff-2fa-status-totp_cashier')).toContainText(
+      '2FA Pending Setup',
+    );
+    await expect(page.getByTestId('staff-audit-log')).toContainText('TOTP_RESET_BY_ADMIN');
+
+    // Reset user is prompted to re-enroll QR on next sign-in
+    await page.getByRole('button', { name: 'Logout', exact: true }).click();
+    await loginPom.submitCredentials('totp_cashier', 'StarsGlu#2026');
+    await expect(page.getByTestId('totp-setup-panel')).toBeVisible();
   });
 });

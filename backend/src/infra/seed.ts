@@ -38,6 +38,14 @@ const STAFF_DEV_ID = '44444444-4444-4444-8444-444444444400';
 const STAFF_ADMIN_ID = '44444444-4444-4444-8444-444444444401';
 const STAFF_CASHIER_ID = '44444444-4444-4444-8444-444444444402';
 
+// Non-production deterministic test TOTP secrets (only seeded when NODE_ENV !== 'production')
+const SEED_DEV_TOTP_SECRET =
+  process.env.SEED_DEV_TOTP_SECRET ?? 'STARSGLUDEV2FASECRETTESTKEY23456';
+const SEED_ADMIN_TOTP_SECRET =
+  process.env.SEED_ADMIN_TOTP_SECRET ?? 'STARSGLUADM2FASECRETTESTKEY23456';
+const SEED_CASHIER_TOTP_SECRET =
+  process.env.SEED_CASHIER_TOTP_SECRET ?? 'STARSGLUPOS2FASECRETTESTKEY23456';
+
 interface SeedOption {
   id: string;
   name: string;
@@ -720,17 +728,43 @@ export async function seedDatabase(pool: Pool): Promise<void> {
   const productById = new Map(SEED_PRODUCTS.map((p) => [p.id, p]));
   const seedOrders = buildSeedOrders();
 
+  const isProduction = process.env.NODE_ENV === 'production';
+
   await withTransaction(pool, async (client) => {
-    // 1. Seed default ACTIVE 3-tier RBAC staff accounts
+    // 1. Seed default ACTIVE 3-tier RBAC staff accounts (non-production includes deterministic test TOTP secrets)
     await client.query(
       `INSERT INTO staff_users (
-         id, username, email, phone_number, full_name, role, password_hash, status, email_verified_at
+         id, username, email, phone_number, full_name, role, password_hash, status, email_verified_at,
+         totp_secret, totp_enabled, totp_enrolled_at
        ) VALUES
-         ($1, 'developer', 'developer@starsglu.id', '081200000001', 'Alex Developer', 'DEVELOPER', $2, 'ACTIVE', NOW()),
-         ($3, 'admin', 'admin@starsglu.id', '081234567890', 'Sari Admin', 'ADMIN', $4, 'ACTIVE', NOW()),
-         ($5, 'cashier', 'cashier@starsglu.id', '081298765432', 'Rina Cashier', 'CASHIER', $6, 'ACTIVE', NOW())
-       ON CONFLICT (username) DO NOTHING`,
-      [STAFF_DEV_ID, devHash, STAFF_ADMIN_ID, adminHash, STAFF_CASHIER_ID, cashierHash],
+         ($1, 'developer', 'developer@starsglu.id', '081200000001', 'Alex Developer', 'DEVELOPER', $2, 'ACTIVE', NOW(), $7, $10, CASE WHEN $10 THEN NOW() ELSE NULL END),
+         ($3, 'admin', 'admin@starsglu.id', '081234567890', 'Sari Admin', 'ADMIN', $4, 'ACTIVE', NOW(), $8, $10, CASE WHEN $10 THEN NOW() ELSE NULL END),
+         ($5, 'cashier', 'cashier@starsglu.id', '081298765432', 'Rina Cashier', 'CASHIER', $6, 'ACTIVE', NOW(), $9, $10, CASE WHEN $10 THEN NOW() ELSE NULL END)
+       ON CONFLICT (username) DO UPDATE
+       SET totp_secret = CASE
+             WHEN $10 AND staff_users.totp_secret IS NULL THEN EXCLUDED.totp_secret
+             ELSE staff_users.totp_secret
+           END,
+           totp_enabled = CASE
+             WHEN $10 AND staff_users.totp_secret IS NULL THEN EXCLUDED.totp_enabled
+             ELSE staff_users.totp_enabled
+           END,
+           totp_enrolled_at = CASE
+             WHEN $10 AND staff_users.totp_secret IS NULL THEN EXCLUDED.totp_enrolled_at
+             ELSE staff_users.totp_enrolled_at
+           END`,
+      [
+        STAFF_DEV_ID,
+        devHash,
+        STAFF_ADMIN_ID,
+        adminHash,
+        STAFF_CASHIER_ID,
+        cashierHash,
+        isProduction ? null : SEED_DEV_TOTP_SECRET,
+        isProduction ? null : SEED_ADMIN_TOTP_SECRET,
+        isProduction ? null : SEED_CASHIER_TOTP_SECRET,
+        !isProduction,
+      ],
     );
 
     // 2. Seed tables T01-T20 + COUNTER + TAKE_AWAY

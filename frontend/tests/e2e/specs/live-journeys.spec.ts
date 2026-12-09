@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { fetchLatestOtpForEmail } from '../helpers/mailpit';
+import { computeTestTotpCode } from '../helpers/totp';
 import { AdminPagesPom } from '../poms/AdminPages.pom';
 import { CashierOrdersPagePom } from '../poms/CashierOrdersPage.pom';
 import { CheckOrderPagePom } from '../poms/CheckOrderPage.pom';
@@ -421,20 +422,56 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     // Verify ADMIN cannot modify DEVELOPER controls on /admin/staff and is blocked from /cashier/*
     await expect(page.getByTestId('staff-toggle-status-developer')).toBeDisabled();
     await expect(page.getByTestId('staff-reset-password-developer')).toBeDisabled();
+    await expect(page.getByTestId('staff-reset-2fa-developer')).toBeDisabled();
+    await expect(page.getByTestId(`staff-2fa-status-${staffUsername}`)).toContainText(
+      '2FA Pending Setup',
+    );
     const adminCashierProbe = await page.request.get('/api/v1/cashier/orders');
     expect(adminCashierProbe.status()).toBe(403);
     await page.goto('/cashier/orders');
     await expect(page).toHaveURL(/\/admin\/dashboard/);
     await page.goto('/admin/staff');
 
-    // Log in as newly activated CASHIER in fresh context & confirm 403 on /api/v1/admin/* + redirect /admin/* -> /cashier/orders
+    // Log in as newly activated CASHIER in fresh context -> QR enrollment + 8 backup codes + backup recovery login
     const newCashierContext = await browser.newContext();
     const newCashierPage = await newCashierContext.newPage();
     const newCashierLogin = new StaffLoginPagePom(newCashierPage);
     const newCashierPos = new CashierOrdersPagePom(newCashierPage);
 
     await newCashierLogin.goto();
-    await newCashierLogin.login(staffUsername, 'StarsGluStaff#2026');
+    await newCashierLogin.submitCredentials(staffUsername, 'StarsGluStaff#2026');
+    await expect(newCashierPage.getByTestId('totp-setup-panel')).toBeVisible();
+    const { manualSecret: staffTotpSecret, backupCodes: staffBackupCodes } =
+      await newCashierLogin.completeTotpEnrollment();
+    expect(staffTotpSecret.length).toBeGreaterThanOrEqual(16);
+    expect(staffBackupCodes).toHaveLength(8);
+    await newCashierPos.expectLoaded();
+
+    // Verify 6-digit TOTP login & single-use backup code login against live backend
+    await newCashierPage.getByRole('button', { name: 'Logout', exact: true }).click();
+    await newCashierLogin.submitCredentials(staffUsername, 'StarsGluStaff#2026');
+    await newCashierLogin.submitBackupCode(staffBackupCodes[0]!);
+    await newCashierPos.expectLoaded();
+
+    // Admin sees 2FA Active badge, resets 2FA for staffUsername, which revokes their live session immediately
+    await page.reload();
+    await expect(page.getByTestId(`staff-2fa-status-${staffUsername}`)).toContainText('2FA Active');
+    await page.getByTestId(`staff-reset-2fa-${staffUsername}`).click();
+    await expect(page.getByTestId('reset-2fa-modal')).toBeVisible();
+    await page.getByRole('button', { name: 'Confirm Reset 2FA', exact: true }).click();
+    await expect(page.getByTestId('reset-2fa-modal')).toBeHidden();
+    await expect(page.getByTestId(`staff-2fa-status-${staffUsername}`)).toContainText(
+      '2FA Pending Setup',
+    );
+    await expect(page.getByTestId('staff-audit-log')).toContainText('TOTP_RESET_BY_ADMIN');
+
+    const postReset2faMe = await newCashierPage.request.get('/api/v1/auth/me');
+    expect(postReset2faMe.status()).toBe(401);
+
+    // Staff member re-enrolls cleanly after Admin Reset 2FA
+    await newCashierLogin.goto();
+    await newCashierLogin.submitCredentials(staffUsername, 'StarsGluStaff#2026');
+    const { manualSecret: reEnrolledSecret } = await newCashierLogin.completeTotpEnrollment();
     await newCashierPos.expectLoaded();
 
     const adminProbe = await newCashierPage.request.get('/api/v1/admin/dashboard');
@@ -442,6 +479,18 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
 
     await newCashierPage.goto('/admin/dashboard');
     await expect(newCashierPage).toHaveURL(/\/cashier\/orders/);
+
+    // Verify invalid TOTP code rejection against live backend via a fresh context on the temporary staff account
+    const invalidCodeContext = await browser.newContext();
+    const invalidCodePage = await invalidCodeContext.newPage();
+    const invalidCodeLogin = new StaffLoginPagePom(invalidCodePage);
+    await invalidCodeLogin.goto();
+    await invalidCodeLogin.submitCredentials(staffUsername, 'StarsGluStaff#2026');
+    const validTempCode = computeTestTotpCode(reEnrolledSecret);
+    const badTempCode = validTempCode === '000000' ? '999999' : '000000';
+    await invalidCodeLogin.submitTotpCode(badTempCode);
+    await invalidCodeLogin.expectError('Incorrect 6-digit Google Authenticator code.');
+    await invalidCodeContext.close();
 
     // Admin deactivates the new CASHIER -> Redis session revoked immediately (401)
     await page

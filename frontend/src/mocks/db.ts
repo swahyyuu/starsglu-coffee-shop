@@ -243,6 +243,13 @@ export interface StaffAuditLogEntry {
   created_at: string;
 }
 
+export interface MockTotpChallengeRecord {
+  userId: string;
+  mode: 'SETUP' | 'VERIFY';
+  pendingSecret?: string;
+  expiresAtMs: number;
+}
+
 export interface MockDbState {
   storeSettings: StoreSettingsDto;
   categories: CategoryDto[];
@@ -252,6 +259,10 @@ export interface MockDbState {
   staffUsers: StaffUserDto[];
   staffPasswords: Record<string, string>;
   staffOtps: Record<string, MockOtpRecord>;
+  staffTotpSecrets: Record<string, string>;
+  staffBackupCodes: Record<string, string[]>;
+  totpChallenges: Record<string, MockTotpChallengeRecord>;
+  totpFailedAttempts: Record<string, number>;
   currentStaffId: string | null;
   orders: OrderDto[];
   invoices: InvoiceDto[];
@@ -467,6 +478,8 @@ function createSeedState(): MockDbState {
       status: 'ACTIVE',
       email_verified_at: '2026-12-01T02:00:00Z',
       created_at: '2026-12-01T02:00:00Z',
+      totp_enabled: true,
+      totp_enrolled_at: '2026-12-01T02:00:00Z',
     },
     {
       id: STAFF_ADMIN_ID,
@@ -478,6 +491,8 @@ function createSeedState(): MockDbState {
       status: 'ACTIVE',
       email_verified_at: '2026-12-01T02:00:00Z',
       created_at: '2026-12-01T02:00:00Z',
+      totp_enabled: true,
+      totp_enrolled_at: '2026-12-01T02:00:00Z',
     },
     {
       id: STAFF_CASHIER_ID,
@@ -489,6 +504,8 @@ function createSeedState(): MockDbState {
       status: 'ACTIVE',
       email_verified_at: '2026-12-01T02:00:00Z',
       created_at: '2026-12-01T02:00:00Z',
+      totp_enabled: true,
+      totp_enrolled_at: '2026-12-01T02:00:00Z',
     },
   ];
 
@@ -496,6 +513,12 @@ function createSeedState(): MockDbState {
     [STAFF_DEV_ID]: 'StarsGlu#2026',
     [STAFF_ADMIN_ID]: 'StarsGlu#2026',
     [STAFF_CASHIER_ID]: 'StarsGlu#2026',
+  };
+
+  const staffTotpSecrets: Record<string, string> = {
+    [STAFF_DEV_ID]: 'STARSGLUDEV2FASECRETTESTKEY23456',
+    [STAFF_ADMIN_ID]: 'STARSGLUADM2FASECRETTESTKEY23456',
+    [STAFF_CASHIER_ID]: 'STARSGLUPOS2FASECRETTESTKEY23456',
   };
 
   // Pre-seed 1 IN_PROGRESS order with SGC-8K4M9P (Journey 4 /check-order fixture)
@@ -1144,6 +1167,10 @@ function createSeedState(): MockDbState {
     staffUsers,
     staffPasswords,
     staffOtps: {},
+    staffTotpSecrets,
+    staffBackupCodes: {},
+    totpChallenges: {},
+    totpFailedAttempts: {},
     currentStaffId: null,
     orders: [
       waitingOrder,
@@ -2185,6 +2212,8 @@ export function createMockStaffUser(
     status: 'PENDING_EMAIL_VERIFICATION',
     email_verified_at: null,
     created_at: nowIso,
+    totp_enabled: false,
+    totp_enrolled_at: null,
   };
 
   db.staffUsers.unshift(staff);

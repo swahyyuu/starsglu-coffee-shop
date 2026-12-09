@@ -25,6 +25,16 @@
       "types": "./dist/validation.d.ts",
       "import": "./dist/validation.js",
       "default": "./dist/validation.js"
+    },
+    "./totp": {
+      "types": "./dist/totp.d.ts",
+      "import": "./dist/totp.js",
+      "default": "./dist/totp.js"
+    },
+    "./qrSvg": {
+      "types": "./dist/qrSvg.d.ts",
+      "import": "./dist/qrSvg.js",
+      "default": "./dist/qrSvg.js"
     }
   },
   "scripts": {

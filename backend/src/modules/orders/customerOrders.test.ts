@@ -14,16 +14,10 @@ import { createPgPool } from '../../infra/db.js';
 import { runMigrations } from '../../infra/migrate.js';
 import { createRedisClients } from '../../infra/redis.js';
 import { seedDatabase } from '../../infra/seed.js';
+import { loginStaffWithTotp, TEST_TOTP_SECRETS } from '../auth/authTestHelper.js';
 import { generateInvoiceNumber, generateOrderCode } from './identifiers.js';
 import { ORDERS_EVENTS_CHANNEL } from './orderEvents.js';
 import { runUnpaidAutoCancelOnce } from '../../workers/unpaidAutoCancel.js';
-
-function extractCookieValue(res: Response, name: string): string | null {
-  const setCookie = res.headers.get('set-cookie');
-  if (!setCookie) return null;
-  const match = setCookie.match(new RegExp(`${name}=([^;]+)`));
-  return match?.[1] ?? null;
-}
 
 describe('Coupons, Customer Ordering, Stock Check, /check-order & 30m Auto-Cancel (US-11)', () => {
   const pool = createPgPool();
@@ -72,21 +66,21 @@ describe('Coupons, Customer Ordering, Stock Check, /check-order & 30m Auto-Cance
 
     baseUrl = await app.listen({ port: 0, host: '127.0.0.1' });
 
-    const adminLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ username: 'admin', password: 'StarsGluAdmin#2026' }),
-    });
-    expect(adminLoginRes.status).toBe(200);
-    adminCookie = `starsglu_staff_sid=${extractCookieValue(adminLoginRes, 'starsglu_staff_sid')}`;
+    const adminAuth = await loginStaffWithTotp(
+      baseUrl,
+      'admin',
+      'StarsGluAdmin#2026',
+      TEST_TOTP_SECRETS.admin,
+    );
+    adminCookie = adminAuth.cookie;
 
-    const cashierLoginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ username: 'cashier', password: 'StarsGluCashier#2026' }),
-    });
-    expect(cashierLoginRes.status).toBe(200);
-    cashierCookie = `starsglu_staff_sid=${extractCookieValue(cashierLoginRes, 'starsglu_staff_sid')}`;
+    const cashierAuth = await loginStaffWithTotp(
+      baseUrl,
+      'cashier',
+      'StarsGluCashier#2026',
+      TEST_TOTP_SECRETS.cashier,
+    );
+    cashierCookie = cashierAuth.cookie;
   });
 
   afterAll(async () => {

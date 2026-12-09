@@ -576,6 +576,8 @@ export const staffUserDtoSchema = z.object({
   email_verified_at: z.string().nullable(),
   created_at: z.string(),
   idle_timeout_seconds: z.number().int().positive().optional(),
+  totp_enabled: z.boolean().default(false),
+  totp_enrolled_at: z.string().nullable().default(null),
 });
 export type StaffUserDto = z.infer<typeof staffUserDtoSchema>;
 
@@ -584,6 +586,51 @@ export const loginRequestSchema = z.object({
   password: z.string().min(1),
 });
 export type LoginRequest = z.infer<typeof loginRequestSchema>;
+
+export const totpSetupPayloadSchema = z.object({
+  manual_secret: z.string().min(16),
+  otpauth_url: z.string().min(1),
+  qr_code_data_url: z.string().min(1),
+});
+export type TotpSetupPayload = z.infer<typeof totpSetupPayloadSchema>;
+
+export const loginChallengeResponseSchema = z.discriminatedUnion('status', [
+  z.object({
+    status: z.literal('TOTP_SETUP_REQUIRED'),
+    challenge_token: z.string().min(1),
+    expires_in_seconds: z.number().int().positive(),
+    username: z.string().min(1),
+    role: staffRoleSchema,
+    setup: totpSetupPayloadSchema,
+  }),
+  z.object({
+    status: z.literal('TOTP_REQUIRED'),
+    challenge_token: z.string().min(1),
+    expires_in_seconds: z.number().int().positive(),
+    username: z.string().min(1),
+    role: staffRoleSchema,
+  }),
+]);
+export type LoginChallengeResponse = z.infer<typeof loginChallengeResponseSchema>;
+
+export const totpSetupVerifyRequestSchema = z.object({
+  challenge_token: z.string().min(1),
+  totp_code: z.string().trim().regex(OTP_CODE_REGEX),
+});
+export type TotpSetupVerifyRequest = z.infer<typeof totpSetupVerifyRequestSchema>;
+
+export const totpSetupVerifyResponseSchema = z.object({
+  user: staffUserDtoSchema,
+  backup_codes: z.array(z.string().min(8)).length(8),
+});
+export type TotpSetupVerifyResponse = z.infer<typeof totpSetupVerifyResponseSchema>;
+
+export const totpLoginVerifyRequestSchema = z.object({
+  challenge_token: z.string().min(1),
+  code: z.string().trim().min(1).max(32),
+  use_backup_code: z.boolean().default(false),
+});
+export type TotpLoginVerifyRequest = z.infer<typeof totpLoginVerifyRequestSchema>;
 
 export const createStaffRequestSchema = z
   .object({

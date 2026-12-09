@@ -1,19 +1,30 @@
 import { http, HttpResponse } from 'msw';
 import {
+  base32Encode,
+  buildTotpOtpAuthUrl,
   createCouponRequestSchema,
   createOrderRequestSchema,
   createStaffRequestSchema,
   formatWibDateKey,
+  generateQrSvgDataUrl,
   loginRequestSchema,
+  normalizeBackupCode,
+  OTP_CODE_REGEX,
   SGC_CODE_REGEX,
   TABLE_CODE_REGEX,
   stockValidationRequestSchema,
+  TOTP_BACKUP_CODE_COUNT,
+  TOTP_CHALLENGE_TTL_SECONDS,
+  TOTP_MAX_FAILED_ATTEMPTS,
+  totpLoginVerifyRequestSchema,
+  totpSetupVerifyRequestSchema,
   updateOrderItemsRequestSchema,
   updateOrderStatusRequestSchema,
   updateStaffStatusRequestSchema,
   updateStoreSettingsRequestSchema,
   verifyOtpRequestSchema,
   verifyPaymentRequestSchema,
+  verifyTotpCode,
   type DashboardRange,
   type OrderDto,
   type ProductDto,
@@ -120,6 +131,27 @@ function formatWibTodayFilter(orders: OrderDto[]): OrderDto[] {
     }
     return Date.parse(b.created_at) - Date.parse(a.created_at);
   });
+}
+
+function generateMockTotpSecret(): string {
+  const bytes = new Uint8Array(20);
+  crypto.getRandomValues(bytes);
+  return base32Encode(bytes);
+}
+
+function generateMockBackupCodes(count: number = TOTP_BACKUP_CODE_COUNT): string[] {
+  const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const codes: string[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const bytes = new Uint8Array(8);
+    crypto.getRandomValues(bytes);
+    let raw = '';
+    for (const b of bytes) {
+      raw += alphabet[b % alphabet.length];
+    }
+    codes.push(`${raw.slice(0, 4)}-${raw.slice(4)}`);
+  }
+  return codes;
 }
 
 export const handlers = [
@@ -298,7 +330,7 @@ export const handlers = [
     return HttpResponse.json(match);
   }),
 
-  // === Auth Endpoints ===
+  // === Auth Endpoints (Two-Step RFC 6238 TOTP 2FA) ===
   http.post('/api/v1/auth/login', async ({ request }) => {
     const db = getMockDb();
     const body = await request.json().catch(() => null);
@@ -328,6 +360,267 @@ export const handlers = [
       return jsonError(403, 'ACCOUNT_DEACTIVATED', 'This staff account has been deactivated.');
     }
 
+    if ((db.totpFailedAttempts[user.id] ?? 0) >= TOTP_MAX_FAILED_ATTEMPTS) {
+      return jsonError(
+        429,
+        'TOTP_LOCKED',
+        'Too many failed 2FA attempts. Please wait 5 minutes before trying again.',
+      );
+    }
+
+    const challengeToken = crypto.randomUUID();
+    const expiresAtMs = Date.now() + TOTP_CHALLENGE_TTL_SECONDS * 1000;
+
+    if (!user.totp_enabled || !db.staffTotpSecrets[user.id]) {
+      const pendingSecret = generateMockTotpSecret();
+      const otpauthUrl = buildTotpOtpAuthUrl(user.username, pendingSecret);
+      const qrCodeDataUrl = generateQrSvgDataUrl(otpauthUrl);
+
+      db.totpChallenges[challengeToken] = {
+        userId: user.id,
+        mode: 'SETUP',
+        pendingSecret,
+        expiresAtMs,
+      };
+
+      return HttpResponse.json({
+        status: 'TOTP_SETUP_REQUIRED',
+        challenge_token: challengeToken,
+        expires_in_seconds: TOTP_CHALLENGE_TTL_SECONDS,
+        username: user.username,
+        role: user.role,
+        setup: {
+          manual_secret: pendingSecret,
+          otpauth_url: otpauthUrl,
+          qr_code_data_url: qrCodeDataUrl,
+        },
+      });
+    }
+
+    db.totpChallenges[challengeToken] = {
+      userId: user.id,
+      mode: 'VERIFY',
+      expiresAtMs,
+    };
+
+    return HttpResponse.json({
+      status: 'TOTP_REQUIRED',
+      challenge_token: challengeToken,
+      expires_in_seconds: TOTP_CHALLENGE_TTL_SECONDS,
+      username: user.username,
+      role: user.role,
+    });
+  }),
+
+  http.post('/api/v1/auth/totp/setup-verify', async ({ request }) => {
+    const db = getMockDb();
+    const body = await request.json().catch(() => null);
+    const parsed = totpSetupVerifyRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonError(
+        400,
+        'INVALID_TOTP_FORMAT',
+        'Valid challenge_token and 6-digit authenticator code are required.',
+      );
+    }
+
+    const challenge = db.totpChallenges[parsed.data.challenge_token];
+    if (!challenge || challenge.mode !== 'SETUP' || Date.now() > challenge.expiresAtMs) {
+      delete db.totpChallenges[parsed.data.challenge_token];
+      return jsonError(
+        401,
+        'TOTP_CHALLENGE_EXPIRED',
+        'Your 2FA setup session has expired. Please sign in again.',
+      );
+    }
+
+    const user = db.staffUsers.find((u) => u.id === challenge.userId);
+    if (!user || user.status !== 'ACTIVE') {
+      delete db.totpChallenges[parsed.data.challenge_token];
+      return jsonError(403, 'ACCOUNT_DEACTIVATED', 'This staff account is not active.');
+    }
+
+    const fails = db.totpFailedAttempts[user.id] ?? 0;
+    if (fails >= TOTP_MAX_FAILED_ATTEMPTS) {
+      return jsonError(
+        429,
+        'TOTP_LOCKED',
+        'Too many failed 2FA attempts. Please wait 5 minutes before trying again.',
+      );
+    }
+
+    if (!challenge.pendingSecret || !verifyTotpCode(challenge.pendingSecret, parsed.data.totp_code)) {
+      const nextFails = fails + 1;
+      db.totpFailedAttempts[user.id] = nextFails;
+      if (nextFails >= TOTP_MAX_FAILED_ATTEMPTS) {
+        delete db.totpChallenges[parsed.data.challenge_token];
+        return jsonError(
+          429,
+          'TOTP_LOCKED',
+          'Too many failed 2FA attempts. Please wait 5 minutes before trying again.',
+        );
+      }
+      return jsonError(400, 'INVALID_TOTP_CODE', 'Incorrect 6-digit Google Authenticator code.', {
+        attempts_remaining: TOTP_MAX_FAILED_ATTEMPTS - nextFails,
+      });
+    }
+
+    delete db.totpChallenges[parsed.data.challenge_token];
+    delete db.totpFailedAttempts[user.id];
+
+    const backupCodes = generateMockBackupCodes(TOTP_BACKUP_CODE_COUNT);
+    db.staffTotpSecrets[user.id] = challenge.pendingSecret;
+    db.staffBackupCodes[user.id] = backupCodes.map(normalizeBackupCode);
+    user.totp_enabled = true;
+    user.totp_enrolled_at = new Date().toISOString();
+
+    db.staffAuditLogs.unshift({
+      id: crypto.randomUUID(),
+      staff_id: user.id,
+      target_username: user.username,
+      actor_user_id: user.id,
+      actor_username: user.username,
+      actor_role: user.role,
+      action: 'TOTP_ENROLLED',
+      summary: `Enrolled Google Authenticator 2FA for @${user.username}; generated ${TOTP_BACKUP_CODE_COUNT} backup recovery codes.`,
+      created_at: new Date().toISOString(),
+    });
+
+    setAuthenticatedStaffId(user.id);
+    return HttpResponse.json({
+      user: {
+        ...user,
+        idle_timeout_seconds: getMockIdleTimeoutSeconds(user.role),
+      },
+      backup_codes: backupCodes,
+    });
+  }),
+
+  http.post('/api/v1/auth/totp/verify', async ({ request }) => {
+    const db = getMockDb();
+    const body = await request.json().catch(() => null);
+    const parsed = totpLoginVerifyRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonError(
+        400,
+        'VALIDATION_ERROR',
+        'Valid challenge_token and 2FA verification code are required.',
+      );
+    }
+
+    const challenge = db.totpChallenges[parsed.data.challenge_token];
+    if (!challenge || challenge.mode !== 'VERIFY' || Date.now() > challenge.expiresAtMs) {
+      delete db.totpChallenges[parsed.data.challenge_token];
+      return jsonError(
+        401,
+        'TOTP_CHALLENGE_EXPIRED',
+        'Your 2FA verification challenge has expired. Please sign in again.',
+      );
+    }
+
+    const user = db.staffUsers.find((u) => u.id === challenge.userId);
+    if (!user || user.status !== 'ACTIVE') {
+      delete db.totpChallenges[parsed.data.challenge_token];
+      return jsonError(403, 'ACCOUNT_DEACTIVATED', 'This staff account is not active.');
+    }
+
+    const secret = db.staffTotpSecrets[user.id];
+    if (!user.totp_enabled || !secret) {
+      delete db.totpChallenges[parsed.data.challenge_token];
+      return jsonError(
+        401,
+        'TOTP_CHALLENGE_EXPIRED',
+        '2FA was reset for this account. Please sign in again.',
+      );
+    }
+
+    const fails = db.totpFailedAttempts[user.id] ?? 0;
+    if (fails >= TOTP_MAX_FAILED_ATTEMPTS) {
+      return jsonError(
+        429,
+        'TOTP_LOCKED',
+        'Too many failed 2FA attempts. Please wait 5 minutes before trying again.',
+      );
+    }
+
+    if (!parsed.data.use_backup_code) {
+      if (!OTP_CODE_REGEX.test(parsed.data.code.trim())) {
+        return jsonError(
+          400,
+          'INVALID_TOTP_FORMAT',
+          'Google Authenticator code must be 6 numeric digits.',
+        );
+      }
+      if (!verifyTotpCode(secret, parsed.data.code)) {
+        const nextFails = fails + 1;
+        db.totpFailedAttempts[user.id] = nextFails;
+        if (nextFails >= TOTP_MAX_FAILED_ATTEMPTS) {
+          delete db.totpChallenges[parsed.data.challenge_token];
+          return jsonError(
+            429,
+            'TOTP_LOCKED',
+            'Too many failed 2FA attempts. Please wait 5 minutes before trying again.',
+          );
+        }
+        return jsonError(400, 'INVALID_TOTP_CODE', 'Incorrect 6-digit Google Authenticator code.', {
+          attempts_remaining: TOTP_MAX_FAILED_ATTEMPTS - nextFails,
+        });
+      }
+
+      delete db.totpChallenges[parsed.data.challenge_token];
+      delete db.totpFailedAttempts[user.id];
+      db.staffAuditLogs.unshift({
+        id: crypto.randomUUID(),
+        staff_id: user.id,
+        target_username: user.username,
+        actor_user_id: user.id,
+        actor_username: user.username,
+        actor_role: user.role,
+        action: 'TOTP_VERIFIED',
+        summary: `Verified Google Authenticator 2FA code during sign-in for @${user.username}.`,
+        created_at: new Date().toISOString(),
+      });
+    } else {
+      const normalized = normalizeBackupCode(parsed.data.code);
+      const storedCodes = db.staffBackupCodes[user.id] ?? [];
+      const matchIdx = storedCodes.indexOf(normalized);
+      if (matchIdx === -1) {
+        const nextFails = fails + 1;
+        db.totpFailedAttempts[user.id] = nextFails;
+        if (nextFails >= TOTP_MAX_FAILED_ATTEMPTS) {
+          delete db.totpChallenges[parsed.data.challenge_token];
+          return jsonError(
+            429,
+            'TOTP_LOCKED',
+            'Too many failed 2FA attempts. Please wait 5 minutes before trying again.',
+          );
+        }
+        return jsonError(
+          400,
+          'INVALID_BACKUP_CODE',
+          'Invalid or already-used backup recovery code.',
+          { attempts_remaining: TOTP_MAX_FAILED_ATTEMPTS - nextFails },
+        );
+      }
+
+      storedCodes.splice(matchIdx, 1);
+      db.staffBackupCodes[user.id] = storedCodes;
+      delete db.totpChallenges[parsed.data.challenge_token];
+      delete db.totpFailedAttempts[user.id];
+
+      db.staffAuditLogs.unshift({
+        id: crypto.randomUUID(),
+        staff_id: user.id,
+        target_username: user.username,
+        actor_user_id: user.id,
+        actor_username: user.username,
+        actor_role: user.role,
+        action: 'TOTP_BACKUP_USED',
+        summary: `Signed in using a single-use backup recovery code for @${user.username} (${storedCodes.length} remaining).`,
+        created_at: new Date().toISOString(),
+      });
+    }
+
     setAuthenticatedStaffId(user.id);
     return HttpResponse.json({
       ...user,
@@ -338,6 +631,44 @@ export const handlers = [
   http.post('/api/v1/auth/logout', () => {
     setAuthenticatedStaffId(null);
     return HttpResponse.json({ ok: true });
+  }),
+
+  http.post('/api/v1/admin/staff/:id/reset-2fa', ({ params }) => {
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
+    if ('response' in auth) return auth.response;
+    const db = getMockDb();
+    const staff = db.staffUsers.find((u) => u.id === String(params.id));
+    if (!staff) return jsonError(404, 'STAFF_NOT_FOUND', 'Staff user not found');
+    if (staff.role === 'DEVELOPER' && auth.user.role !== 'DEVELOPER') {
+      return jsonError(
+        403,
+        'FORBIDDEN',
+        'ADMIN accounts cannot modify or reset DEVELOPER accounts.',
+      );
+    }
+
+    staff.totp_enabled = false;
+    staff.totp_enrolled_at = null;
+    delete db.staffTotpSecrets[staff.id];
+    delete db.staffBackupCodes[staff.id];
+    delete db.totpFailedAttempts[staff.id];
+    if (db.currentStaffId === staff.id) {
+      setAuthenticatedStaffId(null);
+    }
+
+    db.staffAuditLogs.unshift({
+      id: crypto.randomUUID(),
+      staff_id: staff.id,
+      target_username: staff.username,
+      actor_user_id: auth.user.id,
+      actor_username: auth.user.username,
+      actor_role: auth.user.role,
+      action: 'TOTP_RESET_BY_ADMIN',
+      summary: `Reset Google Authenticator 2FA for @${staff.username} (${staff.role}); cleared secret & backup codes and revoked active sessions.`,
+      created_at: new Date().toISOString(),
+    });
+
+    return HttpResponse.json(staff);
   }),
 
   http.get('/api/v1/auth/me', () => {
@@ -1294,6 +1625,44 @@ export const handlers = [
       created_at: new Date().toISOString(),
     });
     return HttpResponse.json({ ok: true });
+  }),
+
+  http.post('/api/v1/admin/staff/:id/reset-2fa', ({ params }) => {
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
+    if ('response' in auth) return auth.response;
+    const db = getMockDb();
+    const staff = db.staffUsers.find((u) => u.id === String(params.id));
+    if (!staff) return jsonError(404, 'STAFF_NOT_FOUND', 'Staff user not found');
+    if (staff.role === 'DEVELOPER' && auth.user.role !== 'DEVELOPER') {
+      return jsonError(
+        403,
+        'FORBIDDEN',
+        'ADMIN accounts cannot modify or reset DEVELOPER accounts.',
+      );
+    }
+
+    staff.totp_enabled = false;
+    staff.totp_enrolled_at = null;
+    delete db.staffTotpSecrets[staff.id];
+    delete db.staffBackupCodes[staff.id];
+    delete db.totpFailedAttempts[staff.id];
+    if (db.currentStaffId === staff.id) {
+      setAuthenticatedStaffId(null);
+    }
+
+    db.staffAuditLogs.unshift({
+      id: crypto.randomUUID(),
+      staff_id: staff.id,
+      target_username: staff.username,
+      actor_user_id: auth.user.id,
+      actor_username: auth.user.username,
+      actor_role: auth.user.role,
+      action: 'TOTP_RESET_BY_ADMIN',
+      summary: `Reset Google Authenticator 2FA for @${staff.username} (${staff.role}); cleared secret & backup codes and revoked active sessions.`,
+      created_at: new Date().toISOString(),
+    });
+
+    return HttpResponse.json(staff);
   }),
 
   http.patch('/api/v1/admin/staff/:id/role', async ({ params, request }) => {

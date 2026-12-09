@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { CheckCircle2, Circle, KeyRound, MailCheck, Plus, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
+import {
+  CheckCircle2,
+  Circle,
+  KeyRound,
+  MailCheck,
+  Plus,
+  RotateCcw,
+  ShieldCheck,
+  Trash2,
+  UserPlus,
+} from 'lucide-react';
 import {
   formatWibDateTime,
   validatePasswordStrength,
@@ -34,6 +44,11 @@ export function AdminStaffPage() {
   const [deleteTarget, setDeleteTarget] = useState<StaffUserDto | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  // Batch 2.5G Item #1: Reset 2FA confirmation modal
+  const [reset2faTarget, setReset2faTarget] = useState<StaffUserDto | null>(null);
+  const [resetting2fa, setResetting2fa] = useState(false);
+  const [reset2faError, setReset2faError] = useState<string | null>(null);
 
   const loadStaffAndLogs = useCallback(async () => {
     setLoading(true);
@@ -105,6 +120,28 @@ export function AdminStaffPage() {
       setDeleteError(err instanceof Error ? err.message : 'Unable to delete staff account.');
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const handleConfirmReset2fa = async () => {
+    if (!reset2faTarget) return;
+    setResetting2fa(true);
+    setReset2faError(null);
+    const targetId = reset2faTarget.id;
+    try {
+      await apiFetch<StaffUserDto>(`/api/v1/admin/staff/${targetId}/reset-2fa`, {
+        method: 'POST',
+      });
+      setReset2faTarget(null);
+      if (targetId === user?.id) {
+        await logout();
+        return;
+      }
+      await loadStaffAndLogs();
+    } catch (err) {
+      setReset2faError(err instanceof Error ? err.message : 'Unable to reset 2FA.');
+    } finally {
+      setResetting2fa(false);
     }
   };
 
@@ -199,6 +236,9 @@ export function AdminStaffPage() {
                       Status
                     </th>
                     <th scope="col" className="py-3 px-4">
+                      2FA
+                    </th>
+                    <th scope="col" className="py-3 px-4">
                       Created (WIB)
                     </th>
                     <th scope="col" className="py-3 px-4 text-right">
@@ -262,6 +302,12 @@ export function AdminStaffPage() {
                         <td className="py-3 px-4 whitespace-nowrap">
                           <StatusPill status={staff.status} />
                         </td>
+                        <td
+                          data-testid={`staff-2fa-status-${staff.username}`}
+                          className="py-3 px-4 whitespace-nowrap"
+                        >
+                          <StatusPill status={staff.totp_enabled ? '2FA_ACTIVE' : '2FA_PENDING'} />
+                        </td>
                         <td className="py-3 px-4 text-xs text-text-secondary tabular-nums whitespace-nowrap">
                           {formatWibDateTime(staff.created_at)}
                         </td>
@@ -281,6 +327,27 @@ export function AdminStaffPage() {
                                 Verify OTP
                               </Button>
                             ) : null}
+
+                            <Button
+                              data-testid={`staff-reset-2fa-${staff.username}`}
+                              variant="secondary"
+                              size="sm"
+                              disabled={isProtectedDeveloper || !staff.totp_enabled}
+                              title={
+                                isProtectedDeveloper
+                                  ? 'Only DEVELOPER accounts can reset DEVELOPER 2FA'
+                                  : !staff.totp_enabled
+                                    ? '2FA is already pending setup'
+                                    : `Reset Google Authenticator 2FA for @${staff.username}`
+                              }
+                              leftIcon={<RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />}
+                              onClick={() => {
+                                setReset2faTarget(staff);
+                                setReset2faError(null);
+                              }}
+                            >
+                              Reset 2FA
+                            </Button>
 
                             <Button
                               data-testid={`staff-reset-password-${staff.username}`}
@@ -507,6 +574,54 @@ export function AdminStaffPage() {
             ))}
           </ul>
         </form>
+      </Modal>
+
+      {/* Batch 2.5G Item #1: Reset 2FA Confirmation Modal */}
+      <Modal
+        open={Boolean(reset2faTarget)}
+        onClose={() => {
+          setReset2faTarget(null);
+          setReset2faError(null);
+        }}
+        title={reset2faTarget ? `Reset 2FA — @${reset2faTarget.username}?` : 'Reset 2FA'}
+        description="Clears the staff member's Google Authenticator secret and backup recovery codes, revokes active sessions, and requires re-enrollment on next login."
+        maxWidthClass="max-w-[440px]"
+        footer={
+          reset2faTarget ? (
+            <>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setReset2faTarget(null);
+                  setReset2faError(null);
+                }}
+                disabled={resetting2fa}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                loading={resetting2fa}
+                onClick={() => void handleConfirmReset2fa()}
+              >
+                Confirm Reset 2FA
+              </Button>
+            </>
+          ) : undefined
+        }
+      >
+        <div data-testid="reset-2fa-modal" className="space-y-3 text-sm text-text-secondary">
+          {reset2faError ? <ErrorBanner message={reset2faError} /> : null}
+          {reset2faTarget ? (
+            <p>
+              Are you sure you want to reset Google Authenticator 2FA for{' '}
+              <strong className="text-text-primary">{reset2faTarget.full_name}</strong> (
+              <span className="font-mono text-text-primary">@{reset2faTarget.username}</span>,{' '}
+              {reset2faTarget.role})? All active sessions will be revoked immediately and they must
+              scan a new QR code at next sign-in.
+            </p>
+          ) : null}
+        </div>
       </Modal>
 
       {/* Item #4 & #23: Delete Staff Account Confirmation Modal */}

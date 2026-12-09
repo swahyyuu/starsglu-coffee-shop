@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type APIRequestContext } from '@playwright/test';
+import { computeTestTotpCode, TEST_TOTP_SECRETS } from '../helpers/totp';
 
 const CAPPUCCINO_PRODUCT_ID = '22222222-2222-4222-8222-222222222201';
 const CAPPUCCINO_HOT_OPTION_ID = '66666666-6666-4666-8666-000001000101';
@@ -7,16 +8,31 @@ const CAPPUCCINO_REGULAR_OPTION_ID = '66666666-6666-4666-8666-000001000201';
 const CASHIER_USER = 'cashier';
 const CASHIER_PASS = 'StarsGluCashier#2026';
 
+async function loginCashierApi(request: APIRequestContext): Promise<void> {
+  const step1 = await request.post('/api/v1/auth/login', {
+    data: { username: CASHIER_USER, password: CASHIER_PASS },
+  });
+  expect(step1.status()).toBe(200);
+  const challenge = (await step1.json()) as { status: string; challenge_token: string };
+  expect(challenge.status).toBe('TOTP_REQUIRED');
+
+  const step2 = await request.post('/api/v1/auth/totp/verify', {
+    data: {
+      challenge_token: challenge.challenge_token,
+      code: computeTestTotpCode(TEST_TOTP_SECRETS.cashier),
+      use_backup_code: false,
+    },
+  });
+  expect(step2.status()).toBe(200);
+}
+
 test.describe('Stage 2 Live API Concurrency Guarantees (@live)', () => {
   test('@live single-use FLASH10 coupon allows exactly one 201 and one 409 COUPON_QUOTA_EXHAUSTED under parallel submit', async ({
     browser,
     request,
   }) => {
     const cashierCtx = await browser.newContext();
-    const loginRes = await cashierCtx.request.post('/api/v1/auth/login', {
-      data: { username: CASHIER_USER, password: CASHIER_PASS },
-    });
-    expect(loginRes.status()).toBe(200);
+    await loginCashierApi(cashierCtx.request);
 
     const payload = {
       table_code: 'T05',
@@ -79,10 +95,7 @@ test.describe('Stage 2 Live API Concurrency Guarantees (@live)', () => {
     browser,
   }) => {
     const cashierCtx = await browser.newContext();
-    const loginRes = await cashierCtx.request.post('/api/v1/auth/login', {
-      data: { username: CASHIER_USER, password: CASHIER_PASS },
-    });
-    expect(loginRes.status()).toBe(200);
+    await loginCashierApi(cashierCtx.request);
 
     const walkInRes = await cashierCtx.request.post('/api/v1/cashier/orders/walk-in', {
       headers: { 'Idempotency-Key': crypto.randomUUID() },

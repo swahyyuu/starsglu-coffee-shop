@@ -1,12 +1,23 @@
 import { createContext, useContext } from 'react';
-import type { StaffUserDto } from '@starsglu/contracts';
+import type {
+  LoginChallengeResponse,
+  StaffUserDto,
+  TotpSetupVerifyResponse,
+} from '@starsglu/contracts';
 
 export interface AuthContextValue {
   user: StaffUserDto | null;
   loading: boolean;
   loggedOutExplicitly: boolean;
   timedOutReason: boolean;
-  login: (username: string, password: string) => Promise<StaffUserDto>;
+  login: (username: string, password: string) => Promise<LoginChallengeResponse>;
+  verifyTotpSetup: (challengeToken: string, totpCode: string) => Promise<TotpSetupVerifyResponse>;
+  verifyTotpLogin: (
+    challengeToken: string,
+    code: string,
+    useBackupCode?: boolean,
+  ) => Promise<StaffUserDto>;
+  completeAuthenticatedLogin: (profile: StaffUserDto) => void;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
   staySignedIn: () => Promise<void>;

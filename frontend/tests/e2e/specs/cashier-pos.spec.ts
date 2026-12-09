@@ -72,6 +72,7 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
   test('@mock Item #27: role-aware idle timeout enforces 60m for CASHIER and 15m for ADMIN with T-60s warning modal', async ({
     page,
   }) => {
+    test.setTimeout(60_000);
     await page.clock.install();
     const loginPage = new StaffLoginPagePom(page);
     const pos = new CashierOrdersPagePom(page);
