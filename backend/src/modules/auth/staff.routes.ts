@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { requireStaffRole } from './auth.guard.js';
 import {
   createStaffUser,
+  listStaffAuditLogs,
   listStaffUsers,
   resendStaffOtp,
   resetStaffPassword,
@@ -17,6 +18,12 @@ export async function staffRoutes(app: FastifyInstance): Promise<void> {
     const { pool } = app.starsgluInfra;
     const users = await listStaffUsers(pool);
     return reply.code(200).send(users);
+  });
+
+  app.get('/api/v1/admin/staff/audit', { preHandler: adminOnly }, async (_request, reply) => {
+    const { pool } = app.starsgluInfra;
+    const logs = await listStaffAuditLogs(pool);
+    return reply.code(200).send(logs);
   });
 
   app.post('/api/v1/admin/staff', { preHandler: adminOnly }, async (request, reply) => {

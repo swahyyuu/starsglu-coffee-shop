@@ -31,7 +31,7 @@ import { apiFetch } from '../../shared/apiClient';
 import { Button, ErrorBanner, Skeleton, StatusPill } from '../../shared/components';
 import { formatDestination, isTableDestination } from '../../shared/destination';
 import { AdminShell } from '../../shared/shells';
-import { useAuth } from '../auth/authContext';
+import { useAuth } from '../auth/useAuth';
 
 const CHART_PALETTE = ['#0F282F', '#007A7C', '#4A5D63', '#02EFF0', '#8D999D'];
 

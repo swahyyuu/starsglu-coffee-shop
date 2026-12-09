@@ -23,7 +23,13 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     page,
   }) => {
     const consoleErrors: string[] = [];
+    const unexpected404s: string[] = [];
     page.on('pageerror', (err) => consoleErrors.push(err.message));
+    page.on('response', (res) => {
+      if (res.status() === 404) {
+        unexpected404s.push(`${res.status()} ${res.url()}`);
+      }
+    });
 
     const admin = new AdminPagesPom(page);
     await loginAsAdmin(page);
@@ -69,6 +75,24 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await productDialog.getByLabel('Product Name').fill('Caramel Cold Brew');
     await productDialog.getByLabel('Base Price (IDR)').fill('36000');
     await productDialog.getByLabel('Description').fill('Slow-steeped cold brew with salted caramel.');
+
+    // Item #5: Add Option Group initializes empty value with placeholder + enforces required validation
+    await productDialog.getByRole('button', { name: /Add Option Group/i }).click();
+    const groupNameInput = productDialog.getByLabel('Option group name').first();
+    const optionNameInput = productDialog.getByLabel('Option choice name').first();
+    await expect(groupNameInput).toHaveValue('');
+    await expect(groupNameInput).toHaveAttribute('placeholder', 'e.g., Temperature, Sweetness, Size');
+    await expect(optionNameInput).toHaveValue('');
+    await expect(optionNameInput).toHaveAttribute('placeholder', 'e.g., Hot, Iced, Less Sugar');
+
+    await productDialog.getByRole('button', { name: 'Save Product', exact: true }).click();
+    await expect(productDialog).toContainText('Option group #1 name is required.');
+
+    await groupNameInput.fill('Sweetness');
+    await productDialog.getByRole('button', { name: 'Save Product', exact: true }).click();
+    await expect(productDialog).toContainText('All option choice labels in "Sweetness" are required.');
+
+    await optionNameInput.fill('Less Sugar');
     await productDialog.getByRole('button', { name: 'Save Product', exact: true }).click();
     await expect(productDialog).toBeHidden();
     await expect(page.getByTestId('product-row-Caramel Cold Brew')).toBeVisible();
@@ -108,15 +132,27 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     const orderDialog = page.getByRole('dialog');
     await expect(orderDialog).toContainText('ORDER_EDITED_BY_CASHIER');
     await expect(orderDialog).toContainText('PAYMENT_VERIFIED');
+    // Item #16: Human-readable chronological timeline (no raw JSON blob dumps)
+    await expect(orderDialog).toContainText(/Cashier edited unpaid order|Status transition: WAITING_PAYMENT -> PAID/i);
+    await expect(orderDialog).not.toContainText('"beforeSnapshot"');
+    await expect(orderDialog).not.toContainText('Meta: {');
     await page.keyboard.press('Escape');
     await expect(orderDialog).toBeHidden();
 
     expect(consoleErrors).toEqual([]);
+    expect(unexpected404s).toEqual([]);
   });
 
   test('@mock Journey 6 & 7: Sales PDF Export + Rounding Nominal, Universal /menu QR & Email-OTP Staff Onboarding + RBAC', async ({
     page,
   }) => {
+    const unexpected404s: string[] = [];
+    page.on('response', (res) => {
+      if (res.status() === 404) {
+        unexpected404s.push(`${res.status()} ${res.url()}`);
+      }
+    });
+
     const admin = new AdminPagesPom(page);
     await loginAsAdmin(page);
     await admin.expectDashboardLoaded();
@@ -137,13 +173,39 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await expect(page.getByTestId('pdf-export-history-table')).toContainText('MONTHLY');
     await expect(page.getByTestId('pdf-export-history-table')).toContainText('admin');
 
-    // Journey 7 (Tables & Universal /menu QR)
+    // Journey 7 (Tables & Universal /menu QR + Items #10 & #11: Delete & Auto Per-Table QR)
     await admin.navigateSidebar('Tables & QR');
     await expect(page).toHaveURL(/\/admin\/tables/);
     const origin = new URL(page.url()).origin;
     await admin.expectUniversalQrTarget(origin);
     await expect(page.getByTestId('table-card-T01').locator('svg[role="img"]')).toBeVisible();
     await expect(page.getByTestId('table-card-COUNTER')).toBeVisible();
+
+    await page.getByRole('button', { name: /Add Table/i }).click();
+    await page.getByLabel('Table Code').fill('T21');
+    await page.getByRole('button', { name: 'Save Table', exact: true }).click();
+    const qrModal = page.getByTestId('table-qr-modal');
+    await expect(qrModal).toBeVisible();
+    await expect(qrModal).toContainText(`${origin}/menu?table=T21`);
+    await expect(qrModal.locator('svg[role="img"]')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Download QR SVG', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(qrModal).toBeHidden();
+    await expect(page.getByTestId('table-card-T21')).toBeVisible();
+
+    // Unused table T21 can be deleted cleanly
+    await page.getByRole('button', { name: 'Delete table T21', exact: true }).click();
+    await expect(page.getByTestId('delete-table-modal')).toBeVisible();
+    await page.getByRole('button', { name: 'Confirm Delete', exact: true }).click();
+    await expect(page.getByTestId('table-card-T21')).toHaveCount(0);
+
+    // Used table T04 with historical orders returns 409 TABLE_HAS_ORDERS instructing staff to Deactivate
+    await page.getByRole('button', { name: 'Delete table T04', exact: true }).click();
+    await expect(page.getByTestId('delete-table-modal')).toBeVisible();
+    await page.getByRole('button', { name: 'Confirm Delete', exact: true }).click();
+    await expect(page.getByTestId('delete-table-modal')).toContainText(/Deactivate/i);
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.getByTestId('table-card-T04')).toBeVisible();
 
     // Journey 7 (Staff Email-OTP Onboarding + Password Complexity + Self-Deactivation Guard)
     await admin.navigateSidebar('Staff');
@@ -194,6 +256,20 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await expect(page.getByRole('dialog')).toBeHidden();
     await expect(page.getByTestId('staff-row-bima_pos')).toContainText('Active');
     await expect(page.getByTestId('staff-audit-log')).toContainText('STAFF_EMAIL_OTP_VERIFIED');
+
+    // Item #15: Reset Password input keeps focus smoothly when typing character-by-character
+    await page.getByTestId('staff-reset-password-cashier').click();
+    const resetPwdInput = page.locator('#reset-pwd-input');
+    await expect(resetPwdInput).toBeVisible();
+    await resetPwdInput.click();
+    await resetPwdInput.pressSequentially('S');
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe('reset-pwd-input');
+    await resetPwdInput.pressSequentially('tarsGlu#2026');
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe('reset-pwd-input');
+    await expect(resetPwdInput).toHaveValue('StarsGlu#2026');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(resetPwdInput).toBeHidden();
+    expect(unexpected404s).toEqual([]);
   });
 
   test('@mock WCAG 2.1 AA axe-core check across all 7 /admin/* routes has 0 critical/serious violations', async ({

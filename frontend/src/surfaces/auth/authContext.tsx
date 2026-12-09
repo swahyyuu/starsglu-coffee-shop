@@ -1,7 +1,5 @@
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -16,19 +14,7 @@ import {
   setSessionIdleTimeoutHandler,
 } from '../../shared/apiClient';
 import { Button, Modal } from '../../shared/components';
-
-export interface AuthContextValue {
-  user: StaffUserDto | null;
-  loading: boolean;
-  loggedOutExplicitly: boolean;
-  timedOutReason: boolean;
-  login: (username: string, password: string) => Promise<StaffUserDto>;
-  logout: () => Promise<void>;
-  refresh: () => Promise<void>;
-  staySignedIn: () => Promise<void>;
-}
-
-const AuthContext = createContext<AuthContextValue | null>(null);
+import { AuthContext, type AuthContextValue } from './useAuth';
 
 function parsePositiveSeconds(raw: unknown, fallback: number): number {
   const num = Number(raw);
@@ -305,12 +291,4 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       </Modal>
     </AuthContext.Provider>
   );
-}
-
-export function useAuth(): AuthContextValue {
-  const ctx = useContext(AuthContext);
-  if (!ctx) {
-    throw new Error('useAuth must be used inside AuthProvider');
-  }
-  return ctx;
 }

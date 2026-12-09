@@ -185,6 +185,13 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     browser,
     page,
   }) => {
+    const unexpected404s: string[] = [];
+    page.on('response', (res) => {
+      if (res.status() === 404) {
+        unexpected404s.push(`${res.status()} ${res.url()}`);
+      }
+    });
+
     const runSuffix = Date.now().toString(36).slice(-5);
     const createdProductName = `Cold Brew Live ${runSuffix}`;
     const staffUsername = `pos_${runSuffix}`;
@@ -245,6 +252,8 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
       const orderAuditDialog = page.getByRole('dialog');
       await expect(orderAuditDialog).toContainText('ORDER_EDITED_BY_CASHIER');
       await expect(orderAuditDialog).toContainText('PAYMENT_VERIFIED');
+      await expect(orderAuditDialog).toContainText(/Status transition: WAITING_PAYMENT -> PAID/i);
+      await expect(orderAuditDialog).not.toContainText('Meta: {');
       await page.keyboard.press('Escape');
       await expect(orderAuditDialog).toBeHidden();
     }
@@ -273,14 +282,40 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await expect(page.getByTestId('pdf-export-history-table')).toContainText('MONTHLY');
     await expect(page.getByTestId('pdf-export-history-table')).toContainText('admin');
 
-    // === Journey 7: Tables QR + Mailpit Email-OTP Staff Onboarding + RBAC 403 + Deactivation 401 ===
+    // === Journey 7: Tables QR + Delete + Mailpit Email-OTP Staff Onboarding + RBAC 403 + Deactivation 401 ===
     await admin.navigateSidebar('Tables & QR');
     await expect(page).toHaveURL(/\/admin\/tables/);
     const origin = new URL(page.url()).origin;
     await admin.expectUniversalQrTarget(origin);
 
+    const liveTableCode = `L${runSuffix.toUpperCase().slice(0, 5)}`;
+    await page.getByRole('button', { name: /Add Table/i }).click();
+    await page.getByLabel('Table Code').fill(liveTableCode);
+    await page.getByRole('button', { name: 'Save Table', exact: true }).click();
+    const liveQrModal = page.getByTestId('table-qr-modal');
+    await expect(liveQrModal).toBeVisible();
+    await expect(liveQrModal).toContainText(`${origin}/menu?table=${liveTableCode}`);
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(liveQrModal).toBeHidden();
+
+    // Delete newly created unused table cleanly
+    await page.getByRole('button', { name: `Delete table ${liveTableCode}`, exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm Delete', exact: true }).click();
+    await expect(page.getByTestId(`table-card-${liveTableCode}`)).toHaveCount(0);
+
     await admin.navigateSidebar('Staff');
     await expect(page).toHaveURL(/\/admin\/staff/);
+    // Item #15: Reset Password input keeps focus smoothly while typing
+    await page.getByTestId('staff-reset-password-cashier').click();
+    const resetPwdInput = page.locator('#reset-pwd-input');
+    await expect(resetPwdInput).toBeVisible();
+    await resetPwdInput.click();
+    await resetPwdInput.pressSequentially('S');
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe('reset-pwd-input');
+    await resetPwdInput.pressSequentially('tarsGlu#2026');
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe('reset-pwd-input');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(resetPwdInput).toBeHidden();
     await admin.openAddStaffModal();
     await admin.fillStaffStep1({
       email: staffEmail,
@@ -300,6 +335,8 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await admin.submitOtpCode(otpCode);
     await expect(page.getByRole('dialog')).toBeHidden();
     await expect(page.getByTestId(`staff-row-${staffUsername}`)).toContainText('Active');
+    await expect(page.getByTestId('staff-audit-log')).toContainText('STAFF_EMAIL_OTP_VERIFIED');
+    expect(unexpected404s).toEqual([]);
 
     // Verify ADMIN cannot modify DEVELOPER controls on /admin/staff and is blocked from /cashier/*
     await expect(page.getByTestId('staff-toggle-status-developer')).toBeDisabled();

@@ -12,6 +12,7 @@ import {
   uuidSchema,
   validatePasswordStrength,
   verifyOtpRequestSchema,
+  type StaffAuditLogDto,
   type StaffUserDto,
 } from '@starsglu/contracts';
 import { withTransaction } from '../../infra/db.js';
@@ -79,6 +80,65 @@ function otpKeys(userId: string) {
     attemptsKey: `staff:otp:attempts:${userId}`,
     cooldownKey: `staff:otp:cooldown:${userId}`,
   };
+}
+
+interface StaffAuditRow {
+  id: string;
+  staff_id: string;
+  target_username: string;
+  actor_user_id: string | null;
+  actor_username: string;
+  actor_role: string;
+  action: string;
+  summary: string;
+  created_at: Date | string;
+}
+
+async function recordStaffAuditLog(
+  db: Pick<Pool, 'query'>,
+  params: {
+    staffId: string;
+    targetUsername: string;
+    actor: StaffUserDto;
+    action: string;
+    summary: string;
+  },
+): Promise<void> {
+  await db.query(
+    `INSERT INTO staff_audit_logs (
+       staff_id, target_username, actor_user_id, actor_username, actor_role, action, summary
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [
+      params.staffId,
+      params.targetUsername,
+      params.actor.id,
+      params.actor.username,
+      params.actor.role,
+      params.action,
+      params.summary,
+    ],
+  );
+}
+
+export async function listStaffAuditLogs(pool: Pool): Promise<StaffAuditLogDto[]> {
+  const result = await pool.query<StaffAuditRow>(
+    `SELECT id, staff_id, target_username, actor_user_id, actor_username, actor_role, action, summary, created_at
+     FROM staff_audit_logs
+     ORDER BY created_at DESC
+     LIMIT 200`,
+  );
+  return result.rows.map((row) => ({
+    id: row.id,
+    staff_id: row.staff_id,
+    target_username: row.target_username,
+    actor_user_id: row.actor_user_id,
+    actor_username: row.actor_username,
+    actor_role: row.actor_role,
+    action: row.action,
+    summary: row.summary,
+    created_at:
+      row.created_at instanceof Date ? row.created_at.toISOString() : new Date(row.created_at).toISOString(),
+  }));
 }
 
 export async function listStaffUsers(pool: Pool): Promise<StaffUserDto[]> {
@@ -161,6 +221,13 @@ export async function createStaffUser(
       await redis.set(keys.cooldownKey, '1', 'EX', STAFF_OTP_RESEND_COOLDOWN_SECONDS);
 
       await mailer.sendStaffOtpEmail(row.email, row.username, otp);
+      await recordStaffAuditLog(client, {
+        staffId: row.id,
+        targetUsername: row.username,
+        actor,
+        action: 'STAFF_CREATED_PENDING_OTP',
+        summary: `Created ${row.role} account ${row.username} (${row.email}); dispatched 6-digit Email OTP.`,
+      });
       return mapStaffUserRow(row);
     });
 
@@ -246,6 +313,13 @@ export async function verifyStaffOtp(
   );
 
   await redis.del(keys.hashKey, keys.attemptsKey, keys.cooldownKey);
+  await recordStaffAuditLog(pool, {
+    staffId,
+    targetUsername: userRow.username,
+    actor,
+    action: 'STAFF_EMAIL_OTP_VERIFIED',
+    summary: `Verified Email OTP for ${userRow.username}; status set to ACTIVE.`,
+  });
   return mapStaffUserRow(updated.rows[0]!);
 }
 
@@ -296,6 +370,13 @@ export async function resendStaffOtp(
   await redis.set(keys.cooldownKey, '1', 'EX', STAFF_OTP_RESEND_COOLDOWN_SECONDS);
 
   await mailer.sendStaffOtpEmail(userRow.email, userRow.username, otp);
+  await recordStaffAuditLog(pool, {
+    staffId,
+    targetUsername: userRow.username,
+    actor,
+    action: 'STAFF_OTP_RESENT',
+    summary: `Re-sent 6-digit Email OTP to ${userRow.email}.`,
+  });
   return { sent: true, cooldown_seconds: STAFF_OTP_RESEND_COOLDOWN_SECONDS };
 }
 
@@ -329,8 +410,8 @@ export async function resetStaffPassword(
     );
   }
 
-  const existing = await pool.query<Pick<StaffUserRow, 'id' | 'role'>>(
-    `SELECT id, role FROM staff_users WHERE id = $1`,
+  const existing = await pool.query<Pick<StaffUserRow, 'id' | 'username' | 'role'>>(
+    `SELECT id, username, role FROM staff_users WHERE id = $1`,
     [staffId],
   );
   const target = existing.rows[0];
@@ -346,6 +427,13 @@ export async function resetStaffPassword(
   );
 
   await revokeAllUserSessions(redis, staffId);
+  await recordStaffAuditLog(pool, {
+    staffId,
+    targetUsername: target.username,
+    actor,
+    action: 'STAFF_PASSWORD_RESET',
+    summary: `Reset password for ${target.username} (${target.role}).`,
+  });
   return { ok: true };
 }
 
@@ -402,6 +490,14 @@ export async function updateStaffStatus(
     await revokeAllUserSessions(redis, staffId);
   }
 
+  await recordStaffAuditLog(pool, {
+    staffId,
+    targetUsername: existing.username,
+    actor,
+    action: 'STAFF_STATUS_CHANGED',
+    summary: `Updated ${existing.username} status from ${existing.status} to ${parsed.data.status}.`,
+  });
+
   return mapStaffUserRow(updated.rows[0]!);
 }
 
@@ -448,6 +544,14 @@ export async function updateStaffRole(
      RETURNING id, username, email, phone_number, full_name, role, status, email_verified_at, created_at`,
     [parsed.data.role, staffId],
   );
+
+  await recordStaffAuditLog(pool, {
+    staffId,
+    targetUsername: existing.username,
+    actor,
+    action: 'STAFF_ROLE_CHANGED',
+    summary: `Changed ${existing.username} role from ${existing.role} to ${parsed.data.role}.`,
+  });
 
   return mapStaffUserRow(updated.rows[0]!);
 }

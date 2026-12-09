@@ -19,6 +19,7 @@ const EXPECTED_TABLES = [
   'product_audit_logs',
   'sales_report_export_logs',
   'store_settings',
+  'staff_audit_logs',
 ] as const;
 
 describe('PostgreSQL schema migration and deterministic seed (US-08)', () => {
@@ -48,9 +49,9 @@ describe('PostgreSQL schema migration and deterministic seed (US-08)', () => {
     }
 
     const migrationRows = await pool.query<{ filename: string }>(
-      `SELECT filename FROM schema_migrations WHERE filename IN ('001_init.sql', '002_stage25_delta.sql') ORDER BY filename`,
+      `SELECT filename FROM schema_migrations WHERE filename IN ('001_init.sql', '002_stage25_delta.sql', '003_staff_audit_logs.sql') ORDER BY filename`,
     );
-    expect(migrationRows.rowCount).toBe(2);
+    expect(migrationRows.rowCount).toBe(3);
 
     const settingsRes = await pool.query<{ id: number; service_charge_idr: number }>(
       `SELECT id, service_charge_idr FROM store_settings WHERE id = 1`,

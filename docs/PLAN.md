@@ -1083,9 +1083,9 @@ Locked V1.1 business rules shared across all Stage 2.5 batches:
 - [x] **14.** Cashier POS & thermal receipt Service Charge, Tax Payable & `SGC-XXXXXX` updates
 - [x] **QA Batch 2.5C Items (`#1, #2, #3, #4, #13, #17`):** Walk-in `Take Away` (`TAKE_AWAY`) destination, unified 6-char `SGC-XXXXXX` code, Paid-only simplified thermal receipt, right-pane reset on tab/view switch, removal of redundant `+ Walk-In` detail button, and strict canonical URL guard + search reset on refresh
 
-### Batch 2.5D — Admin Financial Reports, Audit Polish & Regression Gate *(Pending)*
-- [ ] **Item #10 (Carryover from 2.5B):** Admin Tables delete/remove + auto per-table QR on Add Table
-- [ ] **15.** Admin Dashboard & Sales Net Shop Revenue vs Government Tax Payable reconciliation (plus Admin Reset Password focus, Add Option Group placeholder, and human-readable Order Audit formatting)
-- [ ] **16.** Admin Sales PDF export reconciliation updates
-- [ ] **17.** `DEVELOPER` audit/system view polish & staff edit audit coverage
-- [ ] **18.** Full Stage 2.5 Playwright `@live` + `@mock` + `axe-core` + Graphify regression gate
+### Batch 2.5D — Admin Financial Reports, Audit Polish & Regression Gate *(Complete)*
+- [x] **Item #10 & #11 (Carryover from 2.5B):** Admin Tables delete/remove (`DELETE /api/v1/admin/tables/:id`, `409 TABLE_HAS_ORDERS`) + auto per-table QR (`/menu?table=<code>`) on Add Table
+- [x] **15.** Admin Dashboard & Sales Net Shop Revenue vs Government Tax Payable reconciliation (plus Admin Reset Password focus-jump fix `#15`, Add Option Group blank placeholder & validation `#5`, and human-readable Order Audit formatting `#16`)
+- [x] **16.** Admin Sales PDF export reconciliation updates
+- [x] **17.** `DEVELOPER` audit/system view polish & staff edit audit coverage (`003_staff_audit_logs.sql`, `GET /api/v1/admin/staff/audit`, `0` console `404`s)
+- [x] **18.** Full Stage 2.5 Playwright `@live` (`8/8`) + `@mock` (`44/44`) + `axe-core` WCAG 2.1 AA + incremental `/graphify` zero-cycle gate (`0` cycles, `0` boundary violations) + `/ponytail-audit` & `AGENTS.md` sync

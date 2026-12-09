@@ -14,7 +14,7 @@ import {
 import { apiFetch } from '../../shared/apiClient';
 import { Button, EmptyState, ErrorBanner, Modal, Skeleton, StatusPill } from '../../shared/components';
 import { AdminShell } from '../../shared/shells';
-import { useAuth } from '../auth/authContext';
+import { useAuth } from '../auth/useAuth';
 
 export function AdminCouponsPage() {
   const { user, logout } = useAuth();

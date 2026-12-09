@@ -129,12 +129,11 @@ export function ProductFormModal({
       ...prev,
       {
         id: crypto.randomUUID(),
-        name: 'Temperature',
+        name: '',
         selection_type: 'SINGLE',
         is_required: true,
         options: [
-          { id: crypto.randomUUID(), name: 'Hot', price_delta_idr: '0', is_available: true },
-          { id: crypto.randomUUID(), name: 'Iced', price_delta_idr: '0', is_available: true },
+          { id: crypto.randomUUID(), name: '', price_delta_idr: '0', is_available: true },
         ],
       },
     ]);
@@ -192,30 +191,43 @@ export function ProductFormModal({
       return;
     }
 
+    for (let idx = 0; idx < optionGroups.length; idx += 1) {
+      const group = optionGroups[idx]!;
+      const groupLabel = group.name.trim();
+      if (!groupLabel) {
+        setValidationError(`Option group #${idx + 1} name is required.`);
+        return;
+      }
+      if (group.options.length === 0) {
+        setValidationError(`Option group "${groupLabel}" must include at least one choice.`);
+        return;
+      }
+      if (group.options.some((opt) => !opt.name.trim())) {
+        setValidationError(`All option choice labels in "${groupLabel}" are required.`);
+        return;
+      }
+    }
+
     const tempProductId = editingProduct?.id ?? crypto.randomUUID();
-    const normalizedGroups: ProductDto['option_groups'] = optionGroups
-      .filter((g) => g.name.trim().length > 0)
-      .map((g, gIdx) => ({
-        id: g.id,
-        product_id: tempProductId,
-        name: g.name.trim(),
-        selection_type: g.selection_type,
-        is_required: g.is_required,
-        display_order: gIdx + 1,
-        options: g.options
-          .filter((o) => o.name.trim().length > 0)
-          .map((o, oIdx) => {
-            const delta = Number.parseInt(o.price_delta_idr || '0', 10);
-            return {
-              id: o.id,
-              group_id: g.id,
-              name: o.name.trim(),
-              price_delta_idr: Number.isSafeInteger(delta) && delta >= 0 ? delta : 0,
-              is_available: o.is_available,
-              display_order: oIdx + 1,
-            };
-          }),
-      }));
+    const normalizedGroups: ProductDto['option_groups'] = optionGroups.map((g, gIdx) => ({
+      id: g.id,
+      product_id: tempProductId,
+      name: g.name.trim(),
+      selection_type: g.selection_type,
+      is_required: g.is_required,
+      display_order: gIdx + 1,
+      options: g.options.map((o, oIdx) => {
+        const delta = Number.parseInt(o.price_delta_idr || '0', 10);
+        return {
+          id: o.id,
+          group_id: g.id,
+          name: o.name.trim(),
+          price_delta_idr: Number.isSafeInteger(delta) && delta >= 0 ? delta : 0,
+          is_available: o.is_available,
+          display_order: oIdx + 1,
+        };
+      }),
+    }));
 
     await onSubmit({
       category_id: categoryId,
@@ -418,8 +430,8 @@ export function ProductFormModal({
                           prev.map((g) => (g.id === group.id ? { ...g, name: e.target.value } : g)),
                         )
                       }
-                      placeholder="Group name (e.g. Cup Size)"
-                      className="flex-1 min-w-[140px] h-[36px] px-2.5 rounded-sm border border-border-strong text-xs"
+                      placeholder="e.g., Temperature, Sweetness, Size"
+                      className="flex-1 min-w-[140px] h-[36px] px-2.5 rounded-sm border border-border-strong text-xs placeholder:text-text-muted"
                     />
                     <select
                       aria-label="Selection type"
@@ -454,7 +466,7 @@ export function ProductFormModal({
                     </label>
                     <button
                       type="button"
-                      aria-label={`Remove option group ${group.name}`}
+                      aria-label={`Remove option group ${group.name.trim() || 'item'}`}
                       onClick={() => handleRemoveGroup(group.id)}
                       className="inline-flex items-center justify-center w-8 h-8 rounded-sm text-status-danger-text hover:bg-status-danger-bg cursor-pointer"
                     >
@@ -483,8 +495,8 @@ export function ProductFormModal({
                               ),
                             )
                           }
-                          placeholder="Option (e.g. Large)"
-                          className="flex-1 h-[34px] px-2.5 rounded-sm border border-border-strong text-xs"
+                          placeholder="e.g., Hot, Iced, Less Sugar"
+                          className="flex-1 h-[34px] px-2.5 rounded-sm border border-border-strong text-xs placeholder:text-text-muted"
                         />
                         <input
                           type="number"

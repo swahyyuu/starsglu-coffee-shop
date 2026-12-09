@@ -9,7 +9,7 @@ import {
 import { apiFetch } from '../../shared/apiClient';
 import { Button, EmptyState, ErrorBanner, Skeleton, StatusPill } from '../../shared/components';
 import { AdminShell } from '../../shared/shells';
-import { useAuth } from '../auth/authContext';
+import { useAuth } from '../auth/useAuth';
 import { AuditDrawer, type AuditTimelineEntry } from './AuditDrawer';
 import { ProductFormModal, type ProductFormSubmitPayload } from './ProductFormModal';
 

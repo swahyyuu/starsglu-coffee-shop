@@ -538,6 +538,13 @@ export const handlers = [
     if (!body.name || !body.category_id || typeof body.price_idr !== 'number' || body.price_idr < 1000) {
       return jsonError(400, 'INVALID_PRODUCT', 'Product name, category, and price >= Rp 1.000 are required.');
     }
+    if (Array.isArray(body.option_groups)) {
+      for (const group of body.option_groups) {
+        if (!group.name?.trim() || !Array.isArray(group.options) || group.options.length === 0 || group.options.some((opt) => !opt.name?.trim())) {
+          return jsonError(400, 'INVALID_PRODUCT', 'Option group names and option labels cannot be blank.');
+        }
+      }
+    }
     const category = db.categories.find((c) => c.id === body.category_id);
     const product: ProductDto = {
       id: crypto.randomUUID(),
@@ -575,6 +582,13 @@ export const handlers = [
     if (!product) return jsonError(404, 'PRODUCT_NOT_FOUND', 'Product not found');
 
     const body = (await request.json().catch(() => ({}))) as Partial<ProductDto>;
+    if (Array.isArray(body.option_groups)) {
+      for (const group of body.option_groups) {
+        if (!group.name?.trim() || !Array.isArray(group.options) || group.options.length === 0 || group.options.some((opt) => !opt.name?.trim())) {
+          return jsonError(400, 'INVALID_PRODUCT', 'Option group names and option labels cannot be blank.');
+        }
+      }
+    }
     const before = {
       name: product.name,
       price_idr: product.price_idr,
@@ -833,9 +847,14 @@ export const handlers = [
   http.get('/api/v1/admin/tables', () => {
     const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;
+    const baseMenuUrl = `${window.location.origin}/menu`;
     return HttpResponse.json({
-      tables: getMockDb().tables,
-      universal_qr_target: `${window.location.origin}/menu`,
+      tables: getMockDb().tables.map((t) =>
+        t.table_code === 'COUNTER' || t.table_code === 'TAKE_AWAY'
+          ? t
+          : { ...t, qr_target: `${baseMenuUrl}?table=${encodeURIComponent(t.table_code)}` },
+      ),
+      universal_qr_target: baseMenuUrl,
     });
   }),
 
@@ -860,7 +879,12 @@ export const handlers = [
       is_active: body.is_active ?? true,
     };
     db.tables.push(created);
-    return HttpResponse.json(created, { status: 201 });
+    return HttpResponse.json(
+      code === 'COUNTER' || code === 'TAKE_AWAY'
+        ? created
+        : { ...created, qr_target: `${window.location.origin}/menu?table=${encodeURIComponent(code)}` },
+      { status: 201 },
+    );
   }),
 
   http.put('/api/v1/admin/tables/:id', async ({ params, request }) => {
@@ -895,6 +919,32 @@ export const handlers = [
     const body = (await request.json().catch(() => ({}))) as { is_active?: boolean };
     if (typeof body.is_active === 'boolean') table.is_active = body.is_active;
     return HttpResponse.json(table);
+  }),
+
+  http.delete('/api/v1/admin/tables/:id', ({ params }) => {
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
+    if ('response' in auth) return auth.response;
+    const db = getMockDb();
+    const idx = db.tables.findIndex((t) => t.id === String(params.id));
+    if (idx === -1) return jsonError(404, 'TABLE_NOT_FOUND', 'Table not found');
+    const table = db.tables[idx]!;
+    if (table.table_code === 'COUNTER' || table.table_code === 'TAKE_AWAY') {
+      return jsonError(409, 'CANNOT_DELETE_SYSTEM_TABLE', `System destination ${table.table_code} cannot be deleted.`);
+    }
+    const orderCount = db.orders.filter((o) => o.table_code === table.table_code).length;
+    if (orderCount > 0) {
+      return jsonError(
+        409,
+        'TABLE_HAS_ORDERS',
+        `Table ${table.table_code} is referenced by ${orderCount} historical order(s) and cannot be deleted. Deactivate it instead to preserve order integrity.`,
+      );
+    }
+    db.tables.splice(idx, 1);
+    return HttpResponse.json({
+      deleted: true,
+      id: table.id,
+      table_code: table.table_code,
+    });
   }),
 
   http.get('/api/v1/admin/staff', () => {

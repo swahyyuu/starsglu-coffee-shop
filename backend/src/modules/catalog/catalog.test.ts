@@ -373,6 +373,7 @@ describe('Catalog CRUD, Tables Registry, MinIO Image Upload & Product Audit (US-
     const created = (await createRes.json()) as TableDto;
     createdTableIds.push(created.id);
     expect(created.table_code).toBe(testCode);
+    expect(created.qr_target).toMatch(new RegExp(`/menu\\?table=${testCode}$`));
 
     // Duplicate table returns 409 TABLE_EXISTS
     const dupRes = await fetch(`${baseUrl}/api/v1/admin/tables`, {
@@ -409,5 +410,93 @@ describe('Catalog CRUD, Tables Registry, MinIO Image Upload & Product Audit (US-
     const putBody = (await putRes.json()) as TableDto;
     expect(putBody.table_code).toBe(renamedCode);
     expect(putBody.is_active).toBe(true);
+
+    // Unused table (0 historical orders) can be permanently deleted
+    const deleteUnusedRes = await fetch(`${baseUrl}/api/v1/admin/tables/${created.id}`, {
+      method: 'DELETE',
+      headers: { cookie: adminCookie },
+    });
+    expect(deleteUnusedRes.status).toBe(200);
+    const deletedBody = (await deleteUnusedRes.json()) as {
+      deleted: boolean;
+      id: string;
+      table_code: string;
+    };
+    expect(deletedBody).toEqual({
+      deleted: true,
+      id: created.id,
+      table_code: renamedCode,
+    });
+
+    // Table referenced by historical orders (seeded T01) returns 409 TABLE_HAS_ORDERS
+    const t01 = listBody.tables.find((t) => t.table_code === 'T01');
+    assert.ok(t01, 'Expected T01 in tables');
+    const deleteUsedRes = await fetch(`${baseUrl}/api/v1/admin/tables/${t01.id}`, {
+      method: 'DELETE',
+      headers: { cookie: adminCookie },
+    });
+    expect(deleteUsedRes.status).toBe(409);
+    const usedErr = (await deleteUsedRes.json()) as { error: { code: string; message: string } };
+    expect(usedErr.error.code).toBe('TABLE_HAS_ORDERS');
+    expect(usedErr.error.message).toMatch(/Deactivate/i);
+
+    // System destination COUNTER cannot be deleted
+    const counter = listBody.tables.find((t) => t.table_code === 'COUNTER');
+    assert.ok(counter, 'Expected COUNTER in tables');
+    const deleteCounterRes = await fetch(`${baseUrl}/api/v1/admin/tables/${counter.id}`, {
+      method: 'DELETE',
+      headers: { cookie: adminCookie },
+    });
+    expect(deleteCounterRes.status).toBe(409);
+  });
+
+  it('rejects creating a product with blank option group name or empty option choices', async () => {
+    const menuRes = await fetch(`${baseUrl}/api/v1/admin/products`, {
+      headers: { cookie: adminCookie },
+    });
+    const menuData = (await menuRes.json()) as { categories: CategoryDto[] };
+    const categoryId = menuData.categories[0]!.id;
+
+    const blankGroupRes = await fetch(`${baseUrl}/api/v1/admin/products`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({
+        category_id: categoryId,
+        name: 'Invalid Blank Group Product',
+        description: 'Should fail validation',
+        price_idr: 25000,
+        is_available: true,
+        option_groups: [
+          {
+            name: '   ',
+            selection_type: 'SINGLE',
+            is_required: true,
+            options: [{ name: 'Hot', price_delta_idr: 0, is_available: true }],
+          },
+        ],
+      }),
+    });
+    expect(blankGroupRes.status).toBe(400);
+
+    const emptyOptionsRes = await fetch(`${baseUrl}/api/v1/admin/products`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({
+        category_id: categoryId,
+        name: 'Invalid Empty Choices Product',
+        description: 'Should fail validation',
+        price_idr: 25000,
+        is_available: true,
+        option_groups: [
+          {
+            name: 'Sweetness',
+            selection_type: 'SINGLE',
+            is_required: true,
+            options: [],
+          },
+        ],
+      }),
+    });
+    expect(emptyOptionsRes.status).toBe(400);
   });
 });

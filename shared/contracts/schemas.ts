@@ -136,8 +136,23 @@ export const tableDtoSchema = z.object({
   id: uuidSchema,
   table_code: z.string().regex(TABLE_CODE_REGEX),
   is_active: z.boolean(),
+  qr_target: z.string().optional(),
 });
 export type TableDto = z.infer<typeof tableDtoSchema>;
+
+export const adminTablesResponseSchema = z.object({
+  tables: z.array(tableDtoSchema),
+  universal_qr_url: z.string().optional(),
+  universal_qr_target: z.string(),
+});
+export type AdminTablesResponse = z.infer<typeof adminTablesResponseSchema>;
+
+export const deleteTableResponseSchema = z.object({
+  deleted: z.literal(true),
+  id: uuidSchema,
+  table_code: z.string().regex(TABLE_CODE_REGEX),
+});
+export type DeleteTableResponse = z.infer<typeof deleteTableResponseSchema>;
 
 export const menuResponseSchema = z.object({
   categories: z.array(categoryDtoSchema),
@@ -451,6 +466,19 @@ export const salesExportLogDtoSchema = z.object({
   exported_at: z.string(),
 });
 export type SalesExportLogDto = z.infer<typeof salesExportLogDtoSchema>;
+
+export const staffAuditLogDtoSchema = z.object({
+  id: uuidSchema,
+  staff_id: uuidSchema,
+  target_username: z.string().min(1),
+  actor_user_id: uuidSchema.nullable(),
+  actor_username: z.string().min(1),
+  actor_role: z.string().min(1),
+  action: z.string().min(1),
+  summary: z.string().min(1),
+  created_at: z.string(),
+});
+export type StaffAuditLogDto = z.infer<typeof staffAuditLogDtoSchema>;
 
 // === Admin Dashboard & Sales ===
 export const revenueByCategoryItemSchema = z.object({

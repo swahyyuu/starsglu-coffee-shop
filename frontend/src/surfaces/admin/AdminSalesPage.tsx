@@ -11,7 +11,7 @@ import {
 import { apiFetch, apiFetchBlob } from '../../shared/apiClient';
 import { Button, EmptyState, ErrorBanner, Skeleton, StatusPill } from '../../shared/components';
 import { AdminShell } from '../../shared/shells';
-import { useAuth } from '../auth/authContext';
+import { useAuth } from '../auth/useAuth';
 
 const PERIOD_TABS: readonly { value: SalesPeriod; label: string }[] = [
   { value: 'TODAY', label: 'Today' },

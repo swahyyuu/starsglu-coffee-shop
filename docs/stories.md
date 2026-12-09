@@ -197,9 +197,9 @@
 14. [x] **Item #14 (Cashier POS & Thermal Receipt Updates):** Display Service Charge, separated Tax Payable, `TAKE_AWAY`, and `SGC-XXXXXX` on POS & thermal print view.
 - [x] **QA Batch 2.5C Items (`#1, #2, #3, #4, #13, #17`):** Walk-in `Take Away` (`TAKE_AWAY`) destination, unified 6-char `SGC-XXXXXX` code, Paid-only simplified thermal receipt, right-pane reset on tab/view switch, removal of redundant `+ Walk-In` detail button, and strict canonical URL guard + search reset on refresh.
 
-### Batch 2.5D — Admin Financial Reports, Audit Polish & Regression Gate *(Pending)*
-- [ ] **Item #10 (Carryover from 2.5B):** Admin Tables delete/remove + auto per-table QR on Add Table.
-15. [ ] **Item #15 (Admin Dashboard & Sales Net Revenue Reconciliation):** Update KPIs & charts for `Net Shop Revenue` (`Net Product Sales + Service Charge + Cash Rounding`) vs `Government Tax Payable` (plus Admin Reset Password focus, Add Option Group placeholder, and human-readable Order Audit formatting).
-16. [ ] **Item #16 (Admin Sales PDF Export Updates):** Mirror Service Charge, separated PB1 Tax Payable, and Net Shop Revenue in PDF exports.
-17. [ ] **Item #17 (System/Audit Polish):** Finalize `DEVELOPER`-only audit/system view polish and staff edit audit coverage.
-18. [ ] **Item #18 (Stage 2.5 Verification Gate):** Full Playwright `@live` + `@mock` + `axe-core` WCAG 2.1 AA + Graphify zero-cycle gate.
+### Batch 2.5D — Admin Financial Reports, Audit Polish & Regression Gate *(Complete)*
+- [x] **Item #10 & #11 (Carryover from 2.5B):** Admin Tables delete/remove (`DELETE /api/v1/admin/tables/:id`, `409 TABLE_HAS_ORDERS` guard) + auto per-table QR (`/menu?table=<code>`) on Add Table.
+15. [x] **Item #15 (Admin Dashboard & Sales Net Revenue Reconciliation):** Update KPIs & charts for `Net Shop Revenue` (`Net Product Sales + Service Charge + Cash Rounding`) vs `Government Tax Payable` (plus Admin Reset Password focus-jump fix `#15`, Add Option Group blank placeholder & validation `#5`, and human-readable Order Audit formatting `#16`).
+16. [x] **Item #16 (Admin Sales PDF Export Updates):** Mirror Service Charge, separated PB1 Tax Payable, and Net Shop Revenue in PDF exports.
+17. [x] **Item #17 (System/Audit Polish):** Finalize `DEVELOPER`-only audit/system view polish and staff edit audit coverage (`003_staff_audit_logs.sql` + `GET /api/v1/admin/staff/audit`, `0` console `404`s).
+18. [x] **Item #18 (Stage 2.5 Verification Gate):** Full Playwright `@live` (`8/8`) + `@mock` (`44/44`) + `axe-core` WCAG 2.1 AA (`0` critical/serious) + `40/40` backend integration + `13/13` unit tests + `0` lint warnings + incremental `/graphify` zero-cycle gate (`98` files, `733` nodes, `2131` edges, `0` cycles, `0` boundary violations).

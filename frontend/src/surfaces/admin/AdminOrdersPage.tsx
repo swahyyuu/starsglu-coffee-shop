@@ -10,8 +10,186 @@ import { apiFetch } from '../../shared/apiClient';
 import { Button, EmptyState, ErrorBanner, Skeleton, StatusPill } from '../../shared/components';
 import { formatDestination, isTableDestination } from '../../shared/destination';
 import { AdminShell } from '../../shared/shells';
-import { useAuth } from '../auth/authContext';
+import { useAuth } from '../auth/useAuth';
 import { AuditDrawer, type AuditTimelineEntry } from './AuditDrawer';
+
+interface SnapshotItem {
+  product_id?: string;
+  name?: string;
+  qty?: number;
+  line_subtotal_idr?: number;
+}
+
+function asString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
+}
+
+function asNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function formatDestLabel(code: unknown): string {
+  const raw = asString(code);
+  if (!raw) return 'Unspecified';
+  return isTableDestination(raw) ? `Table ${formatDestination(raw)}` : formatDestination(raw);
+}
+
+function formatPaymentLabel(method: unknown): string {
+  const raw = asString(method);
+  if (raw === 'QR') return 'QRIS';
+  if (raw === 'CASH') return 'Cash';
+  return raw ?? 'Unspecified';
+}
+
+function formatHumanOrderAudit(log: OrderAuditLogDto): { summary: string; details: string[] } {
+  const before = log.before_snapshot_json ?? {};
+  const after = log.after_snapshot_json ?? {};
+  const meta = log.metadata_json ?? {};
+
+  switch (log.action) {
+    case 'ORDER_CREATED': {
+      const code = asString(after.order_code);
+      const itemsCount = asNumber(after.items_count);
+      const total = asNumber(after.final_total_idr);
+      const source = asString(meta.source);
+      const dest = formatDestLabel(meta.table_code);
+      const method = formatPaymentLabel(meta.payment_method);
+      const coupon = asString(meta.coupon_code);
+      const originLabel = source === 'CASHIER_WALK_IN' ? 'Walk-in order created' : 'Customer order submitted';
+      const parts = [
+        code ? `${originLabel} (${code})` : originLabel,
+        `for ${dest}`,
+        `via ${method}`,
+      ];
+      const details: string[] = [];
+      if (itemsCount !== null) details.push(`Items: ${itemsCount} line(s)`);
+      if (total !== null) details.push(`Initial total: ${formatIdr(total)}`);
+      if (coupon) details.push(`Coupon applied: ${coupon}`);
+      return { summary: `${parts.join(' ')} (Status: WAITING_PAYMENT).`, details };
+    }
+
+    case 'ORDER_EDITED_BY_CASHIER': {
+      const details: string[] = [];
+      const beforeCust = asString(before.customer_name);
+      const afterCust = asString(after.customer_name);
+      if (beforeCust && afterCust && beforeCust !== afterCust) {
+        details.push(`Customer name: ${beforeCust} -> ${afterCust}`);
+      }
+
+      const beforeTable = asString(before.table_code);
+      const afterTable = asString(after.table_code);
+      if (beforeTable && afterTable && beforeTable !== afterTable) {
+        details.push(`Destination: ${formatDestLabel(beforeTable)} -> ${formatDestLabel(afterTable)}`);
+      }
+
+      const beforeItems = Array.isArray(before.items) ? (before.items as SnapshotItem[]) : [];
+      const afterItems = Array.isArray(after.items) ? (after.items as SnapshotItem[]) : [];
+      const beforeMap = new Map<string, SnapshotItem>();
+      for (const item of beforeItems) {
+        const key = item.product_id ?? item.name ?? '';
+        if (key) beforeMap.set(key, item);
+      }
+      const afterMap = new Map<string, SnapshotItem>();
+      for (const item of afterItems) {
+        const key = item.product_id ?? item.name ?? '';
+        if (key) afterMap.set(key, item);
+      }
+      for (const [key, bItem] of beforeMap.entries()) {
+        const aItem = afterMap.get(key);
+        const label = bItem.name ?? aItem?.name ?? 'Item';
+        if (!aItem) {
+          details.push(`Removed: ${bItem.qty ?? 1}× ${label}`);
+        } else if (bItem.qty !== aItem.qty) {
+          details.push(`Quantity changed: ${label} (${bItem.qty ?? 1}× -> ${aItem.qty ?? 1}×)`);
+        }
+      }
+      for (const [key, aItem] of afterMap.entries()) {
+        if (!beforeMap.has(key)) {
+          details.push(`Added: ${aItem.qty ?? 1}× ${aItem.name ?? 'Item'}`);
+        }
+      }
+
+      const beforeCoupon = asString(before.coupon_code);
+      const afterCoupon = asString(after.coupon_code);
+      const detachedReason = asString(meta.coupon_detached_reason);
+      if (detachedReason) {
+        details.push(detachedReason);
+      } else if (beforeCoupon !== afterCoupon) {
+        details.push(`Coupon: ${beforeCoupon ?? 'None'} -> ${afterCoupon ?? 'None'}`);
+      }
+
+      const beforeTotal = asNumber(before.final_total_idr);
+      const afterTotal = asNumber(after.final_total_idr);
+      if (beforeTotal !== null && afterTotal !== null && beforeTotal !== afterTotal) {
+        details.push(`Updated total: ${formatIdr(beforeTotal)} -> ${formatIdr(afterTotal)}`);
+      }
+
+      return {
+        summary: 'Cashier edited unpaid order details before payment settlement.',
+        details: details.length > 0 ? details : ['Order items and totals recalculated.'],
+      };
+    }
+
+    case 'PAYMENT_VERIFIED': {
+      const beforeStatus = asString(before.order_status) ?? 'WAITING_PAYMENT';
+      const afterStatus = asString(after.order_status) ?? 'PAID';
+      const method = formatPaymentLabel(meta.payment_method);
+      const total = asNumber(after.final_total_idr);
+      const rounding = asNumber(after.rounding_adjustment_idr);
+      const invoiceNo = asString(after.invoice_number);
+      const receiptCode = asString(after.receipt_lookup_code);
+      const cashReceived = asNumber(meta.cash_received_idr);
+      const cashChange = asNumber(meta.cash_change_idr);
+
+      const details: string[] = [];
+      if (invoiceNo) details.push(`Invoice: ${invoiceNo}`);
+      if (receiptCode) details.push(`Tracking ID: ${receiptCode}`);
+      if (rounding !== null && rounding > 0) details.push(`Dibuletin rounding: +${formatIdr(rounding)}`);
+      if (cashReceived !== null) {
+        details.push(
+          `Cash received: ${formatIdr(cashReceived)} · Change: ${formatIdr(cashChange ?? 0)}`,
+        );
+      }
+
+      return {
+        summary: `Status transition: ${beforeStatus} -> ${afterStatus}. Settled ${total !== null ? formatIdr(total) : ''} via ${method}.`,
+        details,
+      };
+    }
+
+    case 'ORDER_STATUS_CHANGED': {
+      const fromStatus = asString(before.order_status) ?? 'PREVIOUS';
+      const toStatus = asString(after.order_status) ?? 'UPDATED';
+      return {
+        summary: `Status transition: ${fromStatus} -> ${toStatus}.`,
+        details: [],
+      };
+    }
+
+    case 'ORDER_CANCELLED': {
+      const fromStatus = asString(before.order_status) ?? 'WAITING_PAYMENT';
+      const reason = asString(after.cancel_reason);
+      return {
+        summary: `Status transition: ${fromStatus} -> CANCELLED.`,
+        details: reason ? [`Reason: ${reason}`] : [],
+      };
+    }
+
+    case 'AUTO_CANCELLED_UNPAID_30M': {
+      return {
+        summary: 'Status transition: WAITING_PAYMENT -> CANCELLED automatically after 30-minute unpaid expiry.',
+        details: ['Any reserved coupon quota was automatically restored.'],
+      };
+    }
+
+    default: {
+      return {
+        summary: `Order event recorded: ${log.action.replace(/_/g, ' ').toLowerCase()}.`,
+        details: [],
+      };
+    }
+  }
+}
 
 export function AdminOrdersPage() {
   const { user, logout } = useAuth();
@@ -62,21 +240,23 @@ export function AdminOrdersPage() {
     try {
       const logs = await apiFetch<OrderAuditLogDto[]>(`/api/v1/admin/orders/${order.id}/audit`);
       setAuditEntries(
-        logs.map((l) => ({
-          id: l.id,
-          action: l.action,
-          actorLabel:
-            l.actor_type === 'SYSTEM'
-              ? 'System Worker'
-              : l.actor_type === 'GUEST'
-                ? 'Guest Customer'
-                : (l.actor_username ?? 'Staff'),
-          actorRole: l.actor_role ?? l.actor_type,
-          createdAt: l.created_at,
-          beforeSnapshot: l.before_snapshot_json,
-          afterSnapshot: l.after_snapshot_json,
-          metadata: l.metadata_json,
-        })),
+        logs.map((l) => {
+          const formatted = formatHumanOrderAudit(l);
+          return {
+            id: l.id,
+            action: l.action,
+            actorLabel:
+              l.actor_type === 'SYSTEM'
+                ? 'System Worker'
+                : l.actor_type === 'GUEST'
+                  ? 'Guest Customer'
+                  : (l.actor_username ?? 'Staff'),
+            actorRole: l.actor_role ?? l.actor_type,
+            createdAt: l.created_at,
+            summary: formatted.summary,
+            details: formatted.details,
+          };
+        }),
       );
     } catch (err) {
       setAuditError(err instanceof Error ? err.message : 'Unable to load order audit timeline.');

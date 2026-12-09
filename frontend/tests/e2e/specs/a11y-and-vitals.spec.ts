@@ -276,6 +276,7 @@ test.describe('Stage 1 Task 7 Gate: WCAG 2.1 AA, Core Web Vitals, Asset Hygiene 
     // Also scan Cashier POS at 1280x800 when running on desktop-chromium
     if (testInfo.project.name === 'desktop-chromium') {
       await page.setViewportSize({ width: 1280, height: 800 });
+      await page.waitForTimeout(200);
       await expectZeroCriticalOrSeriousA11y(page, '/cashier/orders@1280x800');
       await page.setViewportSize({ width: 1440, height: 900 });
     }

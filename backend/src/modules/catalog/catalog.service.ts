@@ -96,7 +96,9 @@ const optionGroupInputSchema = z.object({
   selection_type: z.enum(['SINGLE', 'MULTIPLE']),
   is_required: z.boolean().default(false),
   display_order: z.number().int().min(0).optional(),
-  options: z.array(optionInputSchema).default([]),
+  options: z
+    .array(optionInputSchema)
+    .min(1, 'Each option group must include at least one choice.'),
 });
 
 const createProductSchema = z.object({

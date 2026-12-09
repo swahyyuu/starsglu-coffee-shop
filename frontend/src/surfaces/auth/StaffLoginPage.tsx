@@ -4,19 +4,16 @@ import { ArrowLeft, Eye, EyeOff, Lock, User } from 'lucide-react';
 import type { StaffRole } from '@starsglu/contracts';
 import { ApiClientError } from '../../shared/apiClient';
 import { BrandMark, Button, ErrorBanner } from '../../shared/components';
-import { useAuth } from './authContext';
+import { getHomeRouteForRole } from './roleHome';
+import { useAuth } from './useAuth';
 
 interface LocationState {
   from?: string;
 }
 
-function getDefaultRouteForRole(role: StaffRole): string {
-  return role === 'CASHIER' ? '/cashier/orders' : '/admin/dashboard';
-}
-
 function resolvePostLoginDestination(role: StaffRole, requestedFrom?: string): string {
   if (!requestedFrom || requestedFrom === '/login') {
-    return getDefaultRouteForRole(role);
+    return getHomeRouteForRole(role);
   }
   if (role === 'CASHIER' && requestedFrom.startsWith('/admin')) {
     return '/cashier/orders';

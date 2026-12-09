@@ -3,31 +3,20 @@ import { CheckCircle2, Circle, KeyRound, MailCheck, Plus, ShieldCheck, UserPlus 
 import {
   formatWibDateTime,
   validatePasswordStrength,
+  type StaffAuditLogDto,
   type StaffRole,
   type StaffUserDto,
 } from '@starsglu/contracts';
-import { ApiClientError, apiFetch } from '../../shared/apiClient';
+import { apiFetch } from '../../shared/apiClient';
 import { Button, ErrorBanner, Modal, Skeleton, StatusPill } from '../../shared/components';
 import { AdminShell } from '../../shared/shells';
-import { useAuth } from '../auth/authContext';
+import { useAuth } from '../auth/useAuth';
 import { StaffOnboardingModal } from './StaffOnboardingModal';
-
-interface StaffAuditLogEntry {
-  id: string;
-  staff_id: string;
-  target_username: string;
-  actor_user_id: string;
-  actor_username: string;
-  actor_role: string;
-  action: string;
-  summary: string;
-  created_at: string;
-}
 
 export function AdminStaffPage() {
   const { user, logout } = useAuth();
   const [staffList, setStaffList] = useState<StaffUserDto[]>([]);
-  const [auditLogs, setAuditLogs] = useState<StaffAuditLogEntry[]>([]);
+  const [auditLogs, setAuditLogs] = useState<StaffAuditLogDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -46,12 +35,7 @@ export function AdminStaffPage() {
     try {
       const [staffRes, logsRes] = await Promise.all([
         apiFetch<StaffUserDto[]>('/api/v1/admin/staff'),
-        apiFetch<StaffAuditLogEntry[]>('/api/v1/admin/staff/audit').catch((err) => {
-          if (err instanceof ApiClientError && err.status === 404) {
-            return [] as StaffAuditLogEntry[];
-          }
-          throw err;
-        }),
+        apiFetch<StaffAuditLogDto[]>('/api/v1/admin/staff/audit'),
       ]);
       setStaffList(staffRes);
       setAuditLogs(logsRes);
@@ -95,6 +79,11 @@ export function AdminStaffPage() {
 
   const resetStrength = validatePasswordStrength(resetPassword);
   const resetMatches = resetPassword.length > 0 && resetPassword === resetRetype;
+
+  const handleCloseResetModal = useCallback(() => {
+    setResetTarget(null);
+    setResetError(null);
+  }, []);
 
   const handleResetPasswordSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -391,12 +380,12 @@ export function AdminStaffPage() {
 
       <Modal
         open={Boolean(resetTarget)}
-        onClose={() => setResetTarget(null)}
+        onClose={handleCloseResetModal}
         title={resetTarget ? `Reset Password — @${resetTarget.username}` : 'Reset Password'}
         description="Enforces 8+ chars with uppercase, lowercase, digit, and symbol."
         footer={
           <>
-            <Button variant="secondary" onClick={() => setResetTarget(null)} disabled={resetting}>
+            <Button variant="secondary" onClick={handleCloseResetModal} disabled={resetting}>
               Cancel
             </Button>
             <Button

@@ -521,4 +521,24 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
     assert.ok(delivered, 'Expected Mailpit to receive OTP email');
     expect(delivered.Snippet).toContain('654321');
   });
+
+  it('GET /api/v1/admin/staff/audit returns staff audit logs for ADMIN/DEVELOPER and 403 for CASHIER', async () => {
+    const cashierAuditRes = await fetch(`${baseUrl}/api/v1/admin/staff/audit`, {
+      headers: { cookie: cashierCookie },
+    });
+    expect(cashierAuditRes.status).toBe(403);
+
+    const adminAuditRes = await fetch(`${baseUrl}/api/v1/admin/staff/audit`, {
+      headers: { cookie: adminCookie },
+    });
+    expect(adminAuditRes.status).toBe(200);
+    const logs = (await adminAuditRes.json()) as Array<{
+      action: string;
+      actor_username: string;
+      summary: string;
+    }>;
+    expect(Array.isArray(logs)).toBe(true);
+    expect(logs.some((entry) => entry.action === 'STAFF_CREATED_PENDING_OTP')).toBe(true);
+    expect(logs.some((entry) => entry.action === 'STAFF_EMAIL_OTP_VERIFIED')).toBe(true);
+  });
 });

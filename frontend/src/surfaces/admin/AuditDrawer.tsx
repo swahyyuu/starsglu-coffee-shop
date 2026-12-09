@@ -8,6 +8,8 @@ export interface AuditTimelineEntry {
   actorLabel: string;
   actorRole?: string | null;
   createdAt: string;
+  summary?: string;
+  details?: string[];
   beforeSnapshot?: Record<string, unknown> | null;
   afterSnapshot?: Record<string, unknown> | null;
   metadata?: Record<string, unknown> | null;
@@ -104,32 +106,49 @@ export function AuditDrawer({
                     ) : null}
                   </div>
 
-                  {hasDiff ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                      <div className="rounded-sm bg-surface-subtle border border-border-subtle p-2">
-                        <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
-                          Before
-                        </p>
-                        <pre className="mt-1 font-mono text-[11px] text-text-secondary whitespace-pre-wrap break-words tabular-nums">
-                          {formatSnapshotJson(entry.beforeSnapshot)}
-                        </pre>
-                      </div>
-                      <div className="rounded-sm bg-vivid-cyan-100/60 border border-status-info-border p-2">
-                        <p className="text-[11px] font-semibold uppercase tracking-wide text-accent-text">
-                          After
-                        </p>
-                        <pre className="mt-1 font-mono text-[11px] text-text-primary whitespace-pre-wrap break-words tabular-nums">
-                          {formatSnapshotJson(entry.afterSnapshot)}
-                        </pre>
-                      </div>
+                  {entry.summary ? (
+                    <div className="space-y-1.5 pt-0.5">
+                      <p className="text-xs font-medium text-text-primary leading-relaxed">
+                        {entry.summary}
+                      </p>
+                      {entry.details && entry.details.length > 0 ? (
+                        <ul className="list-disc list-inside space-y-0.5 text-xs text-text-secondary tabular-nums">
+                          {entry.details.map((detail, idx) => (
+                            <li key={`${entry.id}-detail-${idx}`}>{detail}</li>
+                          ))}
+                        </ul>
+                      ) : null}
                     </div>
-                  ) : null}
+                  ) : (
+                    <>
+                      {hasDiff ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                          <div className="rounded-sm bg-surface-subtle border border-border-subtle p-2">
+                            <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                              Before
+                            </p>
+                            <pre className="mt-1 font-mono text-[11px] text-text-secondary whitespace-pre-wrap break-words tabular-nums">
+                              {formatSnapshotJson(entry.beforeSnapshot)}
+                            </pre>
+                          </div>
+                          <div className="rounded-sm bg-vivid-cyan-100/60 border border-status-info-border p-2">
+                            <p className="text-[11px] font-semibold uppercase tracking-wide text-accent-text">
+                              After
+                            </p>
+                            <pre className="mt-1 font-mono text-[11px] text-text-primary whitespace-pre-wrap break-words tabular-nums">
+                              {formatSnapshotJson(entry.afterSnapshot)}
+                            </pre>
+                          </div>
+                        </div>
+                      ) : null}
 
-                  {entry.metadata && Object.keys(entry.metadata).length > 0 ? (
-                    <p className="font-mono text-[11px] text-text-muted break-words">
-                      Meta: {JSON.stringify(entry.metadata)}
-                    </p>
-                  ) : null}
+                      {entry.metadata && Object.keys(entry.metadata).length > 0 ? (
+                        <p className="font-mono text-[11px] text-text-muted break-words">
+                          Meta: {JSON.stringify(entry.metadata)}
+                        </p>
+                      ) : null}
+                    </>
+                  )}
                 </li>
               );
             })}

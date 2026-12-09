@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Plus, Search, X } from 'lucide-react';
 import { formatIdr, type CategoryDto, type MenuResponse, type ProductDto } from '@starsglu/contracts';
 import { apiFetch } from '../../shared/apiClient';
@@ -25,8 +26,9 @@ export function MenuPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const location = useLocation();
   const [activeProduct, setActiveProduct] = useState<ProductDto | null>(null);
-  const { items, itemCount, addItem } = useGuestCart();
+  const { items, itemCount, addItem, setTableCode } = useGuestCart();
 
   // 200ms debounced search
   useEffect(() => {
@@ -52,12 +54,19 @@ export function MenuPage() {
       const data = await apiFetch<MenuResponse>(url);
       setCategories(data.categories);
       setProducts(data.products);
+      const tableParam = new URLSearchParams(location.search).get('table')?.trim().toUpperCase();
+      if (
+        tableParam &&
+        data.tables.some((t) => t.is_active && t.table_code === tableParam)
+      ) {
+        setTableCode(tableParam);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load menu items.');
     } finally {
       setLoading(false);
     }
-  }, [debouncedQuery, selectedCategory, inStockOnly, selectedTag, sortOrder]);
+  }, [debouncedQuery, selectedCategory, inStockOnly, selectedTag, sortOrder, location.search, setTableCode]);
 
   useEffect(() => {
     void fetchMenu();

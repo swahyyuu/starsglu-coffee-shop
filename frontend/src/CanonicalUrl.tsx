@@ -2,20 +2,23 @@ import { useEffect } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { TABLE_CODE_REGEX, type MenuResponse } from '@starsglu/contracts';
 import { apiFetch } from './shared/apiClient';
-import { useAuth } from './surfaces/auth/authContext';
-import { getHomeRouteForRole } from './surfaces/auth/StaffGuard';
+import { getHomeRouteForRole } from './surfaces/auth/roleHome';
+import { useAuth } from './surfaces/auth/useAuth';
 
 /**
  * Rule D1 — strict canonical URLs.
  * Allowlist: `/menu?table=T01..T20` (active tables only) and `/login?reason=timeout`.
  * Every other query string is stripped with a `replace` navigation.
  */
-const GUEST_TABLE_PARAM = /^T\d{2}$/;
+const SYSTEM_TABLE_PARAMS = new Set(['COUNTER', 'TAKE_AWAY']);
 
 function readAllowedTable(pathname: string, params: URLSearchParams): string | null {
   if (pathname !== '/menu') return null;
-  const table = params.get('table');
-  return table && GUEST_TABLE_PARAM.test(table) && TABLE_CODE_REGEX.test(table) ? table : null;
+  const raw = params.get('table');
+  if (!raw) return null;
+  const normalized = raw.trim().toUpperCase();
+  if (SYSTEM_TABLE_PARAMS.has(normalized)) return null;
+  return TABLE_CODE_REGEX.test(normalized) ? normalized : null;
 }
 
 export function CanonicalUrlGuard() {

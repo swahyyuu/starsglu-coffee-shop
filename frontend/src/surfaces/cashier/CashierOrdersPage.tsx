@@ -16,7 +16,7 @@ import {
 import { apiFetch, ApiClientError } from '../../shared/apiClient';
 import { ErrorBanner } from '../../shared/components';
 import { CashierShell, type CashierActivePane } from '../../shared/shells';
-import { useAuth } from '../auth/authContext';
+import { useAuth } from '../auth/useAuth';
 import { OrderQueuePane, type QueueTabStatus } from './OrderQueuePane';
 import { PosCatalogPane, type PosCatalogAddItemPayload } from './PosCatalogPane';
 import { ReceiptPaymentPanel, type WalkInDraftState } from './ReceiptPaymentPanel';
