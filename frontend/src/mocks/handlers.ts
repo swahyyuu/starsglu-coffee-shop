@@ -250,12 +250,7 @@ export const handlers = [
       return jsonError(404, 'ORDER_NOT_FOUND', 'Order ID not found');
     }
 
-    const match = db.orders.find(
-      (o) =>
-        o.receipt_lookup_code === code &&
-        o.payment_status === 'PAID' &&
-        ['PAID', 'IN_PROGRESS', 'READY', 'COMPLETED'].includes(o.order_status),
-    );
+    const match = db.orders.find((o) => o.receipt_lookup_code === code);
 
     if (!match) {
       db.failedLookupCount += 1;

@@ -19,10 +19,16 @@ import {
 } from '@starsglu/contracts';
 import { ApiClientError, apiFetch } from '../../shared/apiClient';
 import { Button, ErrorBanner, StatusPill } from '../../shared/components';
+import { formatDestination, isTableDestination } from '../../shared/destination';
 import { CustomerShell } from '../../shared/shells';
 
 const POLL_INTERVAL_MS = 5000;
-const ACTIVE_POLL_STATUSES: ReadonlyArray<OrderStatus> = ['PAID', 'IN_PROGRESS', 'READY'];
+const ACTIVE_POLL_STATUSES: ReadonlyArray<OrderStatus> = [
+  'WAITING_PAYMENT',
+  'PAID',
+  'IN_PROGRESS',
+  'READY',
+];
 
 const TRACKING_STEPS = [
   { status: 'PAID' as const, label: 'Paid', icon: ReceiptText },
@@ -95,20 +101,18 @@ export function CheckOrderPage() {
     [],
   );
 
-  const shouldPoll = Boolean(
-    order?.receipt_lookup_code && ACTIVE_POLL_STATUSES.includes(order.order_status),
-  );
+  const trackingCode = order ? (order.receipt_lookup_code ?? order.slip_code) : null;
+  const shouldPoll = Boolean(order && ACTIVE_POLL_STATUSES.includes(order.order_status));
 
   useEffect(() => {
-    const code = order?.receipt_lookup_code;
-    if (!code || !shouldPoll) return;
+    if (!trackingCode || !shouldPoll) return;
 
     const timer = window.setInterval(() => {
-      void fetchOrderStatus(code, true);
+      void fetchOrderStatus(trackingCode, true);
     }, POLL_INTERVAL_MS);
 
     return () => window.clearInterval(timer);
-  }, [order?.receipt_lookup_code, shouldPoll, fetchOrderStatus]);
+  }, [trackingCode, shouldPoll, fetchOrderStatus]);
 
   const handleInputChange = (rawValue: string) => {
     const upper = rawValue.toUpperCase();
@@ -128,7 +132,7 @@ export function CheckOrderPage() {
       setOrder(null);
       setLookupError(null);
       setFormatError(
-        'Enter a valid Receipt ID in SGC-XXXXXXXX format (8 characters after SGC-, excluding 0, O, 1, I).',
+        'Enter a valid Order Code in SGC-XXXXXX format (6 characters after SGC-, excluding 0, O, 1, I).',
       );
       return;
     }
@@ -138,6 +142,8 @@ export function CheckOrderPage() {
   };
 
   const activeStepIndex = order ? getStepIndex(order.order_status) : -1;
+  const isUnpaid = order?.order_status === 'WAITING_PAYMENT';
+  const isCancelled = order?.order_status === 'CANCELLED';
   const billItems = order?.invoice?.items_snapshot_json ?? order?.items ?? [];
 
   return (
@@ -149,8 +155,8 @@ export function CheckOrderPage() {
               Check Order Status
             </h1>
             <p className="mt-1 text-sm text-text-secondary">
-              Enter the random <span className="font-mono font-semibold">SGC-XXXXXXXX</span> ID
-              printed on your paid cashier receipt.
+              Enter your <span className="font-mono font-semibold">SGC-XXXXXX</span> order code
+              from your checkout slip or cashier receipt.
             </p>
           </div>
         </div>
@@ -161,7 +167,7 @@ export function CheckOrderPage() {
           className="rounded-[16px] bg-surface border border-border-subtle p-4 sm:p-6"
         >
           <h2 id="lookup-form-heading" className="sr-only">
-            Receipt ID Lookup
+            Order Code Lookup
           </h2>
 
           <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-3">
@@ -170,7 +176,7 @@ export function CheckOrderPage() {
                 htmlFor="receipt-code-input"
                 className="block text-sm font-semibold text-text-primary"
               >
-                Receipt ID
+                Order Code
               </label>
 
               <div className="flex flex-col sm:flex-row gap-2.5">
@@ -189,7 +195,7 @@ export function CheckOrderPage() {
                     autoCorrect="off"
                     spellCheck={false}
                     onChange={(e) => handleInputChange(e.target.value)}
-                    placeholder="SGC-8K4M9P2X"
+                    placeholder="SGC-8K4M9P"
                     aria-invalid={Boolean(formatError)}
                     aria-describedby={formatError ? 'receipt-format-error' : 'receipt-format-hint'}
                     className={`w-full h-11 rounded-sm bg-surface pl-10 pr-3 font-mono text-sm font-semibold uppercase tracking-wider text-text-primary placeholder:text-text-muted placeholder:font-normal border transition-colors duration-150 ${
@@ -219,8 +225,8 @@ export function CheckOrderPage() {
                 </p>
               ) : (
                 <p id="receipt-format-hint" className="text-xs text-text-muted">
-                  Format: <span className="font-mono font-semibold">SGC-</span> followed by 8
-                  characters from your receipt.
+                  Format: <span className="font-mono font-semibold">SGC-</span> followed by 6
+                  characters from your order slip.
                 </p>
               )}
             </div>
@@ -240,7 +246,7 @@ export function CheckOrderPage() {
             }
             message={
               lookupError.kind === 'not_found'
-                ? 'Order ID not found. Please double-check the SGC- code on your paid receipt.'
+                ? 'Order ID not found. Please double-check the SGC- code on your order slip.'
                 : lookupError.message
             }
             onRetry={
@@ -266,14 +272,14 @@ export function CheckOrderPage() {
                       data-testid="lookup-receipt-code"
                       className="font-mono text-lg sm:text-xl font-bold tracking-wider text-text-primary tabular-nums"
                     >
-                      {order.receipt_lookup_code}
+                      {trackingCode}
                     </span>
                     <StatusPill status={order.order_status} />
                   </div>
                   <p className="text-sm text-text-secondary tabular-nums">
-                    {order.customer_name} · Table{' '}
+                    {order.customer_name} · {isTableDestination(order.table_code) ? 'Table ' : ''}
                     <span className="font-mono font-semibold text-text-primary">
-                      {order.table_code}
+                      {formatDestination(order.table_code)}
                     </span>
                     {' · '}
                     {formatWibDateTime(order.paid_at ?? order.created_at)}
@@ -296,10 +302,7 @@ export function CheckOrderPage() {
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() =>
-                      order.receipt_lookup_code &&
-                      void fetchOrderStatus(order.receipt_lookup_code, false)
-                    }
+                    onClick={() => trackingCode && void fetchOrderStatus(trackingCode, false)}
                     leftIcon={
                       <RefreshCw className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
                     }
@@ -314,10 +317,22 @@ export function CheckOrderPage() {
                 <h2 id="order-progress-heading" className="sr-only">
                   Preparation Progress
                 </h2>
+                {isUnpaid || isCancelled ? (
+                  <p
+                    data-testid="order-status-note"
+                    className="rounded-[14px] border border-border-subtle bg-surface-subtle/60 p-3.5 text-sm text-text-secondary"
+                  >
+                    {isUnpaid
+                      ? 'Waiting for payment. Show this code at the cashier counter to pay; this page updates automatically.'
+                      : 'This order was cancelled and will not be prepared.'}
+                  </p>
+                ) : null}
                 <ol
                   aria-label="Order status progress"
                   data-testid="order-status-stepper"
-                  className="grid grid-cols-2 sm:grid-cols-4 gap-3"
+                  className={`grid grid-cols-2 sm:grid-cols-4 gap-3 ${
+                    isUnpaid || isCancelled ? 'hidden' : ''
+                  }`}
                 >
                   {TRACKING_STEPS.map((step, index) => {
                     const isCompleted = index < activeStepIndex;
@@ -394,7 +409,7 @@ export function CheckOrderPage() {
                   Itemized Receipt
                 </h2>
                 <span className="text-xs font-semibold text-text-secondary">
-                  Paid via {order.payment_method === 'QR' ? 'QRIS' : 'Cash'}
+                  {isUnpaid ? 'Pay' : 'Paid'} via {order.payment_method === 'QR' ? 'QRIS' : 'Cash'}
                 </span>
               </div>
 
@@ -468,7 +483,9 @@ export function CheckOrderPage() {
                 ) : null}
 
                 <div className="pt-2.5 border-t border-border-subtle flex items-center justify-between gap-2">
-                  <dt className="font-display text-base font-bold text-text-primary">Total Paid</dt>
+                  <dt className="font-display text-base font-bold text-text-primary">
+                    {isUnpaid ? 'Total Due' : isCancelled ? 'Total' : 'Total Paid'}
+                  </dt>
                   <dd
                     data-testid="lookup-final-total"
                     className="font-display text-lg font-bold text-text-primary tabular-nums"

@@ -195,7 +195,7 @@ test.describe('Stage 1 Task 7 Gate: WCAG 2.1 AA, Core Web Vitals, Asset Hygiene 
     expect(checkVitals.lcpMs).toBeLessThan(2000);
     expect(checkVitals.cls).toBeLessThan(0.05);
 
-    await page.getByLabel('Receipt ID', { exact: true }).fill('SGC-8K4M9P2X');
+    await page.getByLabel('Order Code', { exact: true }).fill('SGC-8K4M9P');
     await page.getByRole('button', { name: 'Check Status' }).click();
     await expect(page.getByText('Cappuccino Latte × 1')).toBeVisible();
     await expectZeroCriticalOrSeriousA11y(page, '/check-order');
@@ -264,7 +264,8 @@ test.describe('Stage 1 Task 7 Gate: WCAG 2.1 AA, Core Web Vitals, Asset Hygiene 
     expect(walkInColors.bg).toBe('rgb(2, 239, 240)');
     expect(walkInColors.color).toBe('rgb(15, 40, 47)');
 
-    // Verify tabular-nums & zero V2/reference-screenshot leaks on Cashier POS
+    // Verify tabular-nums & zero V2/reference-screenshot leaks on Cashier POS (select an order first)
+    await cashierPom.selectOrderByCustomer('Maya');
     const receiptTotalFont = await page
       .getByTestId('receipt-grand-total')
       .evaluate((el) => getComputedStyle(el).fontVariantNumeric);
@@ -430,29 +431,32 @@ test.describe('Stage 1 Task 7 Gate: WCAG 2.1 AA, Core Web Vitals, Asset Hygiene 
       await expect(page.getByRole('heading', { name: 'Cappuccino Latte' })).toBeVisible();
     }
 
-    // 2. Invalid/tampered query parameters on /menu
+    // 2. Invalid/tampered query parameters on /menu canonicalize via replace to clean /menu
     await page.goto('/menu?table=INVALID');
+    await expect(page).toHaveURL(/\/menu$/);
     await expect(page.getByRole('heading', { name: 'StarsGlu Cafe Menu' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Cappuccino Latte' })).toBeVisible();
 
     await page.goto(
       '/menu?q=%3Cscript%3Ealert(1)%3C%2Fscript%3E&sort=INVALID&tag=INVALID&inStock=bogus&category=NONEXISTENT',
     );
-    await expect(
-      page.getByRole('heading', { name: 'No products match your search/filters' }),
-    ).toBeVisible();
-    await page.getByRole('button', { name: 'Reset Filters' }).first().click();
+    await expect(page).toHaveURL(/\/menu$/);
+    await expect(page.getByLabel('Search menu')).toHaveValue('');
     await expect(page.getByRole('heading', { name: 'Cappuccino Latte' })).toBeVisible();
 
-    // Malformed percent-encoding deep link should never throw URIError
+    // Malformed percent-encoding deep link should never throw URIError and strips to /menu
     await page.goto('/menu?q=%E0%A4%A');
+    await expect(page).toHaveURL(/\/menu$/);
     await expect(page.getByRole('heading', { name: 'StarsGlu Cafe Menu' })).toBeVisible();
-    await expect(
-      page.getByRole('heading', { name: 'No products match your search/filters' }),
-    ).toBeVisible();
+    await expect(page.getByLabel('Search menu')).toHaveValue('');
 
-    // Tampered query param on /check-order
+    // Valid active ?table=T04 is preserved while extra unknown params are stripped
+    await page.goto('/menu?table=T04&foo=bar');
+    await expect(page).toHaveURL(/\/menu\?table=T04$/);
+
+    // Tampered query param on /check-order strips to clean /check-order
     await page.goto('/check-order?receipt=INVALID&table=BAD');
+    await expect(page).toHaveURL(/\/check-order$/);
     await expect(page.getByRole('heading', { name: 'Check Order Status' })).toBeVisible();
 
     // 3. Unauthorized direct URL entry while logged out
@@ -474,7 +478,7 @@ test.describe('Stage 1 Task 7 Gate: WCAG 2.1 AA, Core Web Vitals, Asset Hygiene 
     await loginPom.login('cashier', 'StarsGlu#2026');
     await expect(page).toHaveURL(/\/cashier\/orders/);
     await expect(page.getByText('StarsGlu POS')).toBeVisible();
-    await expect(page.getByTestId('panel-order-code')).toBeVisible();
+    await expect(page.getByText('No order selected')).toBeVisible();
 
     for (const adminPath of ['/admin/dashboard', '/admin/staff', '/admin/sales']) {
       await page.goto(adminPath);

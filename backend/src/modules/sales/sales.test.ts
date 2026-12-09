@@ -199,8 +199,8 @@ describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)'
 
     // 1) QR invoice at 2026-12-07 00:30 WIB: net 30.000, service 2.000, tax 11%(32.000)=3.520, rounding 0, total 35.520
     qrOrderId = await insertSettledFixture({
-      slipCode: 'SLIP-W7QR',
-      receiptCode: 'SGC-W7QR2345',
+      slipCode: 'SGC-W7QR23',
+      receiptCode: 'SGC-W7QR23',
       invoiceNumber: 'INV-20261207-W7QR23',
       customerName: 'WIB QR Guest',
       tableCode: 'T01',
@@ -220,8 +220,8 @@ describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)'
 
     // 2) CASH invoice at 2026-12-07 00:30 WIB: net 61.742, service 2.000, tax 11%(63.742)=7.012, rounding 246, total 71.000
     cashOrderId = await insertSettledFixture({
-      slipCode: 'SLIP-W7CS',
-      receiptCode: 'SGC-W7CS2345',
+      slipCode: 'SGC-W7CS23',
+      receiptCode: 'SGC-W7CS23',
       invoiceNumber: 'INV-20261207-W7CS23',
       customerName: 'WIB Cash Guest',
       tableCode: 'T02',
@@ -242,8 +242,8 @@ describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)'
     // 3) Previous WIB day invoice (2026-12-06 23:59:59 WIB = 2026-12-06T16:59:59Z) with STARS20
     // net 40.000 + service 2.000 = 42.000 -> tax 4.620 -> 46.620 -> rounding +380 -> total 47.000
     prevDayOrderId = await insertSettledFixture({
-      slipCode: 'SLIP-W6CS',
-      receiptCode: 'SGC-W6CS2345',
+      slipCode: 'SGC-W6CS23',
+      receiptCode: 'SGC-W6CS23',
       invoiceNumber: 'INV-20261206-W6CS23',
       customerName: 'WIB Prev Day Guest',
       tableCode: 'T03',
@@ -274,7 +274,7 @@ describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)'
          rounding_adjustment_idr, final_total_idr, cancel_reason,
          expires_at, created_at, updated_at
        ) VALUES (
-         $1, 'SLIP-AU3M', NULL, 'CUSTOMER_QR', 'T09', 'Audit Timeline Guest',
+         $1, 'SGC-AU3M23', 'SGC-AU3M23', 'CUSTOMER_QR', 'T09', 'Audit Timeline Guest',
          'CANCELLED', 'UNPAID', 'CASH',
          32000, 0, 32000, 3520, 35520,
          0, 35520, 'AUTO_CANCELLED_UNPAID_30M',
@@ -468,7 +468,7 @@ describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)'
 
   it('filters Admin orders and returns chronological order_audit_logs timeline', async () => {
     const listRes = await fetch(
-      `${baseUrl}/api/v1/admin/orders?q=SGC-W7CS2345&order_status=COMPLETED&payment_method=CASH`,
+      `${baseUrl}/api/v1/admin/orders?q=SGC-W7CS23&order_status=COMPLETED&payment_method=CASH`,
       { headers: { cookie: adminCookie } },
     );
     expect(listRes.status).toBe(200);

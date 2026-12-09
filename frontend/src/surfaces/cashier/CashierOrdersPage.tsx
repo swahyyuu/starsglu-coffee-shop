@@ -116,11 +116,8 @@ export function CashierOrdersPage() {
         });
       });
       setLoadError(null);
-      setSelectedOrderId((prev) => {
-        if (prev && data.some((o) => o.id === prev)) return prev;
-        const firstWaiting = data.find((o) => o.order_status === 'WAITING_PAYMENT');
-        return firstWaiting?.id ?? data[0]?.id ?? null;
-      });
+      // Keep the current selection only while it still exists; never auto-select (right pane stays clean).
+      setSelectedOrderId((prev) => (prev && data.some((o) => o.id === prev) ? prev : null));
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Unable to load cashier order queue.');
     } finally {
@@ -203,6 +200,24 @@ export function CashierOrdersPage() {
       items: [],
     });
     setActivePane('catalog');
+  };
+
+  // Item #4: any view/tab switch clears the right-side slip/payment panel (selection, draft, banners).
+  const resetRightPanel = () => {
+    setSelectedOrderId(null);
+    setWalkInDraft(null);
+    setPanelError(null);
+    setReceiptModalOpen(false);
+  };
+
+  const handleSwitchPane = (pane: CashierActivePane) => {
+    if (pane !== activePane) resetRightPanel();
+    setActivePane(pane);
+  };
+
+  const handleSelectQueueTab = (tab: QueueTabStatus) => {
+    if (tab !== activeQueueTab) resetRightPanel();
+    setActiveQueueTab(tab);
   };
 
   const handleSelectOrder = (orderId: string) => {
@@ -499,7 +514,7 @@ export function CashierOrdersPage() {
         onToggleChime={() => setChimeEnabled((prev) => !prev)}
         totalOrders={totalNonCancelledOrders}
         activePane={activePane}
-        onSwitchPane={setActivePane}
+        onSwitchPane={handleSwitchPane}
         onRefreshQueue={() => void fetchOrders()}
         staffName={user?.full_name ?? user?.username ?? 'Cashier'}
         staffRole={user?.role ?? 'CASHIER'}
@@ -524,7 +539,7 @@ export function CashierOrdersPage() {
                 orders={orders}
                 loading={loadingOrders}
                 activeTab={activeQueueTab}
-                onSelectTab={setActiveQueueTab}
+                onSelectTab={handleSelectQueueTab}
                 selectedOrderId={walkInDraft ? null : selectedOrderId}
                 onSelectOrder={handleSelectOrder}
                 onStartWalkIn={handleStartWalkIn}
@@ -565,7 +580,6 @@ export function CashierOrdersPage() {
             submitting={submitting}
             panelError={panelError}
             onDismissError={() => setPanelError(null)}
-            onStartWalkIn={handleStartWalkIn}
             onUpdateWalkInDraft={(updater) =>
               setWalkInDraft((prev) => (prev ? updater(prev) : prev))
             }

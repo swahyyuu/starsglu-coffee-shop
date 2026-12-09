@@ -36,13 +36,12 @@ export class CheckoutPagePom {
   async expectSlipVisible(expected?: {
     customerName?: string;
     tableCode?: string;
-  }): Promise<void> {
+  }): Promise<string> {
     const dialog = this.page.getByRole('dialog', { name: /Order Slip Created/i });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText('WAITING_PAYMENT')).toBeVisible();
-    await expect(dialog.getByTestId('slip-code')).toHaveText(
-      /^SLIP-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}$/,
-    );
+    const codeEl = dialog.getByTestId('slip-code');
+    await expect(codeEl).toHaveText(/^SGC-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/);
     await expect(dialog.getByTestId('slip-countdown')).toHaveText(/^\d{2}:\d{2}$/);
     if (expected?.customerName) {
       await expect(dialog.getByText(expected.customerName)).toBeVisible();
@@ -50,5 +49,6 @@ export class CheckoutPagePom {
     if (expected?.tableCode) {
       await expect(dialog.getByText(expected.tableCode)).toBeVisible();
     }
+    return (await codeEl.innerText()).trim();
   }
 }

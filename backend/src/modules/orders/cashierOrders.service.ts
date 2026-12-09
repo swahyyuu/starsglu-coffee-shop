@@ -27,10 +27,10 @@ import {
   type CouponRow,
 } from '../coupons/coupons.service.js';
 import { getServiceChargeIdr } from '../settings/settings.service.js';
-import { generateInvoiceNumber, generateReceiptLookupCode } from './identifiers.js';
+import { generateInvoiceNumber, generateOrderCode } from './identifiers.js';
 import { publishOrderEvent } from './orderEvents.js';
 import {
-  insertOrderWithUniqueSlip,
+  insertOrderWithUniqueCode,
   loadOrdersByIds,
   resolveAndValidateOrderItems,
   UNPAID_ORDER_EXPIRY_MS,
@@ -205,7 +205,7 @@ export async function createWalkInOrder(
     const createdAt = new Date();
     const expiresAt = new Date(createdAt.getTime() + UNPAID_ORDER_EXPIRY_MS);
 
-    const slipCode = await insertOrderWithUniqueSlip(client, {
+    const orderCode = await insertOrderWithUniqueCode(client, {
       orderId,
       source: 'CASHIER_WALK_IN',
       tableCode: payload.table_code,
@@ -252,7 +252,7 @@ export async function createWalkInOrder(
         actor.id,
         actor.role,
         JSON.stringify({
-          slip_code: slipCode,
+          order_code: orderCode,
           order_status: 'WAITING_PAYMENT',
           items_count: lines.length,
           final_total_idr: totals.final_total_idr,
@@ -619,7 +619,8 @@ export async function verifyOrderPayment(
     let settled = false;
 
     for (let attempt = 0; attempt < 5; attempt += 1) {
-      receiptLookupCode = generateReceiptLookupCode();
+      // Rule A1: reuse the code minted at order creation (legacy NULL rows fall back to a fresh one).
+      receiptLookupCode = order.receipt_lookup_code ?? generateOrderCode();
       invoiceNumber = generateInvoiceNumber(paidAt);
 
       await client.query('SAVEPOINT sp_verify_invoice');

@@ -3,7 +3,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   INVOICE_NUMBER_REGEX,
   SGC_CODE_REGEX,
-  SLIP_CODE_REGEX,
   type CouponDto,
   type OrderAuditLogDto,
   type OrderDto,
@@ -15,11 +14,7 @@ import { createPgPool } from '../../infra/db.js';
 import { runMigrations } from '../../infra/migrate.js';
 import { createRedisClients } from '../../infra/redis.js';
 import { seedDatabase } from '../../infra/seed.js';
-import {
-  generateInvoiceNumber,
-  generateReceiptLookupCode,
-  generateSlipCode,
-} from './identifiers.js';
+import { generateInvoiceNumber, generateOrderCode } from './identifiers.js';
 import { ORDERS_EVENTS_CHANNEL } from './orderEvents.js';
 import { runUnpaidAutoCancelOnce } from '../../workers/unpaidAutoCancel.js';
 
@@ -116,10 +111,11 @@ describe('Coupons, Customer Ordering, Stock Check, /check-order & 30m Auto-Cance
     await pool.end();
   });
 
-  it('generates unambiguous SLIP-XXXX, SGC-XXXXXXXX, and WIB INV-YYYYMMDD-XXXXXX identifiers', () => {
+  it('generates unambiguous 6-char SGC-XXXXXX and WIB INV-YYYYMMDD-XXXXXX identifiers', () => {
     for (let i = 0; i < 20; i += 1) {
-      expect(SLIP_CODE_REGEX.test(generateSlipCode())).toBe(true);
-      expect(SGC_CODE_REGEX.test(generateReceiptLookupCode())).toBe(true);
+      const code = generateOrderCode();
+      expect(code).toMatch(/^SGC-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/);
+      expect(SGC_CODE_REGEX.test(code)).toBe(true);
     }
     // 2026-12-06T17:30:00Z === 2026-12-07T00:30:00+07:00 WIB
     const inv = generateInvoiceNumber(new Date('2026-12-06T17:30:00Z'));
@@ -298,8 +294,8 @@ describe('Coupons, Customer Ordering, Stock Check, /check-order & 30m Auto-Cance
     createdOrderIds.push(order1.id);
 
     expect(order1.id).toMatch(/^[0-9a-f-]{36}$/);
-    expect(SLIP_CODE_REGEX.test(order1.slip_code)).toBe(true);
-    expect(order1.receipt_lookup_code).toBeNull();
+    expect(order1.slip_code).toMatch(/^SGC-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/);
+    expect(order1.receipt_lookup_code).toBe(order1.slip_code);
     expect(order1.order_status).toBe('WAITING_PAYMENT');
     expect(order1.payment_status).toBe('UNPAID');
     expect(order1.table_code).toBe('T04');
@@ -467,14 +463,37 @@ describe('Coupons, Customer Ordering, Stock Check, /check-order & 30m Auto-Cance
     expect(thirdErr.error.code).toBe('TOO_MANY_ACTIVE_UNPAID_ORDERS');
   });
 
-  it('/check-order returns 404 ORDER_NOT_FOUND for unpaid/unknown/cancelled codes, 200 for PAID+, and 429 on 16th failed lookup', async () => {
+  it('/check-order returns 200 across WAITING_PAYMENT/PAID+/CANCELLED, uniform 404 ORDER_NOT_FOUND for unknown/invalid, and 429 on 16th failed lookup', async () => {
     await redis.client.del('ratelimit:lookup-fail:127.0.0.1');
+
+    // Verify immediate lookup for WAITING_PAYMENT order created via checkout
+    await redis.client.del('ratelimit:unpaid-ip:127.0.0.1');
+    const unpaidRes = await fetch(`${baseUrl}/api/v1/orders`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+      body: JSON.stringify({
+        table_code: 'T09',
+        customer_name: 'UnpaidLookupGuest',
+        payment_method: 'CASH',
+        items: [{ product_id: PROD_SIGNATURE_ID, option_ids: [], quantity: 1 }],
+      }),
+    });
+    expect(unpaidRes.status).toBe(201);
+    const unpaidOrder = (await unpaidRes.json()) as OrderDto;
+    createdOrderIds.push(unpaidOrder.id);
+
+    const unpaidLookup = await fetch(
+      `${baseUrl}/api/v1/orders/lookup/${unpaidOrder.slip_code.toLowerCase()}`,
+    );
+    expect(unpaidLookup.status).toBe(200);
+    const unpaidFound = (await unpaidLookup.json()) as OrderDto;
+    expect(unpaidFound.id).toBe(unpaidOrder.id);
+    expect(unpaidFound.order_status).toBe('WAITING_PAYMENT');
 
     // Seed a PAID order directly to verify lookup succeeds for PAID+
     const paidOrderId = crypto.randomUUID();
     createdOrderIds.push(paidOrderId);
-    const sgcCode = generateReceiptLookupCode();
-    const slipCode = generateSlipCode();
+    const sgcCode = generateOrderCode();
 
     await pool.query(
       `INSERT INTO orders (
@@ -483,12 +502,12 @@ describe('Coupons, Customer Ordering, Stock Check, /check-order & 30m Auto-Cance
          subtotal_idr, discount_idr, taxable_idr, tax_idr, pre_rounding_total_idr,
          rounding_adjustment_idr, final_total_idr, expires_at, paid_at
        ) VALUES (
-         $1, $2, $3, 'CUSTOMER_QR', 'T09', 'LookupCustomer',
+         $1, $2, $2, 'CUSTOMER_QR', 'T09', 'LookupCustomer',
          'IN_PROGRESS', 'PAID', 'QR',
          30000, 0, 30000, 3300, 33300,
          0, 33300, NOW() + INTERVAL '30 minutes', NOW()
        )`,
-      [paidOrderId, slipCode, sgcCode],
+      [paidOrderId, sgcCode],
     );
     await pool.query(
       `INSERT INTO order_items (
@@ -507,7 +526,7 @@ describe('Coupons, Customer Ordering, Stock Check, /check-order & 30m Auto-Cance
 
     // 15 failed lookups return uniform 404 ORDER_NOT_FOUND
     for (let i = 1; i <= 15; i += 1) {
-      const code = i % 2 === 0 ? 'INVALID' : 'SGC-ZZZZZZZZ';
+      const code = i % 2 === 0 ? 'INVALID' : 'SGC-ZZZZZZ';
       const missRes = await fetch(`${baseUrl}/api/v1/orders/lookup/${code}`);
       expect(missRes.status).toBe(404);
       const missErr = (await missRes.json()) as { error: { code: string } };
@@ -515,7 +534,7 @@ describe('Coupons, Customer Ordering, Stock Check, /check-order & 30m Auto-Cance
     }
 
     // 16th failed lookup within 10 minutes returns 429
-    const rateLimitedRes = await fetch(`${baseUrl}/api/v1/orders/lookup/SGC-ZZZZZZZZ`);
+    const rateLimitedRes = await fetch(`${baseUrl}/api/v1/orders/lookup/SGC-ZZZZZZ`);
     expect(rateLimitedRes.status).toBe(429);
     const rateErr = (await rateLimitedRes.json()) as { error: { code: string } };
     expect(rateErr.error.code).toBe('RATE_LIMITED');
@@ -528,9 +547,10 @@ describe('Coupons, Customer Ordering, Stock Check, /check-order & 30m Auto-Cance
       COUPON_PASTRYCOMBO_ID,
     ]);
 
-    // Cancel any existing WAITING_PAYMENT orders from earlier tests first
+    // Cancel any existing expired or test WAITING_PAYMENT orders first so pod count is isolated
     await pool.query(
-      `UPDATE orders SET order_status = 'CANCELLED', cancel_reason = 'TEST_CLEANUP' WHERE id = ANY($1::uuid[]) AND order_status = 'WAITING_PAYMENT'`,
+      `UPDATE orders SET order_status = 'CANCELLED', cancel_reason = 'TEST_CLEANUP'
+       WHERE order_status = 'WAITING_PAYMENT' AND (id = ANY($1::uuid[]) OR expires_at <= NOW())`,
       [createdOrderIds],
     );
 

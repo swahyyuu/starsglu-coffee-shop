@@ -29,6 +29,7 @@ import {
   type TableDto,
 } from '@starsglu/contracts';
 import { Button, EmptyState, ErrorBanner, Modal, StatusPill } from '../../shared/components';
+import { formatDestination } from '../../shared/destination';
 
 export interface WalkInDraftItem {
   localId: string;
@@ -65,7 +66,6 @@ export interface ReceiptPaymentPanelProps {
   submitting: boolean;
   panelError: string | null;
   onDismissError: () => void;
-  onStartWalkIn: () => void;
   onUpdateWalkInDraft: (updater: (prev: WalkInDraftState) => WalkInDraftState) => void;
   onDiscardWalkIn: () => void;
   onSubmitWalkIn: () => void | Promise<void>;
@@ -123,7 +123,6 @@ export function ReceiptPaymentPanel({
   submitting,
   panelError,
   onDismissError,
-  onStartWalkIn,
   onUpdateWalkInDraft,
   onDiscardWalkIn,
   onSubmitWalkIn,
@@ -160,8 +159,8 @@ export function ReceiptPaymentPanel({
     return () => window.clearInterval(timer);
   }, []);
 
+  // Resets on every order change, including deselection (cashier tab/pane switch).
   useEffect(() => {
-    if (!orderId) return;
     setAvailabilityConfirmed(false);
     setPaymentMethod(orderInitialPaymentMethod);
     setDibuletin(false);
@@ -173,9 +172,13 @@ export function ReceiptPaymentPanel({
     setCancelReasonError(null);
   }, [orderId, orderInitialPaymentMethod]);
 
-  // Keep synced if order metadata updates from SSE/edit
+  // Keep synced if order metadata updates from SSE/edit or clears on tab switch
   useEffect(() => {
-    if (!orderId) return;
+    if (!orderId) {
+      setCustomerNameDraft('');
+      setTableCodeDraft('COUNTER');
+      return;
+    }
     setCustomerNameDraft(orderCustomerName);
     setTableCodeDraft(orderTableCode);
   }, [orderId, orderCustomerName, orderTableCode]);
@@ -197,7 +200,7 @@ export function ReceiptPaymentPanel({
   }, [products]);
 
   const allTableOptions = useMemo(() => {
-    const codes = new Set<string>(['COUNTER']);
+    const codes = new Set<string>(['COUNTER', 'TAKE_AWAY']);
     for (const t of tables) {
       if (t.is_active) codes.add(t.table_code);
     }
@@ -289,7 +292,7 @@ export function ReceiptPaymentPanel({
             >
               {allTableOptions.map((code) => (
                 <option key={code} value={code}>
-                  {code}
+                  {formatDestination(code)}
                 </option>
               ))}
             </select>
@@ -562,8 +565,6 @@ export function ReceiptPaymentPanel({
           icon={<ShoppingBag className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />}
           title="No order selected"
           description="Select an order from the queue to inspect items, edit unpaid slips, or settle payment."
-          actionLabel="New Walk-In Order"
-          onAction={onStartWalkIn}
         />
       </aside>
     );
@@ -761,10 +762,6 @@ export function ReceiptPaymentPanel({
             </p>
           ) : null}
         </div>
-
-        <Button variant="secondary" size="sm" onClick={onStartWalkIn}>
-          + Walk-In
-        </Button>
       </div>
 
       {panelError ? (
@@ -824,7 +821,7 @@ export function ReceiptPaymentPanel({
             >
               {allTableOptions.map((code) => (
                 <option key={code} value={code}>
-                  {code}
+                  {formatDestination(code)}
                 </option>
               ))}
             </select>
@@ -833,7 +830,7 @@ export function ReceiptPaymentPanel({
               id="pos-order-table"
               type="text"
               readOnly
-              value={order.table_code}
+              value={formatDestination(order.table_code)}
               className="w-full h-10 rounded-sm border border-border-subtle bg-surface-subtle px-2.5 text-sm font-semibold text-text-secondary"
             />
           )}
@@ -1353,15 +1350,18 @@ export function ReceiptPaymentPanel({
               </Button>
             ) : null}
 
-            <Button
-              variant="secondary"
-              size="md"
-              fullWidth
-              onClick={() => onOpenReceipt(order)}
-              leftIcon={<Printer className="w-4 h-4" aria-hidden="true" />}
-            >
-              View / Print Thermal Receipt
-            </Button>
+            {/* Thermal receipt is available only in the Paid / Queue tab (PAID). */}
+            {order.order_status === 'PAID' ? (
+              <Button
+                variant="secondary"
+                size="md"
+                fullWidth
+                onClick={() => onOpenReceipt(order)}
+                leftIcon={<Printer className="w-4 h-4" aria-hidden="true" />}
+              >
+                View / Print Thermal Receipt
+              </Button>
+            ) : null}
           </div>
         </div>
       ) : null}

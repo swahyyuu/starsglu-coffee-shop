@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Clock, Store } from 'lucide-react';
 import { formatIdr, type OrderDto } from '@starsglu/contracts';
 import { Button, Modal, StatusPill } from '../../shared/components';
+import { formatDestination } from '../../shared/destination';
 
 export interface CheckoutSlipModalProps {
   order: OrderDto | null;
@@ -78,12 +79,12 @@ export function CheckoutSlipModal({ order, open, onClose }: CheckoutSlipModalPro
           </div>
 
           <div className="text-center py-1">
-            <p className="text-xs font-medium text-storm-green-200">Counter Slip Code</p>
+            <p className="text-xs font-medium text-storm-green-200">Your Order Code</p>
             <p
               data-testid="slip-code"
               className="mt-1 font-mono text-3xl font-bold tracking-wider text-vivid-cyan tabular-nums"
             >
-              {order.slip_code}
+              {order.receipt_lookup_code ?? order.slip_code}
             </p>
           </div>
 
@@ -97,7 +98,7 @@ export function CheckoutSlipModal({ order, open, onClose }: CheckoutSlipModalPro
             <div className="text-right">
               <p className="text-xs text-storm-green-200">Table</p>
               <p className="mt-0.5 font-mono font-bold text-text-inverse tabular-nums">
-                {order.table_code}
+                {formatDestination(order.table_code)}
               </p>
             </div>
           </div>
@@ -132,8 +133,8 @@ export function CheckoutSlipModal({ order, open, onClose }: CheckoutSlipModalPro
             <p className="font-semibold">Present this slip at the cashier counter</p>
             <p className="text-text-secondary leading-relaxed">
               Our cashier will confirm item availability face-to-face, collect payment, and print
-              your receipt with your live <span className="font-mono font-semibold">SGC-</span>{' '}
-              tracking ID. Unpaid slips expire automatically after 30 minutes.
+              your receipt. Track your order anytime at <span className="font-mono font-semibold">/check-order</span>{' '}
+              with this same code. Unpaid slips expire automatically after 30 minutes.
             </p>
           </div>
         </div>

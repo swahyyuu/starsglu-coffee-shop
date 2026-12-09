@@ -1,5 +1,5 @@
+// Unified order + tracking code (Rule A1): 6 chars; legacy 8-char codes still resolve.
 export const SGC_CODE_REGEX = /^SGC-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}(?:[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{2})?$/;
-export const SLIP_CODE_REGEX = /^SLIP-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}$/;
 export const INVOICE_NUMBER_REGEX = /^INV-\d{8}-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/;
 export const TABLE_CODE_REGEX = /^[A-Z0-9_-]{2,10}$/;
 export const COUPON_CODE_REGEX = /^[A-Z0-9_-]{3,32}$/;

@@ -1,4 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { CanonicalUrlGuard, UnknownRouteRedirect } from './CanonicalUrl';
 import { AdminCouponsPage } from './surfaces/admin/AdminCouponsPage';
 import { AdminDashboardPage } from './surfaces/admin/AdminDashboardPage';
 import { AdminOrdersPage } from './surfaces/admin/AdminOrdersPage';
@@ -19,6 +20,7 @@ export function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
+        <CanonicalUrlGuard />
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/menu" element={<MenuPage />} />
@@ -91,7 +93,7 @@ export function App() {
               </StaffGuard>
             }
           />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<UnknownRouteRedirect />} />
         </Routes>
       </AuthProvider>
     </BrowserRouter>

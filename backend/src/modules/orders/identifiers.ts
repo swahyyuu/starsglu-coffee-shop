@@ -19,12 +19,9 @@ function randomUnambiguousChars(length: number): string {
   return result;
 }
 
-export function generateSlipCode(): string {
-  return `SLIP-${randomUnambiguousChars(4)}`;
-}
-
-export function generateReceiptLookupCode(): string {
-  return `SGC-${randomUnambiguousChars(8)}`;
+/** Unified order + tracking code (Rule A1): minted once at order creation. */
+export function generateOrderCode(): string {
+  return `SGC-${randomUnambiguousChars(6)}`;
 }
 
 export function generateInvoiceNumber(now: Date = new Date()): string {

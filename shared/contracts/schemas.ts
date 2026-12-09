@@ -5,7 +5,6 @@ import {
   OTP_CODE_REGEX,
   PHONE_ID_REGEX,
   SGC_CODE_REGEX,
-  SLIP_CODE_REGEX,
   TABLE_CODE_REGEX,
   USERNAME_REGEX,
   validatePasswordStrength,
@@ -315,7 +314,7 @@ export type InvoiceDto = z.infer<typeof invoiceDtoSchema>;
 
 export const orderDtoSchema = z.object({
   id: uuidSchema,
-  slip_code: z.string().regex(SLIP_CODE_REGEX),
+  slip_code: z.string().regex(SGC_CODE_REGEX),
   receipt_lookup_code: z.string().regex(SGC_CODE_REGEX).nullable(),
   source: orderSourceSchema,
   table_code: z.string().regex(TABLE_CODE_REGEX),

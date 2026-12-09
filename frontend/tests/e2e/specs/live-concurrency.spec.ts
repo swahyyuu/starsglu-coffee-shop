@@ -135,7 +135,7 @@ test.describe('Stage 2 Live API Concurrency Guarantees (@live)', () => {
     expect(conflict, `Expected one 409, got ${JSON.stringify(outcomes)}`).toBeTruthy();
     expect(conflict?.body.error?.code).toBe('ALREADY_PAID');
     expect(winner?.body.invoice?.receipt_lookup_code).toMatch(
-      /^SGC-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/,
+      /^SGC-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/,
     );
 
     await cashierCtx.close();

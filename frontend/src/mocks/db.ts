@@ -49,6 +49,11 @@ function randomFromAlphabet(length: number): string {
   return result;
 }
 
+/** Unified order + tracking code (Rule A1), minted at order creation. */
+function generateMockOrderCode(): string {
+  return `SGC-${randomFromAlphabet(6)}`;
+}
+
 // Deterministic UUIDs for Stage 1 seed entities
 const CAT_COFFEE_ID = '11111111-1111-4111-8111-111111111101';
 const CAT_NON_COFFEE_ID = '11111111-1111-4111-8111-111111111102';
@@ -493,7 +498,7 @@ function createSeedState(): MockDbState {
     [STAFF_CASHIER_ID]: 'StarsGlu#2026',
   };
 
-  // Pre-seed 1 IN_PROGRESS order with SGC-8K4M9P2X (Journey 4 /check-order fixture)
+  // Pre-seed 1 IN_PROGRESS order with SGC-8K4M9P (Journey 4 /check-order fixture)
   // and 1 COMPLETED Cash order with Dibuletin rounding (Dashboard/Sales Rounding Nominal fixture)
   const paidOrderId = '88888888-8888-4888-8888-888888888801';
   const paidItem1: OrderItemDto = {
@@ -540,7 +545,7 @@ function createSeedState(): MockDbState {
     id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01',
     order_id: paidOrderId,
     invoice_number: `INV-${formatWibDateKey(new Date())}-9X4K2P`,
-    receipt_lookup_code: 'SGC-8K4M9P2X',
+    receipt_lookup_code: 'SGC-8K4M9P',
     customer_name: 'Dimas',
     table_code: 'T04',
     payment_method: 'CASH',
@@ -562,8 +567,8 @@ function createSeedState(): MockDbState {
 
   const paidOrder: OrderDto = {
     id: paidOrderId,
-    slip_code: 'SLIP-8K4M',
-    receipt_lookup_code: 'SGC-8K4M9P2X',
+    slip_code: 'SGC-8K4M9P',
+    receipt_lookup_code: 'SGC-8K4M9P',
     source: 'CUSTOMER_QR',
     table_code: 'T04',
     customer_name: 'Dimas',
@@ -609,7 +614,7 @@ function createSeedState(): MockDbState {
     id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa02',
     order_id: completedOrderId,
     invoice_number: `INV-${formatWibDateKey(new Date())}-4M7P3Q`,
-    receipt_lookup_code: 'SGC-4M7P3Q9W',
+    receipt_lookup_code: 'SGC-4M7P3Q',
     customer_name: 'Nadia',
     table_code: 'T02',
     payment_method: 'QR',
@@ -630,8 +635,8 @@ function createSeedState(): MockDbState {
   };
   const completedOrder: OrderDto = {
     id: completedOrderId,
-    slip_code: 'SLIP-4M7P',
-    receipt_lookup_code: 'SGC-4M7P3Q9W',
+    slip_code: 'SGC-4M7P3Q',
+    receipt_lookup_code: 'SGC-4M7P3Q',
     source: 'CUSTOMER_QR',
     table_code: 'T02',
     customer_name: 'Nadia',
@@ -681,8 +686,8 @@ function createSeedState(): MockDbState {
   const waitingTotals = calculateOrderTotals(60_000, 0, 'CASH', false, DEFAULT_SERVICE_CHARGE_IDR);
   const waitingOrder: OrderDto = {
     id: waitingOrderId,
-    slip_code: 'SLIP-7R2N',
-    receipt_lookup_code: null,
+    slip_code: 'SGC-7R2N4T',
+    receipt_lookup_code: 'SGC-7R2N4T',
     source: 'CUSTOMER_QR',
     table_code: 'T08',
     customer_name: 'Arief',
@@ -732,8 +737,8 @@ function createSeedState(): MockDbState {
   const waitingCouponTotals = calculateOrderTotals(64_000, 12_800, 'CASH', false, DEFAULT_SERVICE_CHARGE_IDR);
   const waitingCouponOrder: OrderDto = {
     id: waitingCouponOrderId,
-    slip_code: 'SLIP-5C9W',
-    receipt_lookup_code: null,
+    slip_code: 'SGC-5C9W3D',
+    receipt_lookup_code: 'SGC-5C9W3D',
     source: 'CUSTOMER_QR',
     table_code: 'T05',
     customer_name: 'Maya',
@@ -777,7 +782,7 @@ function createSeedState(): MockDbState {
     id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11',
     order_id: histOrder1Id,
     invoice_number: `INV-${formatWibDateKey(new Date(twoDaysAgoIso))}-2H7K9M`,
-    receipt_lookup_code: 'SGC-2H7K9M4P',
+    receipt_lookup_code: 'SGC-2H7K9M',
     customer_name: 'Sinta',
     table_code: 'T07',
     payment_method: 'CASH',
@@ -798,8 +803,8 @@ function createSeedState(): MockDbState {
   };
   const histOrder1: OrderDto = {
     id: histOrder1Id,
-    slip_code: 'SLIP-2H7K',
-    receipt_lookup_code: 'SGC-2H7K9M4P',
+    slip_code: 'SGC-2H7K9M',
+    receipt_lookup_code: 'SGC-2H7K9M',
     source: 'CUSTOMER_QR',
     table_code: 'T07',
     customer_name: 'Sinta',
@@ -837,7 +842,7 @@ function createSeedState(): MockDbState {
     id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12',
     order_id: histOrder2Id,
     invoice_number: `INV-${formatWibDateKey(new Date(fourDaysAgoIso))}-4J8N2Q`,
-    receipt_lookup_code: 'SGC-4J8N2Q7R',
+    receipt_lookup_code: 'SGC-4J8N2Q',
     customer_name: 'Bagas',
     table_code: 'T11',
     payment_method: 'QR',
@@ -858,8 +863,8 @@ function createSeedState(): MockDbState {
   };
   const histOrder2: OrderDto = {
     id: histOrder2Id,
-    slip_code: 'SLIP-4J8N',
-    receipt_lookup_code: 'SGC-4J8N2Q7R',
+    slip_code: 'SGC-4J8N2Q',
+    receipt_lookup_code: 'SGC-4J8N2Q',
     source: 'CUSTOMER_QR',
     table_code: 'T11',
     customer_name: 'Bagas',
@@ -897,7 +902,7 @@ function createSeedState(): MockDbState {
     id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa13',
     order_id: histOrder3Id,
     invoice_number: `INV-${formatWibDateKey(new Date(twelveDaysAgoIso))}-7P3W6V`,
-    receipt_lookup_code: 'SGC-7P3W6V2K',
+    receipt_lookup_code: 'SGC-7P3W6V',
     customer_name: 'Lestari',
     table_code: 'T03',
     payment_method: 'CASH',
@@ -918,8 +923,8 @@ function createSeedState(): MockDbState {
   };
   const histOrder3: OrderDto = {
     id: histOrder3Id,
-    slip_code: 'SLIP-7P3W',
-    receipt_lookup_code: 'SGC-7P3W6V2K',
+    slip_code: 'SGC-7P3W6V',
+    receipt_lookup_code: 'SGC-7P3W6V',
     source: 'CASHIER_WALK_IN',
     table_code: 'COUNTER',
     customer_name: 'Lestari',
@@ -956,8 +961,8 @@ function createSeedState(): MockDbState {
   const cancelledTotals = calculateOrderTotals(25_000, 0, 'QR', false, DEFAULT_SERVICE_CHARGE_IDR);
   const cancelledOrder: OrderDto = {
     id: cancelledOrderId,
-    slip_code: 'SLIP-9Z3X',
-    receipt_lookup_code: null,
+    slip_code: 'SGC-9Z3X6B',
+    receipt_lookup_code: 'SGC-9Z3X6B',
     source: 'CUSTOMER_QR',
     table_code: 'T14',
     customer_name: 'Riko',
@@ -986,7 +991,7 @@ function createSeedState(): MockDbState {
       actor_role: null,
       action: 'ORDER_CREATED',
       before_snapshot_json: null,
-      after_snapshot_json: { slip_code: 'SLIP-8K4M', total_idr: paidTotals.pre_rounding_total_idr },
+      after_snapshot_json: { slip_code: 'SGC-8K4M9P', total_idr: paidTotals.pre_rounding_total_idr },
       metadata_json: { table_code: 'T04' },
       created_at: nowIso,
     },
@@ -1025,7 +1030,7 @@ function createSeedState(): MockDbState {
       before_snapshot_json: { order_status: 'WAITING_PAYMENT' },
       after_snapshot_json: {
         order_status: 'PAID',
-        receipt_lookup_code: 'SGC-8K4M9P2X',
+        receipt_lookup_code: 'SGC-8K4M9P',
         rounding_adjustment_idr: paidTotals.rounding_adjustment_idr,
       },
       metadata_json: { payment_method: 'CASH', dibuletin: true },
@@ -1275,6 +1280,20 @@ export function createMockOrder(
     };
   }
 
+  const requestedTable = payload.table_code.trim().toUpperCase();
+  const tableMatch = db.tables.find((t) => t.table_code === requestedTable && t.is_active);
+  if (
+    !tableMatch ||
+    (source === 'CUSTOMER_QR' && (requestedTable === 'COUNTER' || requestedTable === 'TAKE_AWAY'))
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'INVALID_TABLE_CODE',
+      message: 'Selected table is invalid or inactive.',
+    };
+  }
+
   const unavailable = validateCartStock(payload.items);
   if (unavailable.length > 0) {
     return {
@@ -1345,12 +1364,12 @@ export function createMockOrder(
     db.storeSettings.service_charge_idr,
   );
   const nowIso = new Date().toISOString();
-  const slipCode = `SLIP-${randomFromAlphabet(4)}`;
+  const orderCode = generateMockOrderCode();
 
   const order: OrderDto = {
     id: orderId,
-    slip_code: slipCode,
-    receipt_lookup_code: null,
+    slip_code: orderCode,
+    receipt_lookup_code: orderCode,
     source,
     table_code: payload.table_code.trim().toUpperCase(),
     customer_name: payload.customer_name.trim(),
@@ -1621,7 +1640,7 @@ export function verifyMockOrderPayment(
 
   const now = new Date();
   const nowIso = now.toISOString();
-  const receiptLookupCode = `SGC-${randomFromAlphabet(8)}`;
+  const receiptLookupCode = order.receipt_lookup_code ?? generateMockOrderCode();
   const invoiceNumber = `INV-${formatWibDateKey(now)}-${randomFromAlphabet(6)}`;
 
   const invoice: InvoiceDto = {

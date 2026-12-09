@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Clock, Plus, Search, X } from 'lucide-react';
 import { formatIdr, type OrderDto, type OrderStatus } from '@starsglu/contracts';
 import { Button, EmptyState, Skeleton, StatusPill } from '../../shared/components';
+import { formatDestination } from '../../shared/destination';
 
 export type QueueTabStatus = 'WAITING_PAYMENT' | 'PAID' | 'IN_PROGRESS' | 'READY' | 'COMPLETED';
 
@@ -71,7 +72,8 @@ export function OrderQueuePane({
       order.customer_name.toLowerCase().includes(normalizedQuery) ||
       order.slip_code.toLowerCase().includes(normalizedQuery) ||
       (order.receipt_lookup_code ?? '').toLowerCase().includes(normalizedQuery) ||
-      order.table_code.toLowerCase().includes(normalizedQuery)
+      order.table_code.toLowerCase().includes(normalizedQuery) ||
+      formatDestination(order.table_code).toLowerCase().includes(normalizedQuery)
     );
   });
 
@@ -91,7 +93,7 @@ export function OrderQueuePane({
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search slip, SGC code, customer, or table..."
+              placeholder="Search order code, customer, or table..."
               aria-label="Search live order queue"
               className="w-full h-10 rounded-sm bg-surface-subtle border border-border-subtle pl-9 pr-9 text-sm text-text-primary placeholder:text-text-muted focus:bg-surface focus:border-storm-green"
             />
@@ -203,7 +205,7 @@ export function OrderQueuePane({
                         {displayCode}
                       </span>
                       <span className="inline-flex items-center rounded-sm bg-surface-subtle px-2 py-0.5 text-[11px] font-bold text-text-primary">
-                        {order.table_code}
+                        {formatDestination(order.table_code)}
                       </span>
                       <span className="text-[11px] font-medium text-text-muted">
                         {order.source === 'CASHIER_WALK_IN' ? 'Walk-In' : 'QR Order'}

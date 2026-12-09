@@ -19,7 +19,6 @@ import {
   OTP_CODE_REGEX,
   PHONE_ID_REGEX,
   SGC_CODE_REGEX,
-  SLIP_CODE_REGEX,
   TABLE_CODE_REGEX,
   USERNAME_REGEX,
   validatePasswordStrength,
@@ -211,12 +210,11 @@ test('password complexity and identifier regexes match PRD FR-06 and FR-07', () 
   assert.equal(validatePasswordStrength('Stars#2').valid, false);
   assert.equal(validatePasswordStrength('StarsGlu#2026').valid, true);
 
-  assert.equal(SGC_CODE_REGEX.test('SGC-8K4M9P2X'), true);
   assert.equal(SGC_CODE_REGEX.test('SGC-8K4M9P'), true);
+  assert.equal(SGC_CODE_REGEX.test('SGC-8K4M9P2X'), true);
   assert.equal(SGC_CODE_REGEX.test('SGC-0O1I9P2X'), false);
   assert.equal(SGC_CODE_REGEX.test('SGC-0O1I9P'), false);
-  assert.equal(SLIP_CODE_REGEX.test('SLIP-8K4M'), true);
-  assert.equal(SLIP_CODE_REGEX.test('SLIP-0O1I'), false);
+  assert.equal(SGC_CODE_REGEX.test('SLIP-8K4M'), false);
   assert.equal(INVOICE_NUMBER_REGEX.test('INV-20261207-9X4K2P'), true);
   assert.equal(TABLE_CODE_REGEX.test('T04'), true);
   assert.equal(TABLE_CODE_REGEX.test('COUNTER'), true);

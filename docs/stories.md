@@ -190,14 +190,16 @@
 9. [x] **Item #9 (Admin Store Settings UI & API):** Admin/Developer UI and audited endpoint to update `service_charge_idr`.
 10. [x] **Item #10 (Coupon T&C Engine):** Enforce `coupons.terms_description` & `conditions_json` min-qty category/product rules across Checkout, Cashier, and Admin.
 
-### Batch 2.5C — Unified 6-Char Code, URL Canonicalization & Customer/POS UX *(Pending)*
-11. [ ] **Item #11 (`A1` Unified 6-Char `SGC-XXXXXX` Code):** Generate 6-char code at order creation and enable immediate `/check-order` tracking (`WAITING_PAYMENT`–`COMPLETED`).
-12. [ ] **Item #12 (`D1` Strict URL/Param Canonicalization):** Strip invalid/custom query params via `replace` navigation (preserving allowlisted params like `?table=T01..T20`) and reset search/filter state on refresh.
-13. [ ] **Item #13 (Customer Order Destination & Tracker Polish):** Wire `TAKE_AWAY` / table UX and unified `SGC-XXXXXX` slip/tracker flow.
-14. [ ] **Item #14 (Cashier POS & Thermal Receipt Updates):** Display Service Charge, separated Tax Payable, `TAKE_AWAY`, and `SGC-XXXXXX` on POS & thermal print view.
+### Batch 2.5C — Unified 6-Char Code, URL Canonicalization & Customer/POS UX *(Complete)*
+11. [x] **Item #11 (`A1` Unified 6-Char `SGC-XXXXXX` Code):** Generate 6-char code at order creation and enable immediate `/check-order` tracking (`WAITING_PAYMENT`–`COMPLETED`).
+12. [x] **Item #12 (`D1` Strict URL/Param Canonicalization):** Strip invalid/custom query params via `replace` navigation (preserving allowlisted params like `?table=T01..T20`) and reset search/filter state on refresh.
+13. [x] **Item #13 (Customer Order Destination & Tracker Polish):** Wire `TAKE_AWAY` / table UX and unified `SGC-XXXXXX` slip/tracker flow.
+14. [x] **Item #14 (Cashier POS & Thermal Receipt Updates):** Display Service Charge, separated Tax Payable, `TAKE_AWAY`, and `SGC-XXXXXX` on POS & thermal print view.
+- [x] **QA Batch 2.5C Items (`#1, #2, #3, #4, #13, #17`):** Walk-in `Take Away` (`TAKE_AWAY`) destination, unified 6-char `SGC-XXXXXX` code, Paid-only simplified thermal receipt, right-pane reset on tab/view switch, removal of redundant `+ Walk-In` detail button, and strict canonical URL guard + search reset on refresh.
 
 ### Batch 2.5D — Admin Financial Reports, Audit Polish & Regression Gate *(Pending)*
-15. [ ] **Item #15 (Admin Dashboard & Sales Net Revenue Reconciliation):** Update KPIs & charts for `Net Shop Revenue` (`Net Product Sales + Service Charge + Cash Rounding`) vs `Government Tax Payable`.
+- [ ] **Item #10 (Carryover from 2.5B):** Admin Tables delete/remove + auto per-table QR on Add Table.
+15. [ ] **Item #15 (Admin Dashboard & Sales Net Revenue Reconciliation):** Update KPIs & charts for `Net Shop Revenue` (`Net Product Sales + Service Charge + Cash Rounding`) vs `Government Tax Payable` (plus Admin Reset Password focus, Add Option Group placeholder, and human-readable Order Audit formatting).
 16. [ ] **Item #16 (Admin Sales PDF Export Updates):** Mirror Service Charge, separated PB1 Tax Payable, and Net Shop Revenue in PDF exports.
 17. [ ] **Item #17 (System/Audit Polish):** Finalize `DEVELOPER`-only audit/system view polish and staff edit audit coverage.
 18. [ ] **Item #18 (Stage 2.5 Verification Gate):** Full Playwright `@live` + `@mock` + `axe-core` WCAG 2.1 AA + Graphify zero-cycle gate.

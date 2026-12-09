@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import {
   createCustomerOrder,
-  lookupPaidOrderByReceiptCode,
+  lookupOrderByCode,
   validateCartStock,
 } from './orders.service.js';
 
@@ -34,7 +34,7 @@ export async function customerOrdersRoutes(app: FastifyInstance): Promise<void> 
     '/api/v1/orders/lookup/:receiptCode',
     async (request, reply) => {
       const { pool, redis } = app.starsgluInfra;
-      const order = await lookupPaidOrderByReceiptCode(
+      const order = await lookupOrderByCode(
         pool,
         redis,
         request.params.receiptCode,

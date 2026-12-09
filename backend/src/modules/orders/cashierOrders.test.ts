@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   INVOICE_NUMBER_REGEX,
   SGC_CODE_REGEX,
-  SLIP_CODE_REGEX,
   type OrderDto,
   type SseOrderEvent,
   type VerifyPaymentResponse,
@@ -117,7 +116,8 @@ describe('Cashier POS SSE Stream, Unpaid Edit, Availability Guard, Dibuletin & I
     expect(walkInOrder.source).toBe('CASHIER_WALK_IN');
     expect(walkInOrder.table_code).toBe('COUNTER');
     expect(walkInOrder.order_status).toBe('WAITING_PAYMENT');
-    expect(SLIP_CODE_REGEX.test(walkInOrder.slip_code)).toBe(true);
+    expect(walkInOrder.slip_code).toMatch(/^SGC-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/);
+    expect(walkInOrder.receipt_lookup_code).toBe(walkInOrder.slip_code);
 
     const listRes = await fetch(`${baseUrl}/api/v1/cashier/orders`, {
       headers: { cookie: cashierCookie },
@@ -394,6 +394,8 @@ describe('Cashier POS SSE Stream, Unpaid Edit, Availability Guard, Dibuletin & I
     ]);
     expect(verified.unbreakable_remainder_idr).toBe(0);
     expect(SGC_CODE_REGEX.test(verified.invoice.receipt_lookup_code)).toBe(true);
+    expect(verified.invoice.receipt_lookup_code).toBe(order.slip_code);
+    expect(verified.order.receipt_lookup_code).toBe(order.slip_code);
     expect(INVOICE_NUMBER_REGEX.test(verified.invoice.invoice_number)).toBe(true);
 
     // /check-order lookup returns 200 for newly paid order

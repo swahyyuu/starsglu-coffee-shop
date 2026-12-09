@@ -98,13 +98,13 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await expect(page.getByText('Min 1 Coffee item required.')).toBeVisible();
     await expect(page.getByText('0 / 25')).toBeVisible();
 
-    // Navigate to Orders, filter by SGC-8K4M9P2X, and inspect Order Audit Timeline diff
+    // Navigate to Orders, filter by SGC-8K4M9P, and inspect Order Audit Timeline diff
     await admin.navigateSidebar('Orders');
     await expect(page).toHaveURL(/\/admin\/orders/);
-    await admin.filterOrders({ search: 'SGC-8K4M9P2X' });
+    await admin.filterOrders({ search: 'SGC-8K4M9P' });
     await expect(page.getByText('Dimas')).toBeVisible();
 
-    await admin.openOrderAuditTimeline('SGC-8K4M9P2X');
+    await admin.openOrderAuditTimeline('SGC-8K4M9P');
     const orderDialog = page.getByRole('dialog');
     await expect(orderDialog).toContainText('ORDER_EDITED_BY_CASHIER');
     await expect(orderDialog).toContainText('PAYMENT_VERIFIED');

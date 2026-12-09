@@ -29,6 +29,7 @@ import {
 } from '@starsglu/contracts';
 import { apiFetch } from '../../shared/apiClient';
 import { Button, ErrorBanner, Skeleton, StatusPill } from '../../shared/components';
+import { formatDestination, isTableDestination } from '../../shared/destination';
 import { AdminShell } from '../../shared/shells';
 import { useAuth } from '../auth/authContext';
 
@@ -563,7 +564,9 @@ export function AdminDashboardPage() {
                           </span>
                         </p>
                         <p className="text-xs text-text-muted tabular-nums">
-                          Table {order.table_code} · {formatWibDateTime(order.created_at)}
+                          {isTableDestination(order.table_code) ? 'Table ' : ''}
+                          {formatDestination(order.table_code)} ·{' '}
+                          {formatWibDateTime(order.created_at)}
                         </p>
                       </div>
                     </div>

@@ -97,7 +97,7 @@ describe('PostgreSQL schema migration and deterministic seed (US-08)', () => {
         pre_rounding_total_idr, rounding_adjustment_idr, final_total_idr,
         expires_at
       ) VALUES (
-        'SLIP-CHK1', 'CUSTOMER_QR', 'T01', 'Constraint Check',
+        'SGC-CHK123', 'CUSTOMER_QR', 'T01', 'Constraint Check',
         'WAITING_PAYMENT', 'UNPAID', 'CASH',
         32000, 0, 32000, 3520,
         35520, 0, 35520,

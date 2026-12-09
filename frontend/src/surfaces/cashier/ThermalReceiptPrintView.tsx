@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Printer } from 'lucide-react';
-import { formatIdr, formatWibDateTime, type InvoiceDto } from '@starsglu/contracts';
+import { formatIdr, type InvoiceDto } from '@starsglu/contracts';
 import { Button, Modal } from '../../shared/components';
+import { formatDestination, isTableDestination } from '../../shared/destination';
 
 export type ThermalPaperWidth = '80mm' | '58mm';
 
@@ -27,7 +28,7 @@ export function ThermalReceiptPrintView({
       open={open && Boolean(invoice)}
       onClose={onClose}
       title="Thermal Receipt Preview"
-      description="Monochrome 80mm / 58mm thermal print layout with customer check-order ID."
+      description="Monochrome 80mm / 58mm thermal slip with check-order status code."
       maxWidthClass="max-w-[520px]"
       footer={
         <div className="no-print w-full flex flex-wrap items-center justify-between gap-2">
@@ -89,35 +90,19 @@ export function ThermalReceiptPrintView({
             </div>
 
             <div className="thermal-receipt-lookup-box border-[1.5px] border-[#000000] px-2 py-1.5 my-2.5 text-center">
-              <p className="text-[10px] uppercase">Check Order ID</p>
+              <p className="text-[10px] uppercase">Check Order Code</p>
               <p className="text-sm font-bold tracking-wider mt-0.5">
                 {invoice.receipt_lookup_code}
               </p>
-              <p className="text-[9px] mt-0.5">Track status at /check-order</p>
+              <p className="text-[9px] mt-0.5">Track status at /check-order with this code</p>
             </div>
 
             <hr className="thermal-receipt-divider border-0 border-t border-dashed border-[#000000] my-2" />
 
             <dl className="space-y-0.5 text-[10px]">
               <div className="flex justify-between gap-2">
-                <dt>Invoice</dt>
-                <dd className="font-semibold text-right">{invoice.invoice_number}</dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt>Date</dt>
-                <dd className="text-right">{formatWibDateTime(invoice.issued_at)}</dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt>Cashier</dt>
-                <dd className="text-right">{invoice.cashier_username ?? 'staff'}</dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt>Customer</dt>
-                <dd className="font-semibold text-right">{invoice.customer_name}</dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt>Table</dt>
-                <dd className="font-semibold text-right">{invoice.table_code}</dd>
+                <dt>{isTableDestination(invoice.table_code) ? 'Table' : 'Destination'}</dt>
+                <dd className="font-semibold text-right">{formatDestination(invoice.table_code)}</dd>
               </div>
             </dl>
 
@@ -176,38 +161,6 @@ export function ThermalReceiptPrintView({
                 <dd>{formatIdr(invoice.final_total_idr)}</dd>
               </div>
             </dl>
-
-            <hr className="thermal-receipt-divider border-0 border-t border-dashed border-[#000000] my-2" />
-
-            {invoice.payment_method === 'CASH' ? (
-              <dl className="space-y-0.5 text-[10px]">
-                <div className="flex justify-between gap-2">
-                  <dt>Payment</dt>
-                  <dd className="font-semibold">CASH</dd>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <dt>Cash Tendered</dt>
-                  <dd>{formatIdr(invoice.cash_received_idr ?? invoice.final_total_idr)}</dd>
-                </div>
-                <div className="flex justify-between gap-2 font-semibold">
-                  <dt>Change Due</dt>
-                  <dd>{formatIdr(invoice.cash_change_idr ?? 0)}</dd>
-                </div>
-              </dl>
-            ) : (
-              <dl className="space-y-0.5 text-[10px]">
-                <div className="flex justify-between gap-2">
-                  <dt>Payment</dt>
-                  <dd className="font-semibold">QRIS (PAID)</dd>
-                </div>
-                {invoice.payment_reference ? (
-                  <div className="flex justify-between gap-2">
-                    <dt>Ref</dt>
-                    <dd>{invoice.payment_reference}</dd>
-                  </div>
-                ) : null}
-              </dl>
-            )}
 
             <hr className="thermal-receipt-divider border-0 border-t border-dashed border-[#000000] my-2" />
             <p className="text-center text-[10px]">Thank you for visiting StarsGlu Cafe!</p>

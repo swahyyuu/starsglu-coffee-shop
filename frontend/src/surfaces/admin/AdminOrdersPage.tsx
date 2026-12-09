@@ -8,6 +8,7 @@ import {
 } from '@starsglu/contracts';
 import { apiFetch } from '../../shared/apiClient';
 import { Button, EmptyState, ErrorBanner, Skeleton, StatusPill } from '../../shared/components';
+import { formatDestination, isTableDestination } from '../../shared/destination';
 import { AdminShell } from '../../shared/shells';
 import { useAuth } from '../auth/authContext';
 import { AuditDrawer, type AuditTimelineEntry } from './AuditDrawer';
@@ -92,7 +93,7 @@ export function AdminOrdersPage() {
             {selectedOrder.receipt_lookup_code ?? selectedOrder.slip_code}
           </p>
           <p className="text-xs text-text-secondary">
-            {selectedOrder.customer_name} · Table {selectedOrder.table_code}
+            {selectedOrder.customer_name} · {isTableDestination(selectedOrder.table_code) ? 'Table ' : ''}{formatDestination(selectedOrder.table_code)}
           </p>
         </div>
         <StatusPill status={selectedOrder.order_status} />
@@ -180,7 +181,7 @@ export function AdminOrdersPage() {
                 aria-label="Search orders"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search SGC-, SLIP-, INV-, or customer..."
+                placeholder="Search SGC-, INV-, or customer..."
                 className="w-full h-[40px] pl-9 pr-3 rounded-sm bg-surface-subtle border border-border-subtle text-sm text-text-primary"
               />
             </div>
@@ -286,13 +287,13 @@ export function AdminOrdersPage() {
                           {order.receipt_lookup_code ?? order.slip_code}
                         </p>
                         <p className="font-mono text-[11px] text-text-muted tabular-nums">
-                          {order.invoice?.invoice_number ?? order.slip_code}
+                          {order.invoice?.invoice_number ?? 'Unpaid'}
                         </p>
                       </td>
                       <td className="py-3 px-4">
                         <p className="font-semibold text-text-primary">{order.customer_name}</p>
                         <p className="text-xs text-text-secondary tabular-nums">
-                          Table {order.table_code} · {order.items.length} item(s)
+                          {isTableDestination(order.table_code) ? 'Table ' : ''}{formatDestination(order.table_code)} · {order.items.length} item(s)
                         </p>
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">

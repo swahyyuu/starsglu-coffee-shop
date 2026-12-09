@@ -82,8 +82,8 @@ test.describe('Customer Checkout, Coupon Picker, Slip Modal & /check-order (@moc
     const idempotencyKey = orderRequest.headers()['idempotency-key'];
     expect(idempotencyKey).toMatch(UUID_V4_REGEX);
 
-    // Assert CheckoutSlipModal displays WAITING_PAYMENT, Budi, T04, SLIP-XXXX, and 30-min countdown
-    await checkout.expectSlipVisible({
+    // Assert CheckoutSlipModal displays WAITING_PAYMENT, Budi, T04, unified SGC-XXXXXX, and 30-min countdown
+    const createdCode = await checkout.expectSlipVisible({
       customerName: 'Budi',
       tableCode: 'T04',
     });
@@ -94,6 +94,15 @@ test.describe('Customer Checkout, Coupon Picker, Slip Modal & /check-order (@moc
     );
     const parsed = JSON.parse(storedAfterSubmit ?? '{}') as { items?: unknown[] };
     expect(parsed.items).toEqual([]);
+
+    // Rule A1: customer can immediately track WAITING_PAYMENT order on /check-order using the same SGC-XXXXXX code
+    // (Use SPA navigation after closing modal so MSW's in-memory DB preserves the created order.)
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await page.getByRole('link', { name: 'Check Order', exact: true }).click();
+    await expect(page).toHaveURL(/\/check-order$/);
+    const checkOrder = new CheckOrderPagePom(page);
+    await checkOrder.lookupCode(createdCode);
+    await checkOrder.expectWaitingPayment();
   });
 
   test('@mock Journey 4: /check-order validates SGC- format, 404 unknown ID, and renders live stepper + bill', async ({
@@ -109,13 +118,13 @@ test.describe('Customer Checkout, Coupon Picker, Slip Modal & /check-order (@moc
     await checkOrder.lookupCode('123');
     await expect(page.locator('#receipt-format-error')).toContainText('SGC-');
 
-    // 2) Valid unknown code SGC-ZZZZZZZZ -> "Order ID not found"
-    await checkOrder.lookupCode('SGC-ZZZZZZZZ');
+    // 2) Valid unknown code SGC-ZZZZZZ -> "Order ID not found"
+    await checkOrder.lookupCode('SGC-ZZZZZZ');
     await checkOrder.expectNotFound();
 
-    // 3) Paid mock code SGC-8K4M9P2X -> 4-step status stepper + itemized IDR bill
-    await checkOrder.lookupCode('sgc-8k4m9p2x');
-    await expect(page.getByLabel('Receipt ID', { exact: true })).toHaveValue('SGC-8K4M9P2X');
+    // 3) Paid mock code SGC-8K4M9P -> 4-step status stepper + itemized IDR bill
+    await checkOrder.lookupCode('sgc-8k4m9p');
+    await expect(page.getByLabel('Order Code', { exact: true })).toHaveValue('SGC-8K4M9P');
     await checkOrder.expectStatus('In Progress');
 
     await expect(page.getByText('Cappuccino Latte × 1')).toBeVisible();
@@ -185,7 +194,7 @@ test.describe('Customer Checkout, Coupon Picker, Slip Modal & /check-order (@moc
 
     // Inspect /check-order with live order rendered
     await checkOrder.goto();
-    await checkOrder.lookupCode('SGC-8K4M9P2X');
+    await checkOrder.lookupCode('SGC-8K4M9P');
     await checkOrder.expectStatus('In Progress');
 
     const checkOrderAxe = await new AxeBuilder({ page })

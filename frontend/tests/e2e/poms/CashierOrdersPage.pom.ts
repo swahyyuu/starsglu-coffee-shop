@@ -87,8 +87,9 @@ export class CashierOrdersPagePom {
     const receipt = this.page.getByTestId('thermal-receipt');
     await expect(receipt).toBeVisible();
     await expect(receipt).toContainText('STARSGLU CAFE');
-    await expect(receipt).toContainText(/SGC-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}/);
-    await expect(receipt).toContainText(/INV-\d{8}-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}/);
+    await expect(receipt).toContainText('Check Order Code');
+    await expect(receipt).toContainText(/SGC-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}/);
+    await expect(receipt).toContainText('Track status at /check-order');
   }
 
   async closeThermalReceipt(): Promise<void> {

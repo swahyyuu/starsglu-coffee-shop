@@ -23,7 +23,7 @@ const ORDER_STEPS = [
     icon: ReceiptText,
     title: 'Pay & Track Live',
     description:
-      'Settle at the counter via QRIS or Cash, then track preparation anytime with your receipt ID.',
+      'Settle at the counter via QRIS or Cash, then track your order anytime with your SGC-XXXXXX code.',
   },
 ] as const;
 
@@ -150,7 +150,7 @@ export function LandingPage() {
               {highlights.map((product) => (
                 <Link
                   key={product.id}
-                  to={`/menu?q=${encodeURIComponent(product.name)}`}
+                  to="/menu"
                   className="group rounded-[16px] bg-surface border border-border-subtle p-3 flex flex-col hover:border-storm-green-400 transition-colors duration-150"
                 >
                   <div className="relative aspect-square w-full rounded-[12px] bg-surface-subtle overflow-hidden">
@@ -233,11 +233,11 @@ export function LandingPage() {
               </div>
               <div>
                 <h3 className="font-display text-[15px] font-semibold text-text-primary">
-                  Already paid at the counter?
+                  Already placed an order?
                 </h3>
                 <p className="text-sm text-text-secondary">
-                  Use the random <span className="font-mono font-semibold">SGC-XXXXXXXX</span> ID
-                  on your receipt to watch drink prep live.
+                  Use your <span className="font-mono font-semibold">SGC-XXXXXX</span> order code
+                  to watch payment and drink prep live.
                 </p>
               </div>
             </div>

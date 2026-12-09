@@ -20,7 +20,7 @@ import { withTransaction } from '../../infra/db.js';
 import { AppError } from '../../infra/errors.js';
 import { lockAndConsumeCoupon } from '../coupons/coupons.service.js';
 import { getServiceChargeIdr } from '../settings/settings.service.js';
-import { generateSlipCode } from './identifiers.js';
+import { generateOrderCode } from './identifiers.js';
 import { publishOrderEvent } from './orderEvents.js';
 
 export const UNPAID_ORDER_EXPIRY_MS = 30 * 60_000;
@@ -496,7 +496,7 @@ async function enforceActiveUnpaidOrderCap(
   }
 }
 
-export async function insertOrderWithUniqueSlip(
+export async function insertOrderWithUniqueCode(
   client: PoolClient,
   params: {
     orderId: string;
@@ -514,7 +514,8 @@ export async function insertOrderWithUniqueSlip(
   },
 ): Promise<string> {
   for (let attempt = 0; attempt < 5; attempt += 1) {
-    const slipCode = generateSlipCode();
+    const orderCode = generateOrderCode();
+    await client.query('SAVEPOINT sp_order_code');
     try {
       await client.query(
         `INSERT INTO orders (
@@ -524,7 +525,7 @@ export async function insertOrderWithUniqueSlip(
            rounding_adjustment_idr, final_total_idr, idempotency_key, guest_session_id,
            expires_at, created_at, updated_at
          ) VALUES (
-           $1, $2, NULL, $3, $4, $5,
+           $1, $2, $2, $3, $4, $5,
            'WAITING_PAYMENT', 'UNPAID', $6, $7, $8,
            $9, $10, $11, $12, $13, $14,
            $15, $16, $17, $18,
@@ -532,7 +533,7 @@ export async function insertOrderWithUniqueSlip(
          )`,
         [
           params.orderId,
-          slipCode,
+          orderCode,
           params.source,
           params.tableCode,
           params.customerName,
@@ -553,16 +554,21 @@ export async function insertOrderWithUniqueSlip(
           params.createdAt,
         ],
       );
-      return slipCode;
+      await client.query('RELEASE SAVEPOINT sp_order_code');
+      return orderCode;
     } catch (err) {
+      await client.query('ROLLBACK TO SAVEPOINT sp_order_code');
       const pgErr = err as { code?: string; constraint?: string };
-      if (pgErr.code === '23505' && pgErr.constraint?.includes('slip_code')) {
+      if (
+        pgErr.code === '23505' &&
+        (pgErr.constraint?.includes('slip_code') || pgErr.constraint?.includes('receipt_lookup'))
+      ) {
         continue;
       }
       throw err;
     }
   }
-  throw new AppError(500, 'SLIP_GENERATION_FAILED', 'Unable to allocate unique checkout slip code.');
+  throw new AppError(500, 'ORDER_CODE_GENERATION_FAILED', 'Unable to allocate unique order code.');
 }
 
 export async function createCustomerOrder(
@@ -655,7 +661,7 @@ export async function createCustomerOrder(
       const createdAt = new Date();
       const expiresAt = new Date(createdAt.getTime() + UNPAID_ORDER_EXPIRY_MS);
 
-      const slipCode = await insertOrderWithUniqueSlip(client, {
+      const orderCode = await insertOrderWithUniqueCode(client, {
         orderId,
         source: 'CUSTOMER_QR',
         tableCode: payload.table_code,
@@ -700,7 +706,7 @@ export async function createCustomerOrder(
         [
           orderId,
           JSON.stringify({
-            slip_code: slipCode,
+            order_code: orderCode,
             order_status: 'WAITING_PAYMENT',
             items_count: lines.length,
             final_total_idr: totals.final_total_idr,
@@ -751,7 +757,7 @@ export async function createCustomerOrder(
   return { order: createdOrder, isIdempotentReplay: false };
 }
 
-export async function lookupPaidOrderByReceiptCode(
+export async function lookupOrderByCode(
   pool: Pool,
   redis: Redis,
   rawReceiptCode: string,
@@ -783,9 +789,7 @@ export async function lookupPaidOrderByReceiptCode(
   const matchRes = await pool.query<{ id: string }>(
     `SELECT id
      FROM orders
-     WHERE receipt_lookup_code = $1
-       AND payment_status = 'PAID'
-       AND order_status IN ('PAID', 'IN_PROGRESS', 'READY', 'COMPLETED')`,
+     WHERE receipt_lookup_code = $1`,
     [normalized],
   );
   const orderId = matchRes.rows[0]?.id;

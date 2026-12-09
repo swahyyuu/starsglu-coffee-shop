@@ -11,8 +11,15 @@ export class CheckOrderPagePom {
   }
 
   async lookupCode(code: string): Promise<void> {
-    await this.page.getByLabel('Receipt ID', { exact: true }).fill(code);
+    await this.page.getByLabel('Order Code', { exact: true }).fill(code);
     await this.page.getByRole('button', { name: 'Check Status', exact: true }).click();
+  }
+
+  async expectWaitingPayment(): Promise<void> {
+    const result = this.page.getByTestId('check-order-result');
+    await expect(result).toBeVisible();
+    await expect(result.getByText('Waiting Payment', { exact: true })).toBeVisible();
+    await expect(this.page.getByTestId('order-status-note')).toContainText('Waiting for payment');
   }
 
   async expectStatus(statusLabel: string): Promise<void> {

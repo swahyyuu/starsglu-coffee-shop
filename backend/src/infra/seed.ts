@@ -331,8 +331,7 @@ interface SeedOrderItemSpec {
 
 interface SeedOrderSpec {
   id: string;
-  slipCode: string;
-  receiptLookupCode: string | null;
+  orderCode: string; // unified SGC-XXXXXX (slip_code = receipt_lookup_code)
   invoiceId: string | null;
   invoiceSuffix: string | null;
   source: OrderSource;
@@ -362,8 +361,7 @@ function buildSeedOrders(): SeedOrderSpec[] {
   return [
     {
       id: '88888888-8888-4888-8888-888888888801',
-      slipCode: 'SLIP-SD23',
-      receiptLookupCode: 'SGC-SEED2345',
+      orderCode: 'SGC-SEED23',
       invoiceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01',
       invoiceSuffix: 'SD2345',
       source: 'CUSTOMER_QR',
@@ -413,8 +411,7 @@ function buildSeedOrders(): SeedOrderSpec[] {
     },
     {
       id: '88888888-8888-4888-8888-888888888802',
-      slipCode: 'SLIP-SD34',
-      receiptLookupCode: 'SGC-SEED3456',
+      orderCode: 'SGC-SEED34',
       invoiceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa02',
       invoiceSuffix: 'SD3456',
       source: 'CUSTOMER_QR',
@@ -444,8 +441,7 @@ function buildSeedOrders(): SeedOrderSpec[] {
     },
     {
       id: '88888888-8888-4888-8888-888888888803',
-      slipCode: 'SLIP-SD45',
-      receiptLookupCode: 'SGC-SEED4567',
+      orderCode: 'SGC-SEED45',
       invoiceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa03',
       invoiceSuffix: 'SD4567',
       source: 'CASHIER_WALK_IN',
@@ -482,8 +478,7 @@ function buildSeedOrders(): SeedOrderSpec[] {
     },
     {
       id: '88888888-8888-4888-8888-888888888804',
-      slipCode: 'SLIP-SD56',
-      receiptLookupCode: 'SGC-SEED5678',
+      orderCode: 'SGC-SEED56',
       invoiceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa04',
       invoiceSuffix: 'SD5678',
       source: 'CASHIER_WALK_IN',
@@ -520,8 +515,7 @@ function buildSeedOrders(): SeedOrderSpec[] {
     },
     {
       id: '88888888-8888-4888-8888-888888888805',
-      slipCode: 'SLIP-SD67',
-      receiptLookupCode: 'SGC-SEED6789',
+      orderCode: 'SGC-SEED67',
       invoiceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa05',
       invoiceSuffix: 'SD6789',
       source: 'CUSTOMER_QR',
@@ -551,8 +545,7 @@ function buildSeedOrders(): SeedOrderSpec[] {
     },
     {
       id: '88888888-8888-4888-8888-888888888806',
-      slipCode: 'SLIP-SD78',
-      receiptLookupCode: 'SGC-SEED7892',
+      orderCode: 'SGC-SEED78',
       invoiceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa06',
       invoiceSuffix: 'SD7892',
       source: 'CUSTOMER_QR',
@@ -589,8 +582,7 @@ function buildSeedOrders(): SeedOrderSpec[] {
     },
     {
       id: '88888888-8888-4888-8888-888888888807',
-      slipCode: 'SLIP-SD89',
-      receiptLookupCode: 'SGC-SEED8923',
+      orderCode: 'SGC-SEED89',
       invoiceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa07',
       invoiceSuffix: 'SD8923',
       source: 'CASHIER_WALK_IN',
@@ -620,8 +612,7 @@ function buildSeedOrders(): SeedOrderSpec[] {
     },
     {
       id: '88888888-8888-4888-8888-888888888808',
-      slipCode: 'SLIP-SD92',
-      receiptLookupCode: 'SGC-SEED9234',
+      orderCode: 'SGC-SEED92',
       invoiceId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa08',
       invoiceSuffix: 'SD9234',
       source: 'CUSTOMER_QR',
@@ -651,8 +642,7 @@ function buildSeedOrders(): SeedOrderSpec[] {
     },
     {
       id: '88888888-8888-4888-8888-888888888809',
-      slipCode: 'SLIP-SD93',
-      receiptLookupCode: null,
+      orderCode: 'SGC-SEED93',
       invoiceId: null,
       invoiceSuffix: null,
       source: 'CUSTOMER_QR',
@@ -682,8 +672,7 @@ function buildSeedOrders(): SeedOrderSpec[] {
     },
     {
       id: '88888888-8888-4888-8888-888888888810',
-      slipCode: 'SLIP-SD94',
-      receiptLookupCode: null,
+      orderCode: 'SGC-SEED94',
       invoiceId: null,
       invoiceSuffix: null,
       source: 'CASHIER_WALK_IN',
@@ -902,17 +891,16 @@ export async function seedDatabase(pool: Pool): Promise<void> {
            subtotal_idr, discount_idr, service_charge_idr, taxable_idr, tax_idr, pre_rounding_total_idr,
            rounding_adjustment_idr, final_total_idr, expires_at, paid_at, created_at, updated_at
          ) VALUES (
-           $1, $2, $3, $4, $5, $6,
-           $7, $8, $9, $10, $11,
-           $12, $13, $14, $15, $16, $17,
-           $18, $19, $20, $21, $22, $22
+           $1, $2, $2, $3, $4, $5,
+           $6, $7, $8, $9, $10,
+           $11, $12, $13, $14, $15, $16,
+           $17, $18, $19, $20, $21, $21
          )
          ON CONFLICT (id) DO NOTHING
          RETURNING id`,
         [
           orderSpec.id,
-          orderSpec.slipCode,
-          orderSpec.receiptLookupCode,
+          orderSpec.orderCode,
           orderSpec.source,
           orderSpec.tableCode,
           orderSpec.customerName,
@@ -936,6 +924,27 @@ export async function seedDatabase(pool: Pool): Promise<void> {
       );
 
       if (orderInsert.rowCount === 0) {
+        // Idempotent backfill of the unified SGC-XXXXXX code on previously seeded rows (Rule A1)
+        await client.query(
+          `UPDATE orders SET slip_code = $2, receipt_lookup_code = $2
+           WHERE id = $1 AND (slip_code <> $2 OR receipt_lookup_code IS DISTINCT FROM $2)`,
+          [orderSpec.id, orderSpec.orderCode],
+        );
+        if (!isPaid) {
+          // Keep seeded WAITING_PAYMENT fixtures active across multi-day test runs
+          await client.query(
+            `UPDATE orders SET expires_at = $2
+             WHERE id = $1 AND order_status = 'WAITING_PAYMENT' AND expires_at < NOW() + INTERVAL '1 hour'`,
+            [orderSpec.id, orderSpec.expiresAtIso],
+          );
+        }
+        if (orderSpec.invoiceId) {
+          await client.query(
+            `UPDATE invoices SET receipt_lookup_code = $2
+             WHERE id = $1 AND receipt_lookup_code <> $2`,
+            [orderSpec.invoiceId, orderSpec.orderCode],
+          );
+        }
         // Idempotent backfill for Stage 2.5A seeded orders that had service_charge_idr = 0
         await client.query(
           `UPDATE orders
@@ -1022,7 +1031,7 @@ export async function seedDatabase(pool: Pool): Promise<void> {
         optional_request: item.optionalRequest,
       }));
 
-      if (isPaid && orderSpec.invoiceId && orderSpec.receiptLookupCode && orderSpec.invoiceSuffix) {
+      if (isPaid && orderSpec.invoiceId && orderSpec.invoiceSuffix) {
         const wibDate = formatWibDateKey(new Date(orderSpec.createdAtIso));
         const invoiceNumber = `INV-${wibDate}-${orderSpec.invoiceSuffix}`;
         const cashChange =
@@ -1047,7 +1056,7 @@ export async function seedDatabase(pool: Pool): Promise<void> {
             orderSpec.invoiceId,
             orderSpec.id,
             invoiceNumber,
-            orderSpec.receiptLookupCode,
+            orderSpec.orderCode,
             orderSpec.customerName,
             orderSpec.tableCode,
             orderSpec.paymentMethod,
@@ -1108,7 +1117,7 @@ export async function seedDatabase(pool: Pool): Promise<void> {
             STAFF_CASHIER_ID,
             JSON.stringify({
               order_status: orderSpec.orderStatus,
-              receipt_lookup_code: orderSpec.receiptLookupCode,
+              receipt_lookup_code: orderSpec.orderCode,
               final_total_idr: totals.final_total_idr,
             }),
             orderSpec.createdAtIso,

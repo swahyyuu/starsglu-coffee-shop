@@ -1076,14 +1076,16 @@ Locked V1.1 business rules shared across all Stage 2.5 batches:
 - [x] **9.** Admin Store Settings API & UI for `service_charge_idr`
 - [x] **10.** Structured Coupon T&C Engine (`terms_description` & `conditions_json` min-qty rules)
 
-### Batch 2.5C — Unified 6-Char Code, URL Canonicalization & Customer/POS UX *(Pending)*
-- [ ] **11.** Unified 6-char `SGC-XXXXXX` generated on order creation & live on `/check-order` (`A1`)
-- [ ] **12.** Strict URL/param canonicalization & filter reset on refresh (`D1`)
-- [ ] **13.** Customer `TAKE_AWAY` / table & unified tracker UX polish
-- [ ] **14.** Cashier POS & thermal receipt Service Charge, Tax Payable & `SGC-XXXXXX` updates
+### Batch 2.5C — Unified 6-Char Code, URL Canonicalization & Customer/POS UX *(Complete)*
+- [x] **11.** Unified 6-char `SGC-XXXXXX` generated on order creation & live on `/check-order` (`A1`)
+- [x] **12.** Strict URL/param canonicalization & filter reset on refresh (`D1`)
+- [x] **13.** Customer `TAKE_AWAY` / table & unified tracker UX polish
+- [x] **14.** Cashier POS & thermal receipt Service Charge, Tax Payable & `SGC-XXXXXX` updates
+- [x] **QA Batch 2.5C Items (`#1, #2, #3, #4, #13, #17`):** Walk-in `Take Away` (`TAKE_AWAY`) destination, unified 6-char `SGC-XXXXXX` code, Paid-only simplified thermal receipt, right-pane reset on tab/view switch, removal of redundant `+ Walk-In` detail button, and strict canonical URL guard + search reset on refresh
 
 ### Batch 2.5D — Admin Financial Reports, Audit Polish & Regression Gate *(Pending)*
-- [ ] **15.** Admin Dashboard & Sales Net Shop Revenue vs Government Tax Payable reconciliation
+- [ ] **Item #10 (Carryover from 2.5B):** Admin Tables delete/remove + auto per-table QR on Add Table
+- [ ] **15.** Admin Dashboard & Sales Net Shop Revenue vs Government Tax Payable reconciliation (plus Admin Reset Password focus, Add Option Group placeholder, and human-readable Order Audit formatting)
 - [ ] **16.** Admin Sales PDF export reconciliation updates
 - [ ] **17.** `DEVELOPER` audit/system view polish & staff edit audit coverage
 - [ ] **18.** Full Stage 2.5 Playwright `@live` + `@mock` + `axe-core` + Graphify regression gate

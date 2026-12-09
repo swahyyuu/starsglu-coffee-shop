@@ -8,6 +8,7 @@ import {
   type ProductDto,
 } from '@starsglu/contracts';
 import { Button, EmptyState, Modal, Skeleton } from '../../shared/components';
+import { formatDestination } from '../../shared/destination';
 
 export interface PosCatalogSelectedOption {
   group_name: string;
@@ -316,7 +317,7 @@ export function PosCatalogPane({
               </span>
               <span className="text-text-secondary">
                 {' '}
-                ({editingOrder.customer_name} · {editingOrder.table_code}) — Tap{' '}
+                ({editingOrder.customer_name} · {formatDestination(editingOrder.table_code)}) — Tap{' '}
                 <strong className="font-semibold">+</strong> to add items directly.
               </span>
             </div>

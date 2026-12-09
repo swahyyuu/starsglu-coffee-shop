@@ -176,4 +176,27 @@ test.describe('Customer Storefront, Sticky QR Menu & 2-Hour Cart (@mock)', () =>
     await menu.toggleInStockOnly();
     await expect(americanoCard.getByText('Sold Out')).toBeVisible();
   });
+
+  test('@mock Rule D1: canonical URL strips ?q= params and page refresh resets search box to empty', async ({
+    page,
+  }) => {
+    const menu = new MenuPagePom(page);
+
+    await menu.goto();
+    await resetMockState(page);
+
+    await page.goto('/menu?q=Latteadsdalsdasdasd');
+    await expect(page).toHaveURL(/\/menu$/);
+    await expect(page.getByLabel('Search menu')).toHaveValue('');
+    await expect(page.getByRole('heading', { name: 'Cappuccino Latte' })).toBeVisible();
+
+    await menu.search('Matcha');
+    await expect(page).toHaveURL(/\/menu$/);
+    await expect(page.getByRole('heading', { name: 'Matcha Latte' })).toBeVisible();
+
+    await page.reload();
+    await expect(page).toHaveURL(/\/menu$/);
+    await expect(page.getByLabel('Search menu')).toHaveValue('');
+    await expect(page.getByRole('heading', { name: 'Cappuccino Latte' })).toBeVisible();
+  });
 });

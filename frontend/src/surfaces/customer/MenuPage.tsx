@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import { Plus, Search, X } from 'lucide-react';
 import { formatIdr, type CategoryDto, type MenuResponse, type ProductDto } from '@starsglu/contracts';
 import { apiFetch } from '../../shared/apiClient';
@@ -13,16 +12,9 @@ type SortOrder = 'recommended' | 'price_asc' | 'price_desc';
 type TempTag = 'Hot' | 'Iced';
 
 export function MenuPage() {
-  const [searchParams] = useSearchParams();
-  const urlQuery = (searchParams.get('q') ?? '').slice(0, 64);
-
-  const [searchInput, setSearchInput] = useState(urlQuery);
-  const [debouncedQuery, setDebouncedQuery] = useState(urlQuery);
-
-  useEffect(() => {
-    setSearchInput(urlQuery);
-    setDebouncedQuery(urlQuery);
-  }, [urlQuery]);
+  // Search/filters live only in local state (never in the URL) so a refresh always resets them.
+  const [searchInput, setSearchInput] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [inStockOnly, setInStockOnly] = useState(false);
   const [selectedTag, setSelectedTag] = useState<TempTag | null>(null);

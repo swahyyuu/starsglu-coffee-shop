@@ -101,7 +101,20 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
 
     await checkout.selectPaymentMethod('CASH');
     await checkout.submitOrder();
-    await checkout.expectSlipVisible({ customerName, tableCode: 'T04' });
+    const slipOrderCode = await checkout.expectSlipVisible({ customerName, tableCode: 'T04' });
+
+    // Rule D1 smoke check in live mode: /menu?q=... canonicalizes to clean /menu with empty search box
+    await page.goto('/menu?q=Latteadsdalsdasdasd');
+    await expect(page).toHaveURL(/\/menu$/);
+    await expect(page.getByLabel('Search menu')).toHaveValue('');
+
+    // === Journey 4a (Rule A1): Fresh guest context checks /check-order while order is still WAITING_PAYMENT ===
+    const guestLookupContext = await browser.newContext();
+    const lookupPage = await guestLookupContext.newPage();
+    const checkOrder = new CheckOrderPagePom(lookupPage);
+    await checkOrder.goto();
+    await checkOrder.lookupCode(slipOrderCode);
+    await checkOrder.expectWaitingPayment();
 
     // === Journey 3: Cashier SSE receives order < 2s -> unpaid edit + coupon revalidation -> Dibuletin + Cash Change -> Print ===
     await pos.selectQueueTab('Waiting Payment');
@@ -138,22 +151,18 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await pos.expectThermalReceiptVisible();
 
     const receiptText = await cashierPage.getByTestId('thermal-receipt').innerText();
-    const sgcMatch = receiptText.match(/SGC-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}/);
+    const sgcMatch = receiptText.match(/SGC-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}/);
     expect(sgcMatch).not.toBeNull();
     const sgcCode = sgcMatch![0];
+    expect(sgcCode).toBe(slipOrderCode);
     lastOrderSgcCode = sgcCode;
 
     await expect(cashierPage.getByTestId('thermal-receipt')).toContainText('Pembulatan (Dibuletin)');
     await pos.closeThermalReceipt();
     await expect(cashierPage.getByText('Locked (Paid)')).toBeVisible();
 
-    // === Journey 4: Fresh browser context checks /check-order while Cashier advances PAID -> COMPLETED ===
-    const guestLookupContext = await browser.newContext();
-    const lookupPage = await guestLookupContext.newPage();
-    const checkOrder = new CheckOrderPagePom(lookupPage);
-
-    await checkOrder.goto();
-    await checkOrder.lookupCode('SGC-ZZZZZZZZ');
+    // === Journey 4b: Same guest context refreshes /check-order while Cashier advances PAID -> COMPLETED ===
+    await checkOrder.lookupCode('SGC-ZZZZZZ');
     await checkOrder.expectNotFound();
 
     await checkOrder.lookupCode(sgcCode);
