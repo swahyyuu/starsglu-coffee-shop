@@ -566,6 +566,37 @@ describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)'
     const filteredHistory = (await filteredHistoryRes.json()) as PaginatedSalesExportHistoryResponse;
     expect(filteredHistory.items.length).toBeGreaterThanOrEqual(1);
     expect(filteredHistory.items[0]!.actor_full_name).toBe('Raka Pratama');
+
+    // Batch 2.5K Item #4: Multi-criteria filtering (Full Name, Actor, Format, Date Mode)
+    const xlsxAdminRes = await fetch(
+      `${baseUrl}/api/v1/admin/sales/export-history?format=XLSX&actor=admin&full_name=wulan&page=1&page_size=10`,
+      { headers: { cookie: devCookie } },
+    );
+    expect(xlsxAdminRes.status).toBe(200);
+    const xlsxAdminPayload = (await xlsxAdminRes.json()) as PaginatedSalesExportHistoryResponse;
+    expect(xlsxAdminPayload.items.length).toBeGreaterThanOrEqual(1);
+    for (const row of xlsxAdminPayload.items) {
+      expect(row.filter_snapshot_json.format).toBe('XLSX');
+      expect(row.actor_username).toBe('admin');
+      expect(row.actor_full_name).toBe('Sari Wulandari');
+    }
+
+    const pdfDevCombinedRes = await fetch(
+      `${baseUrl}/api/v1/admin/sales/export-history?format=PDF&actor=developer&full_name=Raka&date_mode=SPECIFIC_DATE&specific_date=2026-12-05&page=1&page_size=10`,
+      { headers: { cookie: devCookie } },
+    );
+    expect(pdfDevCombinedRes.status).toBe(200);
+    const pdfDevCombined = (await pdfDevCombinedRes.json()) as PaginatedSalesExportHistoryResponse;
+    expect(pdfDevCombined.items.length).toBeGreaterThanOrEqual(1);
+    expect(pdfDevCombined.items[0]!.filter_snapshot_json.format).toBe('PDF');
+
+    const emptyDevXlsxRes = await fetch(
+      `${baseUrl}/api/v1/admin/sales/export-history?format=XLSX&actor=developer&date_mode=SPECIFIC_DATE&specific_date=2026-12-05`,
+      { headers: { cookie: devCookie } },
+    );
+    expect(emptyDevXlsxRes.status).toBe(200);
+    const emptyDevXlsx = (await emptyDevXlsxRes.json()) as PaginatedSalesExportHistoryResponse;
+    expect(emptyDevXlsx.total).toBe(0);
   });
 
   it('restricts GET /api/v1/admin/orders strictly to COMPLETED and CANCELLED endpoint orders (Item #20)', async () => {

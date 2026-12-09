@@ -18,7 +18,7 @@ import {
 } from '@starsglu/contracts';
 import {
   addDaysWibIso,
-  buildWibTimestampRangeWhere,
+  buildAuditWhere,
   isValidWibCalendarDate,
   parseAuditHistoryQuery,
 } from '../../infra/auditFilters.js';
@@ -708,16 +708,34 @@ export async function exportSalesPdfReport(
   };
 }
 
+const EXPORT_ACTOR_USERNAME_SQL = `COALESCE(l.actor_username_snapshot, su.username)`;
+const EXPORT_ACTOR_FULL_NAME_SQL = `COALESCE(NULLIF(BTRIM(l.actor_full_name), ''), su.full_name, l.actor_username_snapshot, '')`;
+
 export async function listSalesExportHistory(
   pool: Pool,
   rawQuery?: unknown,
 ): Promise<PaginatedSalesExportHistoryResponse> {
   const filter = parseAuditHistoryQuery(rawQuery);
   const values: unknown[] = [];
-  const whereClause = buildWibTimestampRangeWhere('l.exported_at', filter, values);
+  const extra: string[] = [];
+  if (filter.format !== 'ALL') {
+    values.push(filter.format);
+    extra.push(`l.filter_snapshot_json->>'format' = $${values.length}`);
+  }
+  const whereClause = buildAuditWhere(
+    {
+      timestamp: 'l.exported_at',
+      actorUsername: EXPORT_ACTOR_USERNAME_SQL,
+      actorFullName: EXPORT_ACTOR_FULL_NAME_SQL,
+    },
+    filter,
+    values,
+    extra,
+  );
 
   const countRes = await pool.query<{ total: number }>(
-    `SELECT COUNT(*)::int AS total FROM sales_report_export_logs l ${whereClause}`,
+    `SELECT COUNT(*)::int AS total FROM sales_report_export_logs l
+     LEFT JOIN staff_users su ON su.id = l.actor_user_id ${whereClause}`,
     values,
   );
   const total = countRes.rows[0]?.total ?? 0;
@@ -727,8 +745,8 @@ export async function listSalesExportHistory(
   const offsetParam = `$${values.length + 2}`;
   const res = await pool.query<ExportLogRow>(
     `SELECT l.id, l.actor_user_id,
-            COALESCE(l.actor_username_snapshot, su.username) AS actor_username,
-            COALESCE(NULLIF(BTRIM(l.actor_full_name), ''), su.full_name, l.actor_username_snapshot, '') AS actor_full_name,
+            ${EXPORT_ACTOR_USERNAME_SQL} AS actor_username,
+            ${EXPORT_ACTOR_FULL_NAME_SQL} AS actor_full_name,
             l.period, l.filter_snapshot_json, l.invoice_count, l.total_revenue_idr,
             l.total_rounding_nominal_idr, l.exported_at
      FROM sales_report_export_logs l

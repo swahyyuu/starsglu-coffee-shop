@@ -28,6 +28,17 @@ import {
   validatePasswordStrength,
 } from '../../shared/contracts/validation.ts';
 import {
+  formatProductAuditHuman,
+  matchesStaffAuditAction,
+  textIncludes,
+} from '../../shared/contracts/auditHistory.ts';
+import { paginate } from '../../frontend/src/shared/pagination.ts';
+import {
+  countActiveOrdersFilters,
+  createDefaultOrdersFilter,
+  validateOrdersFilter,
+} from '../../frontend/src/surfaces/admin/ordersFilterState.ts';
+import {
   createOrderRequestSchema,
   createStaffRequestSchema,
   dashboardResponseSchema,
@@ -420,5 +431,105 @@ test('validateAndNormalizeQrTargetUrl & buildPerTableQrUrl normalize URLs withou
   assert.equal(
     buildPerTableQrUrl('https://cafe.starsglu.com/menu/?stale=1', 'T04'),
     'https://cafe.starsglu.com/menu?table=T04',
+  );
+});
+
+test('formatProductAuditHuman produces human-readable diffs without raw JSON (Batch 2.5K #1)', () => {
+  const created = formatProductAuditHuman({
+    action: 'PRODUCT_CREATED',
+    before_snapshot_json: null,
+    after_snapshot_json: {
+      name: 'Cappuccino Latte',
+      price_idr: 32_000,
+      category_name: 'Coffee',
+      is_available: true,
+      option_groups: [{ name: 'Temperature' }],
+    },
+  });
+  assert.equal(created.actionLabel, 'Product Created');
+  assert.equal(created.summary, 'Created product "Cappuccino Latte".');
+  assert.deepEqual(created.details, [
+    'Price: Rp 32.000',
+    'Category: Coffee',
+    'Availability: Available',
+    'Option Groups: 1',
+  ]);
+
+  const updated = formatProductAuditHuman({
+    action: 'PRODUCT_UPDATED',
+    before_snapshot_json: {
+      name: 'Cappuccino Latte',
+      price_idr: 32_000,
+      category_name: 'Coffee',
+      is_available: true,
+      option_groups: [{ name: 'Temperature' }],
+    },
+    after_snapshot_json: {
+      name: 'Cappuccino Latte',
+      price_idr: 35_000,
+      category_name: 'Signature',
+      is_available: true,
+      option_groups: [{ name: 'Temperature' }, { name: 'Size' }],
+    },
+  });
+  assert.equal(updated.actionLabel, 'Product Updated');
+  assert.deepEqual(updated.details, [
+    'Price: Rp 32.000 -> Rp 35.000',
+    'Category: Coffee -> Signature',
+    'Option Groups updated',
+  ]);
+
+  const toggledOut = formatProductAuditHuman({
+    action: 'PRODUCT_AVAILABILITY_TOGGLED',
+    before_snapshot_json: { name: 'Cappuccino Latte', is_available: true },
+    after_snapshot_json: { name: 'Cappuccino Latte', is_available: false },
+  });
+  assert.equal(toggledOut.actionLabel, 'Stock Status Changed -> Out of Stock');
+  assert.equal(toggledOut.summary, 'Marked "Cappuccino Latte" as Out of Stock.');
+  assert.deepEqual(toggledOut.details, ['Availability: Available -> Out of Stock']);
+
+  const archived = formatProductAuditHuman({
+    action: 'PRODUCT_ARCHIVED',
+    before_snapshot_json: { name: 'Cappuccino Latte', is_available: true, archived_at: null },
+    after_snapshot_json: { name: 'Cappuccino Latte', is_available: false, archived_at: '2026-12-09T00:00:00Z' },
+  });
+  assert.equal(archived.actionLabel, 'Archived');
+  assert.match(archived.summary, /Archived product "Cappuccino Latte"/);
+});
+
+test('matchesStaffAuditAction, paginate, and ordersFilterState helpers work across edge cases (Batch 2.5K #3, #5-#7, #9)', () => {
+  assert.equal(
+    matchesStaffAuditAction('ACTIVATED', {
+      action: 'STAFF_STATUS_CHANGED',
+      summary: 'Updated cashier status from DEACTIVATED to ACTIVE.',
+    }),
+    true,
+  );
+  assert.equal(
+    matchesStaffAuditAction('DEACTIVATED', {
+      action: 'STAFF_STATUS_CHANGED',
+      summary: 'Updated cashier status from DEACTIVATED to ACTIVE.',
+    }),
+    false,
+  );
+  assert.equal(textIncludes('Sari Wulandari', 'wulan'), true);
+  assert.equal(textIncludes('Sari Wulandari', 'raka'), false);
+
+  const emptySlice = paginate([], 2, 8);
+  assert.deepEqual(emptySlice, { items: [], page: 1, totalPages: 1, total: 0, from: 0, to: 0 });
+
+  const page2 = paginate([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 2, 8);
+  assert.deepEqual(page2, { items: [9, 10], page: 2, totalPages: 2, total: 10, from: 9, to: 10 });
+
+  const clamped = paginate([1, 2, 3], 99, 8);
+  assert.equal(clamped.page, 1);
+
+  const def = createDefaultOrdersFilter();
+  assert.equal(countActiveOrdersFilters(def), 0);
+  assert.equal(validateOrdersFilter(def), null);
+  assert.equal(countActiveOrdersFilters({ ...def, status: 'COMPLETED', dateMode: 'SPECIFIC_DATE' }), 2);
+  assert.equal(
+    validateOrdersFilter({ ...def, dateMode: 'DATE_RANGE', dateFrom: '2026-12-10', dateTo: '2026-12-01' }),
+    'From Date must be on or before To Date.',
   );
 });

@@ -94,6 +94,35 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await admin.navigateSidebar('Products');
     await expect(page).toHaveURL(/\/admin\/products/);
 
+    // Batch 2.5K #7: Admin Products pagination (8 per page -> 12 seeded products across 2 pages)
+    await expect(page.getByTestId('products-pagination-range')).toHaveText('Showing 1–8 of 12');
+    await expect(page.getByTestId('products-pagination-page')).toHaveText('Page 1 of 2');
+    await page.getByTestId('products-pagination').getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(page.getByTestId('products-pagination-range')).toHaveText('Showing 9–12 of 12');
+    await expect(page.getByTestId('products-pagination-page')).toHaveText('Page 2 of 2');
+    await page.getByLabel('Filter by category').selectOption({ label: 'Coffee' });
+    await expect(page.getByTestId('products-pagination-page')).toHaveText('Page 1 of 1');
+    await page.getByLabel('Filter by category').selectOption('ALL');
+
+    // Batch 2.5K #1: Human-readable Product Audit History with pagination (no raw JSON blobs)
+    await admin.openProductAuditDrawer('Cappuccino Latte');
+    const cappuccinoAudit = page.getByRole('dialog');
+    await expect(cappuccinoAudit.getByTestId('audit-timeline-pagination')).toContainText('Page 1 of 2');
+    await expect(cappuccinoAudit).toContainText('Product Updated');
+    await expect(cappuccinoAudit).toContainText('Option Groups updated');
+    await expect(cappuccinoAudit).toContainText('Stock Status Changed -> Available');
+    await expect(cappuccinoAudit).toContainText('Stock Status Changed -> Out of Stock');
+    await expect(cappuccinoAudit).toContainText('Sari Wulandari');
+    await expect(cappuccinoAudit).toContainText('(admin)');
+    await expect(cappuccinoAudit).not.toContainText('"option_groups"');
+    await expect(cappuccinoAudit).not.toContainText('Before');
+    await cappuccinoAudit.getByRole('button', { name: 'Next audit page', exact: true }).click();
+    await expect(cappuccinoAudit.getByTestId('audit-timeline-pagination')).toContainText('Page 2 of 2');
+    await expect(cappuccinoAudit).toContainText('Price: Rp 30.000 -> Rp 32.000');
+    await expect(cappuccinoAudit).toContainText('Product Created');
+    await page.keyboard.press('Escape');
+    await expect(cappuccinoAudit).toBeHidden();
+
     await admin.toggleProductStock('Butter Croissant');
     await expect(page.getByTestId('product-row-Butter Croissant')).toContainText('Out of Stock');
     await admin.toggleProductStock('Butter Croissant');
@@ -141,7 +170,11 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await expect(page.getByTestId('product-row-Caramel Cold Brew')).toContainText('Specialty Cold Brew');
 
     await admin.openProductAuditDrawer('Caramel Cold Brew');
-    await expect(page.getByRole('dialog')).toContainText('PRODUCT_CREATED');
+    const coldBrewAudit = page.getByRole('dialog');
+    await expect(coldBrewAudit).toContainText('Product Created');
+    await expect(coldBrewAudit).toContainText('Created product "Caramel Cold Brew".');
+    await expect(coldBrewAudit).toContainText('Price: Rp 36.000');
+    await expect(coldBrewAudit).not.toContainText('"price_idr"');
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
 
@@ -176,21 +209,79 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await expect(page.getByText('Min 1 Coffee item required.')).toBeVisible();
     await expect(page.getByText('0 / 25')).toBeVisible();
 
-    // Item #20: Admin Orders shows COMPLETED & CANCELLED endpoint orders only (no "All payment states", no WAITING_PAYMENT/IN_PROGRESS)
+    // Batch 2.5K #6: Admin Coupons pagination (8 per page) & filter reset to page 1
+    await expect(page.getByTestId('coupons-pagination-range')).toHaveText('Showing 1–5 of 5');
+    await expect(page.getByTestId('coupons-pagination-page')).toHaveText('Page 1 of 1');
+    await page.evaluate(async () => {
+      for (const code of ['EXTRA1', 'EXTRA2', 'EXTRA3', 'EXTRA4']) {
+        const res = await fetch('/api/v1/admin/coupons', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            code,
+            discount_type: 'FIXED',
+            discount_value: 5000,
+            min_subtotal_idr: 30000,
+            max_uses: 10,
+            starts_at: '2026-01-01T00:00:00Z',
+            expires_at: '2027-12-31T23:59:59Z',
+            is_active: true,
+          }),
+        });
+        if (!res.ok) throw new Error(`Failed to seed coupon ${code}: ${res.status}`);
+      }
+    });
+    await admin.navigateSidebar('Dashboard');
+    await admin.navigateSidebar('Coupons');
+    await expect(page.getByTestId('coupons-pagination-range')).toHaveText('Showing 1–8 of 9');
+    await expect(page.getByTestId('coupons-pagination-page')).toHaveText('Page 1 of 2');
+    await page.getByTestId('coupons-pagination').getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(page.getByTestId('coupons-pagination-range')).toHaveText('Showing 9–9 of 9');
+    await expect(page.getByTestId('coupons-pagination-page')).toHaveText('Page 2 of 2');
+    await page.getByLabel('Search coupons').fill('BREW15');
+    await expect(page.getByTestId('coupons-pagination-page')).toHaveText('Page 1 of 1');
+    await expect(page.getByTestId('coupons-pagination-range')).toHaveText('Showing 1–1 of 1');
+    await page.getByLabel('Search coupons').fill('');
+
+    // Item #20 + Batch 2.5K #5 & #9: Admin Orders pagination (10/page) & single unified "Filter" button popover
     await admin.navigateSidebar('Orders');
     await expect(page).toHaveURL(/\/admin\/orders/);
     await expect(page.getByLabel('Payment status')).toHaveCount(0);
     await expect(page.getByText('All payment states')).toHaveCount(0);
+    await expect(page.getByRole('group', { name: 'Endpoint order status' })).toHaveCount(0);
     await expect(page.getByText('SGC-8K4M9P')).toHaveCount(0);
     await expect(page.getByText('SGC-7R2N4T')).toHaveCount(0);
     await expect(page.getByText('SGC-4M7P3Q')).toBeVisible();
     await expect(page.getByText('SGC-9Z3X6B')).toBeVisible();
+    await expect(page.getByTestId('orders-filter-badge')).toHaveCount(0);
+    await expect(page.getByTestId('orders-pagination-range')).toHaveText('Showing 1–10 of 12');
+    await expect(page.getByTestId('orders-pagination-page')).toHaveText('Page 1 of 2');
+    await page.getByTestId('orders-pagination').getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(page.getByTestId('orders-pagination-range')).toHaveText('Showing 11–12 of 12');
+    await expect(page.getByTestId('orders-pagination-page')).toHaveText('Page 2 of 2');
 
     await admin.filterOrders({ status: 'Cancelled' });
+    await expect(page.getByTestId('orders-filter-badge')).toHaveText('1');
+    await expect(page.getByTestId('orders-pagination-page')).toHaveText('Page 1 of 1');
     await expect(page.getByText('SGC-9Z3X6B')).toBeVisible();
     await expect(page.getByText('SGC-4M7P3Q')).toHaveCount(0);
 
-    await admin.filterOrders({ status: 'Completed', search: 'SGC-4M7P3Q' });
+    await admin.filterOrders({
+      status: 'Cancelled',
+      dateMode: 'Specific Date',
+      specificDate: '2026-10-03',
+    });
+    await expect(page.getByTestId('orders-filter-badge')).toHaveText('2');
+    await expect(page.getByText('SGC-HISKCZ')).toBeVisible();
+    await expect(page.getByText('SGC-9Z3X6B')).toHaveCount(0);
+
+    // Popover closes cleanly on Escape without applying unconfirmed draft
+    await page.getByTestId('orders-filter-button').click();
+    await expect(page.getByTestId('orders-filter-panel')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('orders-filter-panel')).toBeHidden();
+
+    await admin.filterOrders({ status: 'Completed', dateMode: 'All Dates', search: 'SGC-4M7P3Q' });
     await expect(page.getByText('Nadia')).toBeVisible();
 
     await admin.openOrderAuditTimeline('SGC-4M7P3Q');
@@ -653,6 +744,23 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await expect(page.getByTestId('sales-audit-mode-DATE_RANGE')).toBeVisible();
     await expect(page.getByTestId('sales-audit-pagination')).toContainText(/Page 1 of \d+/);
 
+    // Batch 2.5K #4: Sales History Audit multi-criteria filtering (Full Name, Actor, Format, Date Modes, Reset Filters)
+    await expect(page.getByTestId('sales-audit-filter-full-name')).toBeVisible();
+    await expect(page.getByTestId('sales-audit-filter-actor')).toBeVisible();
+    await expect(page.getByTestId('sales-audit-filter-select')).toBeVisible();
+    await page.getByTestId('sales-audit-filter-select').selectOption('XLSX');
+    await expect(salesAuditSection).toContainText('Sari Wulandari');
+    await expect(salesAuditSection).not.toContainText('Raka Pratama');
+    await page.getByTestId('sales-audit-filter-actor').fill('developer');
+    await expect(salesAuditSection).toContainText('No matching sales export records');
+    await page.getByTestId('sales-audit-filter-reset').click();
+    await expect(salesAuditSection).toContainText('Raka Pratama');
+    await expect(salesAuditSection).toContainText('Sari Wulandari');
+    await page.getByTestId('sales-audit-filter-full-name').fill('Raka');
+    await expect(salesAuditSection).toContainText('Raka Pratama');
+    await expect(salesAuditSection).not.toContainText('Sari Wulandari');
+    await page.getByTestId('sales-audit-filter-reset').click();
+
     // Date range filter with future dates shows empty state cleanly, All restores entries
     await page.getByTestId('sales-audit-mode-SPECIFIC_DATE').click();
     await page.getByTestId('sales-audit-specific-date').fill('2099-01-01');
@@ -682,6 +790,21 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await expect(page.getByTestId('staff-audit-mode-SPECIFIC_DATE')).toBeVisible();
     await expect(page.getByTestId('staff-audit-mode-DATE_RANGE')).toBeVisible();
     await expect(page.getByTestId('staff-audit-pagination')).toContainText(/Page 1 of \d+/);
+
+    // Batch 2.5K #3: Staff History Audit multi-criteria filtering (Actor, Full Name, Action, Date Modes, Reset Filters)
+    await expect(page.getByTestId('staff-audit-filter-actor')).toBeVisible();
+    await expect(page.getByTestId('staff-audit-filter-full-name')).toBeVisible();
+    await expect(page.getByTestId('staff-audit-filter-select')).toBeVisible();
+    await page.getByTestId('staff-audit-filter-select').selectOption('DEACTIVATED');
+    await expect(staffAuditSection).toContainText('Updated cashier status from ACTIVE to DEACTIVATED.');
+    await expect(staffAuditSection).not.toContainText('TOTP_RESET_BY_ADMIN');
+    await page.getByTestId('staff-audit-filter-reset').click();
+    await page.getByTestId('staff-audit-filter-actor').fill('developer');
+    await page.getByTestId('staff-audit-filter-full-name').fill('Raka');
+    await page.getByTestId('staff-audit-filter-select').selectOption('PASSWORD_RESET');
+    await expect(staffAuditSection).toContainText('STAFF_PASSWORD_RESET');
+    await expect(staffAuditSection).not.toContainText('Sari Wulandari');
+    await page.getByTestId('staff-audit-filter-reset').click();
 
     await page.getByTestId('staff-audit-mode-DATE_RANGE').click();
     await page.getByTestId('staff-audit-from-date').fill('2099-01-01');

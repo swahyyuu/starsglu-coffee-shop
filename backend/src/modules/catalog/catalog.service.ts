@@ -61,6 +61,7 @@ interface ProductAuditRow {
   product_id: string;
   actor_user_id: string | null;
   actor_username: string | null;
+  actor_full_name: string;
   actor_role: string;
   action: string;
   before_snapshot_json: Record<string, unknown> | null;
@@ -889,6 +890,7 @@ export async function getProductAuditLogs(
   const res = await pool.query<ProductAuditRow>(
     `SELECT l.id, l.product_id, l.actor_user_id,
             COALESCE(l.actor_username_snapshot, u.username) AS actor_username,
+            COALESCE(NULLIF(BTRIM(u.full_name), ''), l.actor_username_snapshot, u.username, '') AS actor_full_name,
             l.actor_role, l.action, l.before_snapshot_json, l.after_snapshot_json, l.created_at
      FROM product_audit_logs l
      LEFT JOIN staff_users u ON u.id = l.actor_user_id
@@ -902,6 +904,7 @@ export async function getProductAuditLogs(
     product_id: row.product_id,
     actor_user_id: row.actor_user_id,
     actor_username: row.actor_username,
+    actor_full_name: row.actor_full_name,
     actor_role: row.actor_role,
     action: row.action,
     before_snapshot_json: row.before_snapshot_json,

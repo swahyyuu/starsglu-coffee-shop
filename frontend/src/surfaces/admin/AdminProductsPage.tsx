@@ -2,16 +2,20 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, FolderPlus, History, Pencil, Plus, Search } from 'lucide-react';
 import {
   formatIdr,
+  formatProductAuditHuman,
   type CategoryDto,
   type ProductAuditLogDto,
   type ProductDto,
 } from '@starsglu/contracts';
 import { apiFetch } from '../../shared/apiClient';
-import { Button, EmptyState, ErrorBanner, Modal, Skeleton, StatusPill } from '../../shared/components';
+import { Button, EmptyState, ErrorBanner, Modal, Pagination, Skeleton, StatusPill } from '../../shared/components';
+import { paginate } from '../../shared/pagination';
 import { AdminShell } from '../../shared/shells';
 import { useAuth } from '../auth/useAuth';
 import { AuditDrawer, type AuditTimelineEntry } from './AuditDrawer';
 import { ProductFormModal, type ProductFormSubmitPayload } from './ProductFormModal';
+
+const PRODUCTS_PER_PAGE = 8;
 
 interface AdminProductsResponse {
   categories: CategoryDto[];
@@ -28,6 +32,7 @@ export function AdminProductsPage() {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [stockFilter, setStockFilter] = useState<'ALL' | 'IN_STOCK' | 'SOLD_OUT'>('ALL');
+  const [page, setPage] = useState(1);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<ProductDto | null>(null);
@@ -80,6 +85,7 @@ export function AdminProductsPage() {
       return true;
     });
   }, [products, search, categoryFilter, stockFilter]);
+  const pagedProducts = paginate(filteredProducts, page, PRODUCTS_PER_PAGE);
 
   const handleToggleStock = async (product: ProductDto) => {
     try {
@@ -199,15 +205,19 @@ export function AdminProductsPage() {
         `/api/v1/admin/products/${product.id}/audit`,
       );
       setAuditEntries(
-        logs.map((l) => ({
-          id: l.id,
-          action: l.action,
-          actorLabel: l.actor_username ?? 'Staff',
-          actorRole: l.actor_role,
-          createdAt: l.created_at,
-          beforeSnapshot: l.before_snapshot_json,
-          afterSnapshot: l.after_snapshot_json,
-        })),
+        logs.map((l) => {
+          const human = formatProductAuditHuman(l);
+          return {
+            id: l.id,
+            action: human.actionLabel,
+            actorLabel: l.actor_username ?? 'Staff',
+            actorFullName: l.actor_full_name || l.actor_username || 'Staff',
+            actorRole: l.actor_role,
+            createdAt: l.created_at,
+            summary: human.summary,
+            details: human.details,
+          };
+        }),
       );
     } catch (err) {
       setAuditError(err instanceof Error ? err.message : 'Unable to load product audit history.');
@@ -291,7 +301,10 @@ export function AdminProductsPage() {
                 type="search"
                 aria-label="Search products"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
                 placeholder="Search products..."
                 className="w-full h-[40px] pl-9 pr-3 rounded-sm bg-surface-subtle border border-border-subtle text-sm text-text-primary"
               />
@@ -301,7 +314,10 @@ export function AdminProductsPage() {
               <select
                 aria-label="Filter by category"
                 value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
+                onChange={(e) => {
+                  setCategoryFilter(e.target.value);
+                  setPage(1);
+                }}
                 className="h-[40px] px-3 rounded-sm bg-surface border border-border-strong text-xs font-semibold text-text-primary"
               >
                 <option value="ALL">All Categories</option>
@@ -315,9 +331,10 @@ export function AdminProductsPage() {
               <select
                 aria-label="Filter by stock status"
                 value={stockFilter}
-                onChange={(e) =>
-                  setStockFilter(e.target.value as 'ALL' | 'IN_STOCK' | 'SOLD_OUT')
-                }
+                onChange={(e) => {
+                  setStockFilter(e.target.value as 'ALL' | 'IN_STOCK' | 'SOLD_OUT');
+                  setPage(1);
+                }}
                 className="h-[40px] px-3 rounded-sm bg-surface border border-border-strong text-xs font-semibold text-text-primary"
               >
                 <option value="ALL">All Stock States</option>
@@ -339,10 +356,12 @@ export function AdminProductsPage() {
                   setSearch('');
                   setCategoryFilter('ALL');
                   setStockFilter('ALL');
+                  setPage(1);
                 }}
               />
             </div>
           ) : (
+            <>
             <div className="overflow-x-auto" tabIndex={0}>
               <table className="w-full text-left border-collapse">
                 <thead>
@@ -368,7 +387,7 @@ export function AdminProductsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border-subtle text-sm">
-                  {filteredProducts.map((product) => (
+                  {pagedProducts.items.map((product) => (
                     <tr
                       key={product.id}
                       data-testid={`product-row-${product.name}`}
@@ -454,6 +473,16 @@ export function AdminProductsPage() {
                 </tbody>
               </table>
             </div>
+            <Pagination
+              name="products"
+              page={pagedProducts.page}
+              totalPages={pagedProducts.totalPages}
+              total={pagedProducts.total}
+              from={pagedProducts.from}
+              to={pagedProducts.to}
+              onPageChange={setPage}
+            />
+            </>
           )}
         </section>
       </div>
@@ -476,7 +505,7 @@ export function AdminProductsPage() {
         open={Boolean(auditProduct)}
         onClose={() => setAuditProduct(null)}
         title={auditProduct ? `Product Audit — ${auditProduct.name}` : 'Product Audit'}
-        subtitle="Immutable product_audit_logs trail"
+        subtitle="Immutable product audit trail — readable change history"
         loading={auditLoading}
         error={auditError}
         onRetry={auditProduct ? () => void loadProductAudit(auditProduct) : undefined}

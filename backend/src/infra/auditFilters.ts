@@ -1,5 +1,12 @@
 import { z } from 'zod';
-import { auditDateModeSchema, type AuditDateMode } from '@starsglu/contracts';
+import {
+  auditDateModeSchema,
+  STAFF_AUDIT_ACTION_FILTERS,
+  SALES_EXPORT_FORMAT_FILTERS,
+  type AuditDateMode,
+  type SalesExportFormatFilter,
+  type StaffAuditActionFilter,
+} from '@starsglu/contracts';
 import { AppError } from './errors.js';
 
 const WIB_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
@@ -23,6 +30,10 @@ export function addDaysWibIso(dateStr: string, deltaDays: number): string {
 
 const auditHistoryQuerySchema = z.object({
   date_mode: auditDateModeSchema.default('ALL'),
+  actor: z.string().trim().max(60).optional(),
+  full_name: z.string().trim().max(120).optional(),
+  action: z.enum(STAFF_AUDIT_ACTION_FILTERS).default('ALL'),
+  format: z.enum(SALES_EXPORT_FORMAT_FILTERS).default('ALL'),
   specific_date: z.string().trim().optional(),
   date_from: z.string().trim().optional(),
   date_to: z.string().trim().optional(),
@@ -31,6 +42,10 @@ const auditHistoryQuerySchema = z.object({
 });
 
 export interface ParsedAuditHistoryQuery {
+  actor: string | null;
+  fullName: string | null;
+  action: StaffAuditActionFilter;
+  format: SalesExportFormatFilter;
   dateMode: AuditDateMode;
   startWib: string | null;
   endExclusiveWib: string | null;
@@ -55,7 +70,8 @@ export function parseAuditHistoryQuery(rawQuery: unknown): ParsedAuditHistoryQue
     });
   }
 
-  const { date_mode, specific_date, date_from, date_to, page, page_size } = parsed.data;
+  const { date_mode, specific_date, date_from, date_to, page, page_size, actor, full_name, action, format } =
+    parsed.data;
 
   if (specific_date !== undefined && !isValidWibCalendarDate(specific_date)) {
     throw new AppError(400, 'VALIDATION_ERROR', 'specific_date must be a valid YYYY-MM-DD WIB date.');
@@ -100,6 +116,10 @@ export function parseAuditHistoryQuery(rawQuery: unknown): ParsedAuditHistoryQue
   }
 
   return {
+    actor: actor || null,
+    fullName: full_name || null,
+    action,
+    format,
     dateMode: effectiveMode,
     startWib,
     endExclusiveWib,
@@ -109,17 +129,46 @@ export function parseAuditHistoryQuery(rawQuery: unknown): ParsedAuditHistoryQue
   };
 }
 
-export function buildWibTimestampRangeWhere(
-  columnSql: string,
-  filter: Pick<ParsedAuditHistoryQuery, 'startWib' | 'endExclusiveWib'>,
+/** Escapes `%`, `_` and `\` so user text is matched literally inside ILIKE. */
+function likeContains(text: string): string {
+  return `%${text.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+}
+
+export interface AuditWhereColumns {
+  timestamp: string;
+  actorUsername?: string;
+  actorFullName?: string;
+}
+
+/**
+ * Builds a parameterised WHERE clause from the WIB date range plus optional
+ * Actor / Full Name ILIKE facets. `extraConditions` receive raw SQL fragments
+ * that must not embed user input.
+ */
+export function buildAuditWhere(
+  columns: AuditWhereColumns,
+  filter: Pick<ParsedAuditHistoryQuery, 'startWib' | 'endExclusiveWib' | 'actor' | 'fullName'>,
   values: unknown[],
+  extraConditions: string[] = [],
 ): string {
-  if (!filter.startWib || !filter.endExclusiveWib) {
-    return '';
+  const conditions: string[] = [];
+  if (filter.startWib && filter.endExclusiveWib) {
+    const startParam = `$${values.length + 1}`;
+    const endParam = `$${values.length + 2}`;
+    values.push(filter.startWib, filter.endExclusiveWib);
+    conditions.push(
+      `${columns.timestamp} >= ((${startParam}::date)::timestamp AT TIME ZONE 'Asia/Jakarta')`,
+      `${columns.timestamp} < ((${endParam}::date)::timestamp AT TIME ZONE 'Asia/Jakarta')`,
+    );
   }
-  const startParam = `$${values.length + 1}`;
-  const endParam = `$${values.length + 2}`;
-  values.push(filter.startWib, filter.endExclusiveWib);
-  return `WHERE ${columnSql} >= ((${startParam}::date)::timestamp AT TIME ZONE 'Asia/Jakarta')
-            AND ${columnSql} < ((${endParam}::date)::timestamp AT TIME ZONE 'Asia/Jakarta')`;
+  if (filter.actor && columns.actorUsername) {
+    values.push(likeContains(filter.actor));
+    conditions.push(`${columns.actorUsername} ILIKE $${values.length} ESCAPE '\\'`);
+  }
+  if (filter.fullName && columns.actorFullName) {
+    values.push(likeContains(filter.fullName));
+    conditions.push(`${columns.actorFullName} ILIKE $${values.length} ESCAPE '\\'`);
+  }
+  conditions.push(...extraConditions);
+  return conditions.length > 0 ? `WHERE ${conditions.join('\n            AND ')}` : '';
 }

@@ -60,14 +60,41 @@ export class AdminPagesPom {
 
   async filterOrders(opts: {
     search?: string;
-    status?: 'All Endpoint Orders' | 'Completed' | 'Cancelled';
+    status?: 'All' | 'Completed' | 'Cancelled';
+    dateMode?: 'All Dates' | 'Specific Date' | 'From Date – To Date';
+    specificDate?: string;
+    fromDate?: string;
+    toDate?: string;
     method?: string;
   }): Promise<void> {
-    if (opts.status !== undefined) {
-      await this.page
-        .getByRole('group', { name: 'Endpoint order status' })
-        .getByRole('button', { name: opts.status, exact: true })
-        .click();
+    if (opts.status !== undefined || opts.dateMode !== undefined) {
+      await this.page.getByTestId('orders-filter-button').click();
+      const panel = this.page.getByTestId('orders-filter-panel');
+      await expect(panel).toBeVisible();
+      if (opts.status !== undefined) {
+        const statusId = opts.status === 'All' ? 'ALL' : opts.status.toUpperCase();
+        await panel.getByTestId(`orders-filter-status-${statusId}`).check();
+      }
+      if (opts.dateMode !== undefined) {
+        const modeId =
+          opts.dateMode === 'All Dates'
+            ? 'ALL'
+            : opts.dateMode === 'Specific Date'
+              ? 'SPECIFIC_DATE'
+              : 'DATE_RANGE';
+        await panel.getByTestId(`orders-filter-mode-${modeId}`).check();
+        if (opts.specificDate) {
+          await panel.getByTestId('orders-filter-specific-date').fill(opts.specificDate);
+        }
+        if (opts.fromDate) {
+          await panel.getByTestId('orders-filter-from-date').fill(opts.fromDate);
+        }
+        if (opts.toDate) {
+          await panel.getByTestId('orders-filter-to-date').fill(opts.toDate);
+        }
+      }
+      await panel.getByTestId('orders-filter-apply').click();
+      await expect(panel).toBeHidden();
     }
     if (opts.method !== undefined) {
       await this.page.getByLabel('Payment method').selectOption(opts.method);

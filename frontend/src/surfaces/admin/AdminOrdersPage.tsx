@@ -7,11 +7,21 @@ import {
   type OrderDto,
 } from '@starsglu/contracts';
 import { apiFetch } from '../../shared/apiClient';
-import { Button, EmptyState, ErrorBanner, Skeleton, StatusPill } from '../../shared/components';
+import { Button, EmptyState, ErrorBanner, Pagination, Skeleton, StatusPill } from '../../shared/components';
 import { formatDestination, isTableDestination } from '../../shared/destination';
+import { paginate } from '../../shared/pagination';
 import { AdminShell } from '../../shared/shells';
 import { useAuth } from '../auth/useAuth';
 import { AuditDrawer, type AuditTimelineEntry } from './AuditDrawer';
+import { OrdersFilterPopover } from './OrdersFilterPopover';
+import {
+  applyOrdersFilterParams,
+  countActiveOrdersFilters,
+  createDefaultOrdersFilter,
+  type OrdersFilterState,
+} from './ordersFilterState';
+
+const ORDERS_PER_PAGE = 10;
 
 interface SnapshotItem {
   product_id?: string;
@@ -198,8 +208,15 @@ export function AdminOrdersPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'' | 'COMPLETED' | 'CANCELLED'>('');
+  const [ordersFilter, setOrdersFilter] = useState<OrdersFilterState>(createDefaultOrdersFilter);
   const [methodFilter, setMethodFilter] = useState('');
+  const [page, setPage] = useState(1);
+  const activeFilterCount = countActiveOrdersFilters(ordersFilter);
+
+  const handleApplyOrdersFilter = useCallback((next: OrdersFilterState) => {
+    setOrdersFilter(next);
+    setPage(1);
+  }, []);
 
   const [selectedOrder, setSelectedOrder] = useState<OrderDto | null>(null);
   const [auditEntries, setAuditEntries] = useState<AuditTimelineEntry[]>([]);
@@ -215,7 +232,7 @@ export function AdminOrdersPage() {
     try {
       const params = new URLSearchParams();
       if (search.trim()) params.set('q', search.trim());
-      if (statusFilter) params.set('order_status', statusFilter);
+      applyOrdersFilterParams(params, ordersFilter);
       if (methodFilter) params.set('payment_method', methodFilter);
 
       const qs = params.toString();
@@ -230,7 +247,7 @@ export function AdminOrdersPage() {
     } finally {
       setLoading(false);
     }
-  }, [search, statusFilter, methodFilter]);
+  }, [search, ordersFilter, methodFilter]);
 
   useEffect(() => {
     void loadOrders();
@@ -276,6 +293,8 @@ export function AdminOrdersPage() {
       setAuditLoading(false);
     }
   }, []);
+
+  const pagedOrders = paginate(orders, page, ORDERS_PER_PAGE);
 
   const totalItemPages = selectedOrder
     ? Math.max(1, Math.ceil(selectedOrder.items.length / INSPECT_ITEMS_PER_PAGE))
@@ -403,7 +422,7 @@ export function AdminOrdersPage() {
       <div className="space-y-5">
         {error ? <ErrorBanner message={error} onRetry={() => void loadOrders()} /> : null}
 
-        <section className="rounded-lg bg-surface border border-border-subtle overflow-hidden">
+        <section className="rounded-lg bg-surface border border-border-subtle">
           <div className="p-4 border-b border-border-subtle flex flex-wrap items-center justify-between gap-3">
             <div className="relative flex-1 min-w-[220px] max-w-sm">
               <Search
@@ -414,49 +433,25 @@ export function AdminOrdersPage() {
                 type="search"
                 aria-label="Search orders"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
                 placeholder="Search SGC-, INV-, or customer..."
                 className="w-full h-[40px] pl-9 pr-3 rounded-sm bg-surface-subtle border border-border-subtle text-sm text-text-primary"
               />
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div
-                role="group"
-                aria-label="Endpoint order status"
-                className="inline-flex items-center rounded-md bg-surface-subtle p-1 border border-border-subtle"
-              >
-                {(
-                  [
-                    { value: '', label: 'All Endpoint Orders' },
-                    { value: 'COMPLETED', label: 'Completed' },
-                    { value: 'CANCELLED', label: 'Cancelled' },
-                  ] as const
-                ).map((pill) => {
-                  const active = statusFilter === pill.value;
-                  return (
-                    <button
-                      key={pill.label}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setStatusFilter(pill.value)}
-                      className={[
-                        'min-h-[32px] px-3 rounded-sm text-xs font-semibold transition-colors duration-150 cursor-pointer',
-                        active
-                          ? 'bg-storm-green text-text-inverse'
-                          : 'text-text-secondary hover:text-text-primary',
-                      ].join(' ')}
-                    >
-                      {pill.label}
-                    </button>
-                  );
-                })}
-              </div>
+              <OrdersFilterPopover value={ordersFilter} onApply={handleApplyOrdersFilter} />
 
               <select
                 aria-label="Payment method"
                 value={methodFilter}
-                onChange={(e) => setMethodFilter(e.target.value)}
+                onChange={(e) => {
+                  setMethodFilter(e.target.value);
+                  setPage(1);
+                }}
                 className="h-[40px] px-3 rounded-sm bg-surface border border-border-strong text-xs font-semibold text-text-primary"
               >
                 <option value="">All Methods</option>
@@ -464,14 +459,16 @@ export function AdminOrdersPage() {
                 <option value="CASH">Cash</option>
               </select>
 
-              {(search || statusFilter || methodFilter) ? (
+              {search || activeFilterCount > 0 || methodFilter ? (
                 <Button
                   variant="ghost"
                   size="sm"
+                  data-testid="orders-reset-all"
                   onClick={() => {
                     setSearch('');
-                    setStatusFilter('');
+                    setOrdersFilter(createDefaultOrdersFilter());
                     setMethodFilter('');
+                    setPage(1);
                   }}
                 >
                   Reset
@@ -486,11 +483,12 @@ export function AdminOrdersPage() {
             <div className="p-6">
               <EmptyState
                 title="No matching orders found"
-                description="Adjust your search or status filters to inspect historical orders."
+                description="Adjust your search or filters to inspect historical orders."
                 icon={<ReceiptText className="w-5 h-5" aria-hidden="true" />}
               />
             </div>
           ) : (
+            <>
             <div className="overflow-x-auto" tabIndex={0}>
               <table className="w-full text-left border-collapse">
                 <thead>
@@ -519,7 +517,7 @@ export function AdminOrdersPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border-subtle text-sm">
-                  {orders.map((order) => (
+                  {pagedOrders.items.map((order) => (
                     <tr key={order.id} className="h-[56px] hover:bg-surface-subtle/35">
                       <td className="py-3 px-4 whitespace-nowrap">
                         <p className="font-mono text-xs font-bold text-text-primary tabular-nums">
@@ -576,6 +574,16 @@ export function AdminOrdersPage() {
                 </tbody>
               </table>
             </div>
+            <Pagination
+              name="orders"
+              page={pagedOrders.page}
+              totalPages={pagedOrders.totalPages}
+              total={pagedOrders.total}
+              from={pagedOrders.from}
+              to={pagedOrders.to}
+              onPageChange={setPage}
+            />
+            </>
           )}
         </section>
       </div>

@@ -473,6 +473,7 @@ export const productAuditLogDtoSchema = z.object({
   product_id: uuidSchema,
   actor_user_id: uuidSchema.nullable(),
   actor_username: z.string().nullable().optional(),
+  actor_full_name: z.string().default(''),
   actor_role: z.string().min(1),
   action: z.string().min(1),
   before_snapshot_json: z.record(z.string(), z.unknown()).nullable(),

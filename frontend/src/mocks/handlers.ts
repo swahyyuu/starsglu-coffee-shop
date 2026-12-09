@@ -10,11 +10,13 @@ import {
   formatWibDateKey,
   generateQrSvgDataUrl,
   loginRequestSchema,
+  matchesStaffAuditAction,
   normalizeBackupCode,
   OTP_CODE_REGEX,
   SGC_CODE_REGEX,
   TABLE_CODE_REGEX,
   stockValidationRequestSchema,
+  textIncludes,
   TOTP_BACKUP_CODE_COUNT,
   TOTP_CHALLENGE_TTL_SECONDS,
   TOTP_MAX_FAILED_ATTEMPTS,
@@ -35,6 +37,7 @@ import {
   type QrisChargeDto,
   type SalesPeriod,
   type SseOrderEvent,
+  type StaffAuditActionFilter,
   type StaffRole,
   type StaffUserDto,
 } from '@starsglu/contracts';
@@ -73,6 +76,21 @@ function jsonError(
     },
     { status },
   );
+}
+
+/** Mirrors backend `buildProductSnapshot` so mock audit diffs read like live ones. */
+function snapshotMockProduct(product: ProductDto): Record<string, unknown> {
+  return {
+    category_id: product.category_id,
+    category_name: product.category_name,
+    name: product.name,
+    description: product.description,
+    price_idr: product.price_idr,
+    image_key: product.image_key,
+    image_url: product.image_url,
+    is_available: product.is_available,
+    option_groups: JSON.parse(JSON.stringify(product.option_groups)) as unknown,
+  };
 }
 
 function requireStaff(roles?: readonly StaffRole[]): { user: StaffUserDto } | { response: Response } {
@@ -148,6 +166,7 @@ function filterAndPaginateAudit<T>(
   items: T[],
   getIsoTimestamp: (item: T) => string,
   url: URL,
+  matchesFacets: (item: T) => boolean = () => true,
 ) {
   const dateMode = url.searchParams.get('date_mode') ?? 'ALL';
   const specificDate = (url.searchParams.get('specific_date') ?? '').trim();
@@ -164,13 +183,13 @@ function filterAndPaginateAudit<T>(
     return `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`;
   };
 
-  let filtered = items;
+  let filtered = items.filter(matchesFacets);
   if (dateMode === 'SPECIFIC_DATE' && specificDate) {
-    filtered = items.filter((item) => toWibDate(getIsoTimestamp(item)) === specificDate);
+    filtered = filtered.filter((item) => toWibDate(getIsoTimestamp(item)) === specificDate);
   } else if (dateMode === 'DATE_RANGE' && (dateFrom || dateTo)) {
     const from = dateFrom || dateTo;
     const to = dateTo || dateFrom;
-    filtered = items.filter((item) => {
+    filtered = filtered.filter((item) => {
       const d = toWibDate(getIsoTimestamp(item));
       return d >= from && d <= to;
     });
@@ -866,10 +885,11 @@ export const handlers = [
       product_id: product.id,
       actor_user_id: auth.user.id,
       actor_username: auth.user.username,
+      actor_full_name: auth.user.full_name,
       actor_role: auth.user.role,
       action: 'PRODUCT_CREATED',
       before_snapshot_json: null,
-      after_snapshot_json: { name: product.name, price_idr: product.price_idr },
+      after_snapshot_json: snapshotMockProduct(product),
       created_at: new Date().toISOString(),
     });
     return HttpResponse.json(product, { status: 201 });
@@ -890,11 +910,7 @@ export const handlers = [
         }
       }
     }
-    const before = {
-      name: product.name,
-      price_idr: product.price_idr,
-      is_available: product.is_available,
-    };
+    const before = snapshotMockProduct(product);
 
     if (body.name !== undefined) product.name = body.name.trim();
     if (body.description !== undefined) product.description = body.description.trim();
@@ -914,14 +930,11 @@ export const handlers = [
       product_id: product.id,
       actor_user_id: auth.user.id,
       actor_username: auth.user.username,
+      actor_full_name: auth.user.full_name,
       actor_role: auth.user.role,
       action: 'PRODUCT_UPDATED',
       before_snapshot_json: before,
-      after_snapshot_json: {
-        name: product.name,
-        price_idr: product.price_idr,
-        is_available: product.is_available,
-      },
+      after_snapshot_json: snapshotMockProduct(product),
       created_at: new Date().toISOString(),
     });
 
@@ -941,10 +954,15 @@ export const handlers = [
       product_id: product.id,
       actor_user_id: auth.user.id,
       actor_username: auth.user.username,
+      actor_full_name: auth.user.full_name,
       actor_role: auth.user.role,
       action: 'PRODUCT_ARCHIVED',
-      before_snapshot_json: { archived_at: null },
-      after_snapshot_json: { archived_at: product.archived_at },
+      before_snapshot_json: { name: product.name, is_available: product.is_available, archived_at: null },
+      after_snapshot_json: {
+        name: product.name,
+        is_available: false,
+        archived_at: product.archived_at,
+      },
       created_at: new Date().toISOString(),
     });
     return HttpResponse.json({ archived: true });
@@ -1284,8 +1302,19 @@ export const handlers = [
     const auth = requireStaff(['DEVELOPER']);
     if ('response' in auth) return auth.response;
     const url = new URL(request.url);
+    const actor = url.searchParams.get('actor') ?? '';
+    const fullName = url.searchParams.get('full_name') ?? '';
+    const format = url.searchParams.get('format') ?? 'ALL';
     return HttpResponse.json(
-      filterAndPaginateAudit(getMockDb().salesExportLogs, (item) => item.exported_at, url),
+      filterAndPaginateAudit(
+        getMockDb().salesExportLogs,
+        (item) => item.exported_at,
+        url,
+        (item) =>
+          textIncludes(item.actor_username, actor) &&
+          textIncludes(item.actor_full_name, fullName) &&
+          (format === 'ALL' || item.filter_snapshot_json.format === format),
+      ),
     );
   }),
 
@@ -1453,8 +1482,19 @@ export const handlers = [
     const auth = requireStaff(['DEVELOPER']);
     if ('response' in auth) return auth.response;
     const url = new URL(request.url);
+    const actor = url.searchParams.get('actor') ?? '';
+    const fullName = url.searchParams.get('full_name') ?? '';
+    const action = (url.searchParams.get('action') ?? 'ALL') as StaffAuditActionFilter;
     return HttpResponse.json(
-      filterAndPaginateAudit(getMockDb().staffAuditLogs, (item) => item.created_at, url),
+      filterAndPaginateAudit(
+        getMockDb().staffAuditLogs,
+        (item) => item.created_at,
+        url,
+        (item) =>
+          textIncludes(item.actor_username, actor) &&
+          textIncludes(item.actor_full_name, fullName) &&
+          matchesStaffAuditAction(action, item),
+      ),
     );
   }),
 

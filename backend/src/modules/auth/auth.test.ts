@@ -1027,5 +1027,44 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
     expect(actionsForUser.has('TOTP_ENROLLED')).toBe(true);
     expect(actionsForUser.has('TOTP_BACKUP_USED')).toBe(true);
     expect(actionsForUser.has('TOTP_RESET_BY_ADMIN')).toBe(true);
+
+    // Batch 2.5K Item #3: Multi-criteria filtering (Actor, Full Name, Action, wildcard escaping, DEVELOPER-only)
+    const adminForbiddenAudit = await fetch(`${baseUrl}/api/v1/admin/staff/audit?actor=admin`, {
+      headers: { cookie: adminCookie },
+    });
+    expect(adminForbiddenAudit.status).toBe(403);
+
+    const filteredTotpReset = await fetch(
+      `${baseUrl}/api/v1/admin/staff/audit?actor=admin&full_name=wulan&action=TOTP_RESET&page=1&page_size=20`,
+      { headers: { cookie: devCookie } },
+    );
+    expect(filteredTotpReset.status).toBe(200);
+    const filteredPayload = (await filteredTotpReset.json()) as PaginatedStaffAuditResponse;
+    expect(
+      filteredPayload.items.some(
+        (l) =>
+          l.target_username === username &&
+          l.action === 'TOTP_RESET_BY_ADMIN' &&
+          l.actor_username === 'admin' &&
+          l.actor_full_name === 'Sari Wulandari',
+      ),
+    ).toBe(true);
+
+    const mismatchFacetRes = await fetch(
+      `${baseUrl}/api/v1/admin/staff/audit?actor=developer&action=TOTP_ENROLLED&page=1&page_size=20`,
+      { headers: { cookie: devCookie } },
+    );
+    expect(mismatchFacetRes.status).toBe(200);
+    const mismatchPayload = (await mismatchFacetRes.json()) as PaginatedStaffAuditResponse;
+    expect(mismatchPayload.items.some((l) => l.target_username === username)).toBe(false);
+
+    // Literal '%' in actor filter must be escaped and not match arbitrary usernames
+    const wildcardRes = await fetch(
+      `${baseUrl}/api/v1/admin/staff/audit?actor=%25&page=1&page_size=10`,
+      { headers: { cookie: devCookie } },
+    );
+    expect(wildcardRes.status).toBe(200);
+    const wildcardPayload = (await wildcardRes.json()) as PaginatedStaffAuditResponse;
+    expect(wildcardPayload.total).toBe(0);
   });
 });

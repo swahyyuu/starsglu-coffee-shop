@@ -1212,6 +1212,31 @@ function createSeedState(): MockDbState {
     invoice: null,
   };
 
+  // Batch 2.5K: six older auto-cancelled unpaid orders (2026-10-01 .. 2026-10-06, WIB) so Admin Orders
+  // spans two pages (10 per page) and Specific Date / From–To filters have distinct targets.
+  const archivedCancelledOrders: OrderDto[] = ['A', 'B', 'C', 'D', 'E', 'F'].map((letter, idx) => {
+    const orderId = `88888888-8888-4888-8888-8888888888${20 + idx}`;
+    const createdIso = `2026-10-0${idx + 1}T03:00:00Z`;
+    const cancelledAtIso = `2026-10-0${idx + 1}T03:30:00Z`;
+    return {
+      ...cancelledOrder,
+      id: orderId,
+      slip_code: `SGC-HISK${letter}Z`,
+      receipt_lookup_code: `SGC-HISK${letter}Z`,
+      customer_name: `Archive ${letter}`,
+      expires_at: cancelledAtIso,
+      created_at: createdIso,
+      updated_at: cancelledAtIso,
+      items: [
+        {
+          ...cancelledItem,
+          id: `99999999-9999-4999-8999-9999999999${20 + idx}`,
+          order_id: orderId,
+        },
+      ],
+    };
+  });
+
   const orderAuditLogs: OrderAuditLogDto[] = [
     {
       id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01',
@@ -1343,14 +1368,78 @@ function createSeedState(): MockDbState {
 
   const productAuditLogs: ProductAuditLogDto[] = [
     {
-      id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc01',
+      id: 'cccccccc-cccc-4ccc-8ccc-cccccccccc06',
       product_id: PROD_CAPPUCCINO_ID,
       actor_user_id: STAFF_ADMIN_ID,
       actor_username: 'admin',
+      actor_full_name: 'Sari Wulandari',
+      actor_role: 'ADMIN',
+      action: 'PRODUCT_UPDATED',
+      before_snapshot_json: { name: 'Cappuccino Latte', option_groups: [] },
+      after_snapshot_json: {
+        name: 'Cappuccino Latte',
+        option_groups: [{ name: 'Temperature', options: [{ name: 'Hot' }, { name: 'Iced' }] }],
+      },
+      created_at: '2026-12-06T02:10:00Z',
+    },
+    {
+      id: 'cccccccc-cccc-4ccc-8ccc-cccccccccc05',
+      product_id: PROD_CAPPUCCINO_ID,
+      actor_user_id: STAFF_ADMIN_ID,
+      actor_username: 'admin',
+      actor_full_name: 'Sari Wulandari',
+      actor_role: 'ADMIN',
+      action: 'PRODUCT_AVAILABILITY_TOGGLED',
+      before_snapshot_json: { name: 'Cappuccino Latte', is_available: false },
+      after_snapshot_json: { name: 'Cappuccino Latte', is_available: true },
+      created_at: '2026-12-05T02:10:00Z',
+    },
+    {
+      id: 'cccccccc-cccc-4ccc-8ccc-cccccccccc04',
+      product_id: PROD_CAPPUCCINO_ID,
+      actor_user_id: STAFF_ADMIN_ID,
+      actor_username: 'admin',
+      actor_full_name: 'Sari Wulandari',
+      actor_role: 'ADMIN',
+      action: 'PRODUCT_AVAILABILITY_TOGGLED',
+      before_snapshot_json: { name: 'Cappuccino Latte', is_available: true },
+      after_snapshot_json: { name: 'Cappuccino Latte', is_available: false },
+      created_at: '2026-12-04T02:10:00Z',
+    },
+    {
+      id: 'cccccccc-cccc-4ccc-8ccc-cccccccccc03',
+      product_id: PROD_CAPPUCCINO_ID,
+      actor_user_id: STAFF_DEV_ID,
+      actor_username: 'developer',
+      actor_full_name: 'Raka Pratama',
+      actor_role: 'DEVELOPER',
+      action: 'PRODUCT_UPDATED',
+      before_snapshot_json: { name: 'Cappuccino Latte', category_name: 'Signature' },
+      after_snapshot_json: { name: 'Cappuccino Latte', category_name: 'Coffee' },
+      created_at: '2026-12-03T02:10:00Z',
+    },
+    {
+      id: 'cccccccc-cccc-4ccc-8ccc-cccccccccc02',
+      product_id: PROD_CAPPUCCINO_ID,
+      actor_user_id: STAFF_ADMIN_ID,
+      actor_username: 'admin',
+      actor_full_name: 'Sari Wulandari',
+      actor_role: 'ADMIN',
+      action: 'PRODUCT_UPDATED',
+      before_snapshot_json: { name: 'Cappuccino Latte', price_idr: 30_000 },
+      after_snapshot_json: { name: 'Cappuccino Latte', price_idr: 32_000 },
+      created_at: '2026-12-02T02:10:00Z',
+    },
+    {
+      id: 'cccccccc-cccc-4ccc-8ccc-cccccccccc01',
+      product_id: PROD_CAPPUCCINO_ID,
+      actor_user_id: STAFF_ADMIN_ID,
+      actor_username: 'admin',
+      actor_full_name: 'Sari Wulandari',
       actor_role: 'ADMIN',
       action: 'PRODUCT_CREATED',
       before_snapshot_json: null,
-      after_snapshot_json: { name: 'Cappuccino Latte', price_idr: 32_000, is_available: true },
+      after_snapshot_json: { name: 'Cappuccino Latte', price_idr: 32_000, category_name: 'Coffee', is_available: true },
       created_at: '2026-12-01T02:10:00Z',
     },
   ];
@@ -1380,8 +1469,43 @@ function createSeedState(): MockDbState {
       summary: 'Verified admin account via 6-digit Email OTP.',
       created_at: '2026-12-01T01:55:00Z',
     },
+    {
+      id: 'dddddddd-dddd-4ddd-8ddd-dddddddddd03',
+      staff_id: STAFF_CASHIER_ID,
+      target_username: 'cashier',
+      actor_user_id: STAFF_ADMIN_ID,
+      actor_username: 'admin',
+      actor_full_name: 'Sari Wulandari',
+      actor_role: 'ADMIN',
+      action: 'STAFF_STATUS_CHANGED',
+      summary: 'Updated cashier status from ACTIVE to DEACTIVATED.',
+      created_at: '2026-11-20T03:00:00Z',
+    },
+    {
+      id: 'dddddddd-dddd-4ddd-8ddd-dddddddddd04',
+      staff_id: STAFF_CASHIER_ID,
+      target_username: 'cashier',
+      actor_user_id: STAFF_ADMIN_ID,
+      actor_username: 'admin',
+      actor_full_name: 'Sari Wulandari',
+      actor_role: 'ADMIN',
+      action: 'STAFF_STATUS_CHANGED',
+      summary: 'Updated cashier status from DEACTIVATED to ACTIVE.',
+      created_at: '2026-11-21T03:00:00Z',
+    },
+    {
+      id: 'dddddddd-dddd-4ddd-8ddd-dddddddddd05',
+      staff_id: STAFF_CASHIER_ID,
+      target_username: 'cashier',
+      actor_user_id: STAFF_DEV_ID,
+      actor_username: 'developer',
+      actor_full_name: 'Raka Pratama',
+      actor_role: 'DEVELOPER',
+      action: 'STAFF_PASSWORD_RESET',
+      summary: 'Reset password for cashier (CASHIER).',
+      created_at: '2026-11-22T03:00:00Z',
+    },
   ];
-
   const salesExportLogs: SalesExportLogDto[] = [
     {
       id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01',
@@ -1401,8 +1525,25 @@ function createSeedState(): MockDbState {
       total_rounding_nominal_idr: 500,
       exported_at: '2026-12-05T10:00:00Z',
     },
+    {
+      id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee02',
+      actor_user_id: STAFF_ADMIN_ID,
+      actor_username: 'admin',
+      actor_full_name: 'Sari Wulandari',
+      period: 'CUSTOM',
+      filter_snapshot_json: {
+        format: 'XLSX',
+        date_mode: 'SPECIFIC_DATE',
+        payment_method: 'ALL',
+        date_from_wib: '2026-11-21',
+        date_to_wib: '2026-11-21',
+      },
+      invoice_count: 2,
+      total_revenue_idr: 120_000,
+      total_rounding_nominal_idr: 0,
+      exported_at: '2026-11-21T10:00:00Z',
+    },
   ];
-
   return {
     storeSettings: {
       service_charge_idr: DEFAULT_SERVICE_CHARGE_IDR,
@@ -1429,6 +1570,7 @@ function createSeedState(): MockDbState {
       paidOrder,
       completedOrder,
       cancelledOrder,
+      ...archivedCancelledOrders,
       histOrder4,
       histOrder1,
       histOrder2,
@@ -2127,10 +2269,11 @@ export function toggleMockProductAvailability(
       product_id: product.id,
       actor_user_id: effectiveActor.id,
       actor_username: effectiveActor.username,
+      actor_full_name: effectiveActor.full_name,
       actor_role: effectiveActor.role,
       action: 'PRODUCT_AVAILABILITY_TOGGLED',
-      before_snapshot_json: { is_available: prev },
-      after_snapshot_json: { is_available: isAvailable },
+      before_snapshot_json: { name: product.name, is_available: prev },
+      after_snapshot_json: { name: product.name, is_available: isAvailable },
       created_at: new Date().toISOString(),
     });
   }

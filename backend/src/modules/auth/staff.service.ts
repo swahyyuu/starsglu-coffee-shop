@@ -14,6 +14,7 @@ import {
   updateStaffRequestSchema,
   updateStaffRoleRequestSchema,
   updateStaffStatusRequestSchema,
+  STAFF_AUDIT_FILTER_RAW_ACTION,
   USERNAME_REGEX,
   uuidSchema,
   validatePasswordStrength,
@@ -25,7 +26,7 @@ import {
   type StaffUserDto,
   type TotpSetupVerifyResponse,
 } from '@starsglu/contracts';
-import { buildWibTimestampRangeWhere, parseAuditHistoryQuery } from '../../infra/auditFilters.js';
+import { buildAuditWhere, parseAuditHistoryQuery } from '../../infra/auditFilters.js';
 import { withTransaction } from '../../infra/db.js';
 import { AppError } from '../../infra/errors.js';
 import type { Mailer } from '../../infra/mailer.js';
@@ -118,16 +119,38 @@ interface StaffAuditRow {
 
 const STAFF_PUBLIC_COLUMNS = `id, username, email, phone_number, full_name, role, status, email_verified_at, created_at, totp_enabled, totp_enrolled_at`;
 
+const ACTOR_FULL_NAME_SQL = `COALESCE(NULLIF(BTRIM(l.actor_full_name), ''), su.full_name, l.actor_username)`;
+
 export async function listStaffAuditLogs(
   pool: Pool,
   rawQuery?: unknown,
 ): Promise<PaginatedStaffAuditResponse> {
   const filter = parseAuditHistoryQuery(rawQuery);
   const values: unknown[] = [];
-  const whereClause = buildWibTimestampRangeWhere('l.created_at', filter, values);
+  const extra: string[] = [];
+  if (filter.action !== 'ALL') {
+    const raw = STAFF_AUDIT_FILTER_RAW_ACTION[filter.action];
+    values.push(raw.action);
+    extra.push(`l.action = $${values.length}`);
+    if (raw.summaryEndsWith) {
+      values.push(raw.summaryEndsWith);
+      extra.push(`RIGHT(l.summary, LENGTH($${values.length})) = $${values.length}`);
+    }
+  }
+  const whereClause = buildAuditWhere(
+    {
+      timestamp: 'l.created_at',
+      actorUsername: 'l.actor_username',
+      actorFullName: ACTOR_FULL_NAME_SQL,
+    },
+    filter,
+    values,
+    extra,
+  );
 
   const countRes = await pool.query<{ total: number }>(
-    `SELECT COUNT(*)::int AS total FROM staff_audit_logs l ${whereClause}`,
+    `SELECT COUNT(*)::int AS total FROM staff_audit_logs l
+     LEFT JOIN staff_users su ON su.id = l.actor_user_id ${whereClause}`,
     values,
   );
   const total = countRes.rows[0]?.total ?? 0;
@@ -137,7 +160,7 @@ export async function listStaffAuditLogs(
   const offsetParam = `$${values.length + 2}`;
   const result = await pool.query<StaffAuditRow>(
     `SELECT l.id, l.staff_id, l.target_username, l.actor_user_id, l.actor_username,
-            COALESCE(NULLIF(BTRIM(l.actor_full_name), ''), su.full_name, l.actor_username) AS actor_full_name,
+            ${ACTOR_FULL_NAME_SQL} AS actor_full_name,
             l.actor_role, l.action, l.summary, l.created_at
      FROM staff_audit_logs l
      LEFT JOIN staff_users su ON su.id = l.actor_user_id

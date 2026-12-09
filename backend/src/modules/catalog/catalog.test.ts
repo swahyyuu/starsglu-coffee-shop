@@ -192,6 +192,13 @@ describe('Catalog CRUD, Tables Registry, MinIO Image Upload & Product Audit (US-
     expect(actions).toContain('PRODUCT_CREATED');
     expect(actions).toContain('PRODUCT_UPDATED');
     expect(actions).toContain('PRODUCT_ARCHIVED');
+    for (const log of logs) {
+      expect(log.actor_username).toBe('admin');
+      expect(log.actor_full_name).toBe('Sari Wulandari');
+    }
+    const updatedLog = logs.find((l) => l.action === 'PRODUCT_UPDATED');
+    expect(updatedLog?.before_snapshot_json?.price_idr).toBe(35000);
+    expect(updatedLog?.after_snapshot_json?.price_idr).toBe(38000);
   });
 
   it('POST /api/v1/admin/products/:id/image uploads <= 2MB PNG to MinIO with UUID key and rejects >2MB or SVG', async () => {

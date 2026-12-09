@@ -14,7 +14,8 @@ import {
   formatIdr,
   formatWibDateKey,
   formatWibDateTime,
-  type AuditDateMode,
+  SALES_EXPORT_FORMAT_FILTER_LABELS,
+  SALES_EXPORT_FORMAT_FILTERS,
   type PaginatedSalesExportHistoryResponse,
   type SalesExportFormat,
   type SalesPeriod,
@@ -25,6 +26,12 @@ import { apiFetch, apiFetchBlob } from '../../shared/apiClient';
 import { Button, EmptyState, ErrorBanner, Modal, Skeleton, StatusPill } from '../../shared/components';
 import { AdminShell } from '../../shared/shells';
 import { useAuth } from '../auth/useAuth';
+import { AuditFilterBar } from './AuditFilterBar';
+import {
+  buildAuditQueryParams,
+  createDefaultAuditFilter,
+  type AuditFilterState,
+} from './auditFilterState';
 
 const PERIOD_TABS: readonly { value: SalesPeriod; label: string }[] = [
   { value: 'TODAY', label: 'Today' },
@@ -46,11 +53,13 @@ export function AdminSalesPage() {
   const [summary, setSummary] = useState<SalesSummaryResponse | null>(null);
   const [historyData, setHistoryData] = useState<PaginatedSalesExportHistoryResponse | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
-  const [historyDateMode, setHistoryDateMode] = useState<AuditDateMode>('ALL');
-  const [historySpecificDate, setHistorySpecificDate] = useState<string>(() => getTodayWibIso());
-  const [historyDateFrom, setHistoryDateFrom] = useState<string>(() => getTodayWibIso());
-  const [historyDateTo, setHistoryDateTo] = useState<string>(() => getTodayWibIso());
+  const [historyFilter, setHistoryFilter] = useState<AuditFilterState>(createDefaultAuditFilter);
   const [historyPage, setHistoryPage] = useState(1);
+
+  const handleHistoryFilterChange = useCallback((next: AuditFilterState) => {
+    setHistoryFilter(next);
+    setHistoryPage(1);
+  }, []);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -100,17 +109,7 @@ export function AdminSalesPage() {
     }
     setHistoryLoading(true);
     try {
-      const params = new URLSearchParams({
-        date_mode: historyDateMode,
-        page: String(historyPage),
-        page_size: '10',
-      });
-      if (historyDateMode === 'SPECIFIC_DATE') {
-        params.set('specific_date', historySpecificDate);
-      } else if (historyDateMode === 'DATE_RANGE') {
-        params.set('date_from', historyDateFrom);
-        params.set('date_to', historyDateTo);
-      }
+      const params = buildAuditQueryParams(historyFilter, 'format', historyPage, 10);
       const res = await apiFetch<PaginatedSalesExportHistoryResponse>(
         `/api/v1/admin/sales/export-history?${params.toString()}`,
       );
@@ -120,14 +119,7 @@ export function AdminSalesPage() {
     } finally {
       setHistoryLoading(false);
     }
-  }, [
-    isDeveloper,
-    historyDateMode,
-    historySpecificDate,
-    historyDateFrom,
-    historyDateTo,
-    historyPage,
-  ]);
+  }, [isDeveloper, historyFilter, historyPage]);
 
   const handleRequestSaveServiceCharge = () => {
     setServiceChargeValidationError(null);
@@ -633,88 +625,17 @@ export function AdminSalesPage() {
               <FileText className="w-4 h-4 text-text-muted" aria-hidden="true" />
             </div>
 
-            <div className="px-5 py-3 border-b border-border-subtle bg-surface-subtle/50 flex flex-wrap items-end gap-3">
-              <div className="inline-flex rounded-sm border border-border-strong bg-surface p-0.5">
-                {(['ALL', 'SPECIFIC_DATE', 'DATE_RANGE'] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    data-testid={`sales-audit-mode-${mode}`}
-                    onClick={() => {
-                      setHistoryDateMode(mode);
-                      setHistoryPage(1);
-                    }}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-sm transition-colors cursor-pointer ${
-                      historyDateMode === mode
-                        ? 'bg-storm-green text-text-inverse'
-                        : 'text-text-secondary hover:bg-surface-subtle'
-                    }`}
-                  >
-                    {mode === 'ALL'
-                      ? 'All'
-                      : mode === 'SPECIFIC_DATE'
-                        ? 'Specific Date'
-                        : 'From Date – To Date'}
-                  </button>
-                ))}
-              </div>
-
-              {historyDateMode === 'SPECIFIC_DATE' ? (
-                <div>
-                  <label htmlFor="sales-audit-specific-date" className="block text-[11px] font-semibold text-text-muted mb-1">
-                    Date (WIB)
-                  </label>
-                  <input
-                    id="sales-audit-specific-date"
-                    data-testid="sales-audit-specific-date"
-                    type="date"
-                    value={historySpecificDate}
-                    onChange={(e) => {
-                      setHistorySpecificDate(e.target.value);
-                      setHistoryPage(1);
-                    }}
-                    className="h-9 px-2.5 rounded-sm border border-border-strong bg-surface text-xs text-text-primary tabular-nums"
-                  />
-                </div>
-              ) : null}
-
-              {historyDateMode === 'DATE_RANGE' ? (
-                <>
-                  <div>
-                    <label htmlFor="sales-audit-from-date" className="block text-[11px] font-semibold text-text-muted mb-1">
-                      From Date (WIB)
-                    </label>
-                    <input
-                      id="sales-audit-from-date"
-                      data-testid="sales-audit-from-date"
-                      type="date"
-                      value={historyDateFrom}
-                      onChange={(e) => {
-                        setHistoryDateFrom(e.target.value);
-                        setHistoryPage(1);
-                      }}
-                      className="h-9 px-2.5 rounded-sm border border-border-strong bg-surface text-xs text-text-primary tabular-nums"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="sales-audit-to-date" className="block text-[11px] font-semibold text-text-muted mb-1">
-                      To Date (WIB)
-                    </label>
-                    <input
-                      id="sales-audit-to-date"
-                      data-testid="sales-audit-to-date"
-                      type="date"
-                      value={historyDateTo}
-                      onChange={(e) => {
-                        setHistoryDateTo(e.target.value);
-                        setHistoryPage(1);
-                      }}
-                      className="h-9 px-2.5 rounded-sm border border-border-strong bg-surface text-xs text-text-primary tabular-nums"
-                    />
-                  </div>
-                </>
-              ) : null}
-            </div>
+            <AuditFilterBar
+              prefix="sales-audit"
+              value={historyFilter}
+              onChange={handleHistoryFilterChange}
+              textOrder="full-name-first"
+              selectLabel="Format"
+              selectOptions={SALES_EXPORT_FORMAT_FILTERS.map((value) => ({
+                value,
+                label: SALES_EXPORT_FORMAT_FILTER_LABELS[value],
+              }))}
+            />
 
             {historyLoading ? (
               <div className="p-4">
@@ -724,7 +645,7 @@ export function AdminSalesPage() {
               <div className="p-6">
                 <EmptyState
                   title="No matching sales export records"
-                  description="Try adjusting the date filter or export a sales report above."
+                  description="Try adjusting or resetting the filters, or export a sales report above."
                   icon={<FileText className="w-5 h-5" aria-hidden="true" />}
                 />
               </div>

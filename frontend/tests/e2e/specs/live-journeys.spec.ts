@@ -271,6 +271,13 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     // === Journey 5: Admin Product CRUD + real PNG MinIO upload + Product & Order Audit ===
     await admin.navigateSidebar('Products');
     await expect(page).toHaveURL(/\/admin\/products/);
+    // Batch 2.5K #7: Admin Products pagination (8 per page across 12+ products)
+    await expect(page.getByTestId('products-pagination-page')).toHaveText(/Page 1 of 2/);
+    await page.getByTestId('products-pagination').getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(page.getByTestId('products-pagination-page')).toHaveText(/Page 2 of 2/);
+    await page.getByTestId('products-pagination').getByRole('button', { name: 'Previous', exact: true }).click();
+    await expect(page.getByTestId('products-pagination-page')).toHaveText(/Page 1 of 2/);
+
     await admin.openCreateProductModal();
 
     const productDialog = page.getByRole('dialog');
@@ -294,10 +301,16 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     const minioImgRes = await page.request.get(imgSrc!);
     expect(minioImgRes.status()).toBe(200);
 
+    // Batch 2.5K #1: Human-readable Product Audit History (no raw JSON) + pagination header
     await admin.openProductAuditDrawer(createdProductName);
     const auditDialog = page.getByRole('dialog');
-    await expect(auditDialog).toContainText('PRODUCT_CREATED');
-    await expect(auditDialog).toContainText('PRODUCT_IMAGE_UPDATED');
+    await expect(auditDialog.getByTestId('audit-timeline-pagination')).toContainText('Page 1 of 1');
+    await expect(auditDialog).toContainText('Product Created');
+    await expect(auditDialog).toContainText('Product Updated');
+    await expect(auditDialog).toContainText(`Created product "${createdProductName}".`);
+    await expect(auditDialog).toContainText('Image updated');
+    await expect(auditDialog).toContainText('Sari Wulandari');
+    await expect(auditDialog).not.toContainText('"price_idr"');
     await page.keyboard.press('Escape');
     await expect(auditDialog).toBeHidden();
 
@@ -307,12 +320,22 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await page.getByRole('button', { name: 'Confirm Archive', exact: true }).click();
     await expect(productRow).toHaveCount(0);
 
-    // Order Audit Timeline verification (Admin Orders shows COMPLETED & CANCELLED endpoint orders only, Item #20)
+    // Batch 2.5K #6: Admin Coupons pagination bar
+    await admin.navigateSidebar('Coupons');
+    await expect(page).toHaveURL(/\/admin\/coupons/);
+    await expect(page.getByTestId('coupons-pagination-range')).toContainText(/Showing 1–\d+ of \d+/);
+    await expect(page.getByTestId('coupons-pagination-page')).toContainText(/Page 1 of \d+/);
+
+    // Order Audit Timeline + Batch 2.5K #5 & #9: Unified "Filter" popover & pagination
     await admin.navigateSidebar('Orders');
     await expect(page).toHaveURL(/\/admin\/orders/);
     await expect(page.getByLabel('Payment status')).toHaveCount(0);
+    await expect(page.getByRole('group', { name: 'Endpoint order status' })).toHaveCount(0);
+    await expect(page.getByTestId('orders-filter-button')).toBeVisible();
+    await expect(page.getByTestId('orders-pagination-range')).toContainText(/Showing 1–\d+ of \d+/);
     if (lastOrderSgcCode) {
       await admin.filterOrders({ status: 'Completed', search: lastOrderSgcCode });
+      await expect(page.getByTestId('orders-filter-badge')).toHaveText('1');
       await admin.openOrderAuditTimeline(lastOrderSgcCode);
       const orderAuditDialog = page.getByRole('dialog');
       await expect(orderAuditDialog).toContainText('ORDER_EDITED_BY_CASHIER');
@@ -608,12 +631,24 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await expect(devPage.getByTestId('pdf-export-history-table')).toBeVisible();
     await expect(devPage.getByTestId('pdf-export-history-table')).toContainText('Sari Wulandari');
     await expect(devPage.getByTestId('sales-audit-pagination')).toContainText(/Page 1 of \d+/);
+    await devPage.getByTestId('sales-audit-filter-select').selectOption('XLSX');
+    await expect(devPage.getByTestId('pdf-export-history-table')).toContainText('XLSX');
+    await devPage.getByTestId('sales-audit-filter-actor').fill('admin');
+    await devPage.getByTestId('sales-audit-filter-full-name').fill('Sari');
+    await expect(devPage.getByTestId('pdf-export-history-table')).toContainText('Sari Wulandari');
+    await devPage.getByTestId('sales-audit-filter-reset').click();
 
     await devAdmin.navigateSidebar('Staff');
     await expect(devPage.getByTestId('staff-audit-log')).toBeVisible();
     await expect(devPage.getByTestId('staff-audit-log')).toContainText('STAFF_DELETED');
     await expect(devPage.getByTestId('staff-audit-log')).toContainText('Sari Wulandari');
     await expect(devPage.getByTestId('staff-audit-pagination')).toContainText(/Page 1 of \d+/);
+    await devPage.getByTestId('staff-audit-filter-select').selectOption('STAFF_DELETED');
+    await expect(devPage.getByTestId('staff-audit-log')).toContainText('STAFF_DELETED');
+    await devPage.getByTestId('staff-audit-filter-actor').fill('admin');
+    await devPage.getByTestId('staff-audit-filter-full-name').fill('Sari');
+    await expect(devPage.getByTestId('staff-audit-log')).toContainText('Sari Wulandari');
+    await devPage.getByTestId('staff-audit-filter-reset').click();
 
     await devPage.getByTestId('surface-switcher-to-cashier').click();
     await devPos.expectLoaded();

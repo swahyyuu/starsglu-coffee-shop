@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Pencil, Plus, TicketPercent, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Pencil, Plus, Search, TicketPercent, Trash2 } from 'lucide-react';
 import {
   COUPON_CODE_REGEX,
   formatIdr,
@@ -12,9 +12,12 @@ import {
   type ProductDto,
 } from '@starsglu/contracts';
 import { apiFetch } from '../../shared/apiClient';
-import { Button, EmptyState, ErrorBanner, Modal, Skeleton, StatusPill } from '../../shared/components';
+import { Button, EmptyState, ErrorBanner, Modal, Pagination, Skeleton, StatusPill } from '../../shared/components';
+import { paginate } from '../../shared/pagination';
 import { AdminShell } from '../../shared/shells';
 import { useAuth } from '../auth/useAuth';
+
+const COUPONS_PER_PAGE = 8;
 
 export function AdminCouponsPage() {
   const { user, logout } = useAuth();
@@ -23,6 +26,10 @@ export function AdminCouponsPage() {
   const [products, setProducts] = useState<ProductDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'PAUSED'>('ALL');
+  const [page, setPage] = useState(1);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCoupon, setEditingCoupon] = useState<CouponDto | null>(null);
@@ -62,6 +69,17 @@ export function AdminCouponsPage() {
   useEffect(() => {
     void loadCoupons();
   }, [loadCoupons]);
+
+  const filteredCoupons = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return coupons.filter((c) => {
+      if (statusFilter === 'ACTIVE' && !c.is_active) return false;
+      if (statusFilter === 'PAUSED' && c.is_active) return false;
+      if (q && !`${c.code} ${c.terms_description ?? ''}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [coupons, search, statusFilter]);
+  const pagedCoupons = paginate(filteredCoupons, page, COUPONS_PER_PAGE);
 
   const openCreateModal = () => {
     setEditingCoupon(null);
@@ -256,8 +274,56 @@ export function AdminCouponsPage() {
         {error ? <ErrorBanner message={error} onRetry={() => void loadCoupons()} /> : null}
 
         <section className="rounded-lg bg-surface border border-border-subtle overflow-hidden">
+          {coupons.length > 0 ? (
+            <div className="p-4 border-b border-border-subtle flex flex-wrap items-center justify-between gap-3">
+              <div className="relative flex-1 min-w-[220px] max-w-sm">
+                <Search
+                  className="w-4 h-4 text-text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  aria-label="Search coupons"
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Search coupon code..."
+                  className="w-full h-[40px] pl-9 pr-3 rounded-sm bg-surface-subtle border border-border-subtle text-sm text-text-primary"
+                />
+              </div>
+              <select
+                aria-label="Filter by coupon status"
+                value={statusFilter}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value as 'ALL' | 'ACTIVE' | 'PAUSED');
+                  setPage(1);
+                }}
+                className="h-[40px] px-3 rounded-sm bg-surface border border-border-strong text-xs font-semibold text-text-primary"
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="ACTIVE">Active</option>
+                <option value="PAUSED">Paused</option>
+              </select>
+            </div>
+          ) : null}
           {loading ? (
             <Skeleton variant="table-row" count={5} />
+          ) : filteredCoupons.length === 0 && coupons.length > 0 ? (
+            <div className="p-6">
+              <EmptyState
+                title="No coupons match your filters"
+                description="Try clearing the search query or status filter."
+                icon={<TicketPercent className="w-5 h-5" aria-hidden="true" />}
+                actionLabel="Reset Filters"
+                onAction={() => {
+                  setSearch('');
+                  setStatusFilter('ALL');
+                  setPage(1);
+                }}
+              />
+            </div>
           ) : coupons.length === 0 ? (
             <div className="p-6">
               <EmptyState
@@ -269,6 +335,7 @@ export function AdminCouponsPage() {
               />
             </div>
           ) : (
+            <>
             <div className="overflow-x-auto" tabIndex={0}>
               <table className="w-full text-left border-collapse">
                 <thead>
@@ -297,7 +364,7 @@ export function AdminCouponsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border-subtle text-sm">
-                  {coupons.map((coupon) => {
+                  {pagedCoupons.items.map((coupon) => {
                     const pct =
                       coupon.max_uses && coupon.max_uses > 0
                         ? Math.min(100, Math.round((coupon.used_count / coupon.max_uses) * 100))
@@ -395,6 +462,16 @@ export function AdminCouponsPage() {
                 </tbody>
               </table>
             </div>
+            <Pagination
+              name="coupons"
+              page={pagedCoupons.page}
+              totalPages={pagedCoupons.totalPages}
+              total={pagedCoupons.total}
+              from={pagedCoupons.from}
+              to={pagedCoupons.to}
+              onPageChange={setPage}
+            />
+            </>
           )}
         </section>
       </div>

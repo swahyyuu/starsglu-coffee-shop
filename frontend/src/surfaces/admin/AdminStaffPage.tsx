@@ -23,11 +23,11 @@ import {
   UserPlus,
 } from 'lucide-react';
 import {
-  formatWibDateKey,
   formatWibDateTime,
+  STAFF_AUDIT_ACTION_FILTER_LABELS,
+  STAFF_AUDIT_ACTION_FILTERS,
   validatePasswordStrength,
   type AdminTotpSetupResponse,
-  type AuditDateMode,
   type DeleteStaffResponse,
   type PaginatedStaffAuditResponse,
   type StaffRole,
@@ -46,13 +46,14 @@ import {
 import { AdminShell } from '../../shared/shells';
 import { useAuth } from '../auth/useAuth';
 import { StaffOnboardingModal } from './StaffOnboardingModal';
+import { AuditFilterBar } from './AuditFilterBar';
+import {
+  buildAuditQueryParams,
+  createDefaultAuditFilter,
+  type AuditFilterState,
+} from './auditFilterState';
 
 const PHONE_ID_REGEX = /^(\+62|62|0)8[0-9]{8,13}$/;
-
-function getTodayWibIso(): string {
-  const key = formatWibDateKey(new Date());
-  return `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`;
-}
 
 function describeRoleImpact(currentRole: StaffRole, nextRole: StaffRole): string {
   if (nextRole === 'DEVELOPER') {
@@ -91,11 +92,13 @@ export function AdminStaffPage() {
   const [staffList, setStaffList] = useState<StaffUserDto[]>([]);
   const [auditData, setAuditData] = useState<PaginatedStaffAuditResponse | null>(null);
   const [auditLoading, setAuditLoading] = useState(false);
-  const [auditDateMode, setAuditDateMode] = useState<AuditDateMode>('ALL');
-  const [auditSpecificDate, setAuditSpecificDate] = useState<string>(() => getTodayWibIso());
-  const [auditDateFrom, setAuditDateFrom] = useState<string>(() => getTodayWibIso());
-  const [auditDateTo, setAuditDateTo] = useState<string>(() => getTodayWibIso());
+  const [auditFilter, setAuditFilter] = useState<AuditFilterState>(createDefaultAuditFilter);
   const [auditPage, setAuditPage] = useState(1);
+
+  const handleAuditFilterChange = useCallback((next: AuditFilterState) => {
+    setAuditFilter(next);
+    setAuditPage(1);
+  }, []);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -170,17 +173,7 @@ export function AdminStaffPage() {
     }
     setAuditLoading(true);
     try {
-      const params = new URLSearchParams({
-        date_mode: auditDateMode,
-        page: String(auditPage),
-        page_size: '10',
-      });
-      if (auditDateMode === 'SPECIFIC_DATE') {
-        params.set('specific_date', auditSpecificDate);
-      } else if (auditDateMode === 'DATE_RANGE') {
-        params.set('date_from', auditDateFrom);
-        params.set('date_to', auditDateTo);
-      }
+      const params = buildAuditQueryParams(auditFilter, 'action', auditPage, 10);
       const res = await apiFetch<PaginatedStaffAuditResponse>(
         `/api/v1/admin/staff/audit?${params.toString()}`,
       );
@@ -190,7 +183,7 @@ export function AdminStaffPage() {
     } finally {
       setAuditLoading(false);
     }
-  }, [isDeveloper, auditDateMode, auditSpecificDate, auditDateFrom, auditDateTo, auditPage]);
+  }, [isDeveloper, auditFilter, auditPage]);
 
   const refreshAll = useCallback(async () => {
     await Promise.all([loadStaffDirectory(), loadStaffAuditLogs()]);
@@ -728,7 +721,7 @@ export function AdminStaffPage() {
           )}
         </section>
 
-        {/* Developer-Only Date-Filtered & Paginated Staff History Audit Ledger (Items #8, #11, #12) */}
+        {/* Developer-Only Multi-Filtered & Paginated Staff History Audit Ledger (Items #3, #8, #11, #12) */}
         {isDeveloper ? (
           <section
             data-testid="staff-audit-log"
@@ -746,88 +739,17 @@ export function AdminStaffPage() {
               <ShieldCheck className="w-4 h-4 text-accent-text" aria-hidden="true" />
             </div>
 
-            <div className="px-5 py-3 border-b border-border-subtle bg-surface-subtle/50 flex flex-wrap items-end gap-3">
-              <div className="inline-flex rounded-sm border border-border-strong bg-surface p-0.5">
-                {(['ALL', 'SPECIFIC_DATE', 'DATE_RANGE'] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    data-testid={`staff-audit-mode-${mode}`}
-                    onClick={() => {
-                      setAuditDateMode(mode);
-                      setAuditPage(1);
-                    }}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-sm transition-colors cursor-pointer ${
-                      auditDateMode === mode
-                        ? 'bg-storm-green text-text-inverse'
-                        : 'text-text-secondary hover:bg-surface-subtle'
-                    }`}
-                  >
-                    {mode === 'ALL'
-                      ? 'All'
-                      : mode === 'SPECIFIC_DATE'
-                        ? 'Specific Date'
-                        : 'From Date – To Date'}
-                  </button>
-                ))}
-              </div>
-
-              {auditDateMode === 'SPECIFIC_DATE' ? (
-                <div>
-                  <label htmlFor="staff-audit-specific-date" className="block text-[11px] font-semibold text-text-muted mb-1">
-                    Date (WIB)
-                  </label>
-                  <input
-                    id="staff-audit-specific-date"
-                    data-testid="staff-audit-specific-date"
-                    type="date"
-                    value={auditSpecificDate}
-                    onChange={(e) => {
-                      setAuditSpecificDate(e.target.value);
-                      setAuditPage(1);
-                    }}
-                    className="h-9 px-2.5 rounded-sm border border-border-strong bg-surface text-xs text-text-primary tabular-nums"
-                  />
-                </div>
-              ) : null}
-
-              {auditDateMode === 'DATE_RANGE' ? (
-                <>
-                  <div>
-                    <label htmlFor="staff-audit-from-date" className="block text-[11px] font-semibold text-text-muted mb-1">
-                      From Date (WIB)
-                    </label>
-                    <input
-                      id="staff-audit-from-date"
-                      data-testid="staff-audit-from-date"
-                      type="date"
-                      value={auditDateFrom}
-                      onChange={(e) => {
-                        setAuditDateFrom(e.target.value);
-                        setAuditPage(1);
-                      }}
-                      className="h-9 px-2.5 rounded-sm border border-border-strong bg-surface text-xs text-text-primary tabular-nums"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="staff-audit-to-date" className="block text-[11px] font-semibold text-text-muted mb-1">
-                      To Date (WIB)
-                    </label>
-                    <input
-                      id="staff-audit-to-date"
-                      data-testid="staff-audit-to-date"
-                      type="date"
-                      value={auditDateTo}
-                      onChange={(e) => {
-                        setAuditDateTo(e.target.value);
-                        setAuditPage(1);
-                      }}
-                      className="h-9 px-2.5 rounded-sm border border-border-strong bg-surface text-xs text-text-primary tabular-nums"
-                    />
-                  </div>
-                </>
-              ) : null}
-            </div>
+            <AuditFilterBar
+              prefix="staff-audit"
+              value={auditFilter}
+              onChange={handleAuditFilterChange}
+              textOrder="actor-first"
+              selectLabel="Action"
+              selectOptions={STAFF_AUDIT_ACTION_FILTERS.map((value) => ({
+                value,
+                label: STAFF_AUDIT_ACTION_FILTER_LABELS[value],
+              }))}
+            />
 
             {auditLoading ? (
               <div className="p-4">
@@ -837,7 +759,7 @@ export function AdminStaffPage() {
               <div className="p-6">
                 <EmptyState
                   title="No matching staff audit records"
-                  description="Try changing the date filter above to inspect earlier activity."
+                  description="Try changing or resetting the filters above to inspect other activity."
                   icon={<ShieldCheck className="w-5 h-5" aria-hidden="true" />}
                 />
               </div>
