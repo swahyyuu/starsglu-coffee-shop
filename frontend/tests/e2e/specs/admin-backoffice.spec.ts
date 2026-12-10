@@ -138,15 +138,70 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
       await expect(page).toHaveURL(/\/admin\/products/);
     }
 
-    // Batch 2.5K #7: Admin Products pagination (8 per page -> 12 seeded products across 2 pages)
+    // Batch 2.5K #7 + V1.6 #2: Admin Products pagination (8 per page) & unified "Filter" popover (Category + Stock State)
+    await expect(page.getByLabel('Filter by category')).toHaveCount(0);
+    await expect(page.getByLabel('Filter by stock status')).toHaveCount(0);
+    await expect(page.getByTestId('products-filter-badge')).toHaveCount(0);
     await expect(page.getByTestId('products-pagination-range')).toHaveText('Showing 1–8 of 12');
     await expect(page.getByTestId('products-pagination-page')).toHaveText('Page 1 of 2');
     await page.getByTestId('products-pagination').getByRole('button', { name: 'Next', exact: true }).click();
     await expect(page.getByTestId('products-pagination-range')).toHaveText('Showing 9–12 of 12');
     await expect(page.getByTestId('products-pagination-page')).toHaveText('Page 2 of 2');
-    await page.getByLabel('Filter by category').selectOption({ label: 'Coffee' });
+
+    // Escape & outside-click dismiss unconfirmed draft changes without updating badge or results
+    await page.getByTestId('products-filter-button').click();
+    const productsFilterPanel = page.getByTestId('products-filter-panel');
+    await expect(productsFilterPanel).toBeVisible();
+    await expect(productsFilterPanel).toHaveAttribute('role', 'dialog');
+    await productsFilterPanel.getByTestId('products-filter-category').selectOption({ label: 'Coffee' });
+    await page.keyboard.press('Escape');
+    await expect(productsFilterPanel).toBeHidden();
+    await expect(page.getByTestId('products-filter-badge')).toHaveCount(0);
+    await expect(page.getByTestId('products-pagination-page')).toHaveText('Page 2 of 2');
+
+    // Outside click dismisses cleanly
+    await page.getByTestId('products-filter-button').click();
+    await expect(productsFilterPanel).toBeVisible();
+    await page.getByRole('heading', { name: 'Products & Catalog' }).click();
+    await expect(productsFilterPanel).toBeHidden();
+
+    // Apply Category filter -> badge = 1, pagination resets to Page 1
+    await page.getByTestId('products-filter-button').click();
+    await productsFilterPanel.getByTestId('products-filter-category').selectOption({ label: 'Coffee' });
+    await productsFilterPanel.getByTestId('products-filter-apply').click();
+    await expect(productsFilterPanel).toBeHidden();
+    await expect(page.getByTestId('products-filter-badge')).toHaveText('1');
     await expect(page.getByTestId('products-pagination-page')).toHaveText('Page 1 of 1');
-    await page.getByLabel('Filter by category').selectOption('ALL');
+    await expect(page.getByTestId('product-row-Cappuccino Latte')).toBeVisible();
+    await expect(page.getByTestId('product-row-Butter Croissant')).toHaveCount(0);
+
+    // Combine Category + Stock State -> badge = 2, Reset Filters restores defaults & pagination
+    await page.getByTestId('products-filter-button').click();
+    await productsFilterPanel.getByTestId('products-filter-stock').selectOption('IN_STOCK');
+    await productsFilterPanel.getByTestId('products-filter-apply').click();
+    await expect(page.getByTestId('products-filter-badge')).toHaveText('2');
+    await expect(page.getByTestId('product-row-Cappuccino Latte')).toBeVisible();
+
+    await page.getByTestId('products-filter-button').click();
+    await productsFilterPanel.getByTestId('products-filter-reset').click();
+    await expect(productsFilterPanel).toBeHidden();
+    await expect(page.getByTestId('products-filter-badge')).toHaveCount(0);
+    await expect(page.getByTestId('products-pagination-range')).toHaveText('Showing 1–8 of 12');
+    await expect(page.getByTestId('products-pagination-page')).toHaveText('Page 1 of 2');
+
+    await admin.toggleProductStock('Butter Croissant');
+    await expect(page.getByTestId('product-row-Butter Croissant')).toContainText('Out of Stock');
+    await page.getByTestId('products-filter-button').click();
+    await productsFilterPanel.getByTestId('products-filter-stock').selectOption('SOLD_OUT');
+    await productsFilterPanel.getByTestId('products-filter-apply').click();
+    await expect(page.getByTestId('products-filter-badge')).toHaveText('1');
+    await expect(page.getByTestId('product-row-Butter Croissant')).toBeVisible();
+    await expect(page.getByTestId('product-row-Cappuccino Latte')).toHaveCount(0);
+    await page.getByTestId('products-filter-button').click();
+    await productsFilterPanel.getByTestId('products-filter-reset').click();
+    await expect(page.getByTestId('products-filter-badge')).toHaveCount(0);
+    await admin.toggleProductStock('Butter Croissant');
+    await expect(page.getByTestId('product-row-Butter Croissant')).toContainText('In Stock');
 
     // Batch 2.5K #1: Human-readable Product Audit History with pagination (no raw JSON blobs)
     await admin.openProductAuditDrawer('Cappuccino Latte');
@@ -312,10 +367,12 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await expect(page.getByTestId('coupons-pagination-range')).toHaveText('Showing 1–1 of 1');
     await page.getByLabel('Search coupons').fill('');
 
-    // Item #20 + Batch 2.5K #5 & #9: Admin Orders pagination (10/page) & single unified "Filter" button popover
+    // Item #20 + Batch 2.5K #5 & #9 + V1.6 #1: Admin Orders pagination (10/page) & unified "Filter" popover (incl. Payment Method)
     await admin.navigateSidebar('Orders');
     await expect(page).toHaveURL(/\/admin\/orders/);
     await expect(page.getByLabel('Payment status')).toHaveCount(0);
+    await expect(page.getByLabel('Payment Method')).toHaveCount(0);
+    await expect(page.getByText('All Methods')).toHaveCount(0);
     await expect(page.getByText('All payment states')).toHaveCount(0);
     await expect(page.getByRole('group', { name: 'Endpoint order status' })).toHaveCount(0);
     await expect(page.getByText('SGC-8K4M9P')).toHaveCount(0);
@@ -328,6 +385,22 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await page.getByTestId('orders-pagination').getByRole('button', { name: 'Next', exact: true }).click();
     await expect(page.getByTestId('orders-pagination-range')).toHaveText('Showing 11–12 of 12');
     await expect(page.getByTestId('orders-pagination-page')).toHaveText('Page 2 of 2');
+
+    // V1.6 #1: Payment Method ("All Methods", "QRIS", "CASH") inside Orders Filter popover + badge + Reset Filters
+    await admin.filterOrders({ method: 'QR' });
+    await expect(page.getByTestId('orders-filter-badge')).toHaveText('1');
+    await expect(page.getByTestId('orders-pagination-page')).toHaveText('Page 1 of 1');
+    await expect(page.locator('tbody')).not.toContainText('CASH');
+    await admin.filterOrders({ status: 'Completed', method: 'CASH' });
+    await expect(page.getByTestId('orders-filter-badge')).toHaveText('2');
+    await expect(page.locator('tbody')).not.toContainText(/\bQR\b/);
+    await page.getByTestId('orders-filter-button').click();
+    await expect(page.getByTestId('orders-filter-method')).toHaveValue('CASH');
+    await page.getByTestId('orders-filter-reset').click();
+    await expect(page.getByTestId('orders-filter-badge')).toHaveCount(0);
+    await page.getByTestId('orders-filter-button').click();
+    await expect(page.getByTestId('orders-filter-method')).toHaveValue('');
+    await page.keyboard.press('Escape');
 
     await admin.filterOrders({ status: 'Cancelled' });
     await expect(page.getByTestId('orders-filter-badge')).toHaveText('1');

@@ -209,7 +209,6 @@ export function AdminOrdersPage() {
 
   const [search, setSearch] = useState('');
   const [ordersFilter, setOrdersFilter] = useState<OrdersFilterState>(createDefaultOrdersFilter);
-  const [methodFilter, setMethodFilter] = useState('');
   const [page, setPage] = useState(1);
   const activeFilterCount = countActiveOrdersFilters(ordersFilter);
 
@@ -233,7 +232,6 @@ export function AdminOrdersPage() {
       const params = new URLSearchParams();
       if (search.trim()) params.set('q', search.trim());
       applyOrdersFilterParams(params, ordersFilter);
-      if (methodFilter) params.set('payment_method', methodFilter);
 
       const qs = params.toString();
       const data = await apiFetch<OrderDto[]>(
@@ -247,7 +245,7 @@ export function AdminOrdersPage() {
     } finally {
       setLoading(false);
     }
-  }, [search, ordersFilter, methodFilter]);
+  }, [search, ordersFilter]);
 
   useEffect(() => {
     void loadOrders();
@@ -451,21 +449,7 @@ export function AdminOrdersPage() {
             <div className="flex flex-wrap items-center gap-2">
               <OrdersFilterPopover value={ordersFilter} onApply={handleApplyOrdersFilter} />
 
-              <select
-                aria-label="Payment method"
-                value={methodFilter}
-                onChange={(e) => {
-                  setMethodFilter(e.target.value);
-                  setPage(1);
-                }}
-                className="h-[40px] px-3 rounded-sm bg-surface border border-border-strong text-xs font-semibold text-text-primary"
-              >
-                <option value="">All Methods</option>
-                <option value="QR">QRIS</option>
-                <option value="CASH">Cash</option>
-              </select>
-
-              {search || activeFilterCount > 0 || methodFilter ? (
+              {search || activeFilterCount > 0 ? (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -473,7 +457,6 @@ export function AdminOrdersPage() {
                   onClick={() => {
                     setSearch('');
                     setOrdersFilter(createDefaultOrdersFilter());
-                    setMethodFilter('');
                     setPage(1);
                   }}
                 >

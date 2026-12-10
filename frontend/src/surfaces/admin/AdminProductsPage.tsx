@@ -24,6 +24,8 @@ import { AdminShell } from '../../shared/shells';
 import { useAuth } from '../auth/useAuth';
 import { AuditDrawer, type AuditTimelineEntry } from './AuditDrawer';
 import { ProductFormModal, type ProductFormSubmitPayload } from './ProductFormModal';
+import { ProductsFilterPopover } from './ProductsFilterPopover';
+import { createDefaultProductsFilter, type ProductsFilterState } from './productsFilterState';
 
 const PRODUCTS_PER_PAGE = 8;
 
@@ -40,9 +42,15 @@ export function AdminProductsPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [search, setSearch] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('ALL');
-  const [stockFilter, setStockFilter] = useState<'ALL' | 'IN_STOCK' | 'SOLD_OUT'>('ALL');
+  const [productsFilter, setProductsFilter] = useState<ProductsFilterState>(
+    createDefaultProductsFilter,
+  );
   const [page, setPage] = useState(1);
+
+  const handleApplyProductsFilter = useCallback((next: ProductsFilterState) => {
+    setProductsFilter(next);
+    setPage(1);
+  }, []);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<ProductDto | null>(null);
@@ -85,16 +93,18 @@ export function AdminProductsPage() {
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
     return products.filter((p) => {
-      if (categoryFilter !== 'ALL' && p.category_id !== categoryFilter) return false;
-      if (stockFilter === 'IN_STOCK' && !p.is_available) return false;
-      if (stockFilter === 'SOLD_OUT' && p.is_available) return false;
+      if (productsFilter.categoryId !== 'ALL' && p.category_id !== productsFilter.categoryId) {
+        return false;
+      }
+      if (productsFilter.stock === 'IN_STOCK' && !p.is_available) return false;
+      if (productsFilter.stock === 'SOLD_OUT' && p.is_available) return false;
       if (q) {
         const hay = `${p.name} ${p.description} ${p.category_name ?? ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [products, search, categoryFilter, stockFilter]);
+  }, [products, search, productsFilter]);
   const pagedProducts = paginate(filteredProducts, page, PRODUCTS_PER_PAGE);
 
   const handleToggleStock = async (product: ProductDto) => {
@@ -321,36 +331,11 @@ export function AdminProductsPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <select
-                aria-label="Filter by category"
-                value={categoryFilter}
-                onChange={(e) => {
-                  setCategoryFilter(e.target.value);
-                  setPage(1);
-                }}
-                className="h-[40px] px-3 rounded-sm bg-surface border border-border-strong text-xs font-semibold text-text-primary"
-              >
-                <option value="ALL">All Categories</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label="Filter by stock status"
-                value={stockFilter}
-                onChange={(e) => {
-                  setStockFilter(e.target.value as 'ALL' | 'IN_STOCK' | 'SOLD_OUT');
-                  setPage(1);
-                }}
-                className="h-[40px] px-3 rounded-sm bg-surface border border-border-strong text-xs font-semibold text-text-primary"
-              >
-                <option value="ALL">All Stock States</option>
-                <option value="IN_STOCK">In Stock</option>
-                <option value="SOLD_OUT">Out of Stock</option>
-              </select>
+              <ProductsFilterPopover
+                categories={categories}
+                value={productsFilter}
+                onApply={handleApplyProductsFilter}
+              />
             </div>
           </div>
 
@@ -364,8 +349,7 @@ export function AdminProductsPage() {
                 actionLabel="Reset Filters"
                 onAction={() => {
                   setSearch('');
-                  setCategoryFilter('ALL');
-                  setStockFilter('ALL');
+                  setProductsFilter(createDefaultProductsFilter());
                   setPage(1);
                 }}
               />

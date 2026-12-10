@@ -325,7 +325,17 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
       );
       await page.getByRole('button', { name: 'Expand sidebar', exact: true }).click();
     }
-    // Batch 2.5K #7: Admin Products pagination (8 per page across 12+ products)
+    // Batch 2.5K #7 + V1.6 #2: Admin Products pagination & unified Filter popover
+    await expect(page.getByLabel('Filter by category')).toHaveCount(0);
+    await expect(page.getByLabel('Filter by stock status')).toHaveCount(0);
+    await page.getByTestId('products-filter-button').click();
+    await page.getByTestId('products-filter-category').selectOption({ label: 'Coffee' });
+    await page.getByTestId('products-filter-apply').click();
+    await expect(page.getByTestId('products-filter-badge')).toHaveText('1');
+    await page.getByTestId('products-filter-button').click();
+    await page.getByTestId('products-filter-reset').click();
+    await expect(page.getByTestId('products-filter-badge')).toHaveCount(0);
+
     await expect(page.getByTestId('products-pagination-page')).toHaveText(/Page 1 of 2/);
     await page.getByTestId('products-pagination').getByRole('button', { name: 'Next', exact: true }).click();
     await expect(page.getByTestId('products-pagination-page')).toHaveText(/Page 2 of 2/);
@@ -379,16 +389,17 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await expect(page.getByTestId('coupons-pagination-range')).toContainText(/Showing 1–\d+ of \d+/);
     await expect(page.getByTestId('coupons-pagination-page')).toContainText(/Page 1 of \d+/);
 
-    // Order Audit Timeline + Batch 2.5K #5 & #9: Unified "Filter" popover & pagination
+    // Order Audit Timeline + Batch 2.5K #5 & #9 + V1.6 #1: Unified "Filter" popover (incl. Payment Method) & pagination
     await admin.navigateSidebar('Orders');
     await expect(page).toHaveURL(/\/admin\/orders/);
     await expect(page.getByLabel('Payment status')).toHaveCount(0);
+    await expect(page.getByLabel('Payment Method')).toHaveCount(0);
     await expect(page.getByRole('group', { name: 'Endpoint order status' })).toHaveCount(0);
     await expect(page.getByTestId('orders-filter-button')).toBeVisible();
     await expect(page.getByTestId('orders-pagination-range')).toContainText(/Showing 1–\d+ of \d+/);
     if (lastOrderSgcCode) {
-      await admin.filterOrders({ status: 'Completed', search: lastOrderSgcCode });
-      await expect(page.getByTestId('orders-filter-badge')).toHaveText('1');
+      await admin.filterOrders({ status: 'Completed', method: 'CASH', search: lastOrderSgcCode });
+      await expect(page.getByTestId('orders-filter-badge')).toHaveText('2');
       await admin.openOrderAuditTimeline(lastOrderSgcCode);
       const orderAuditDialog = page.getByRole('dialog');
       await expect(orderAuditDialog).toContainText('ORDER_EDITED_BY_CASHIER');

@@ -37,10 +37,15 @@ import {
 } from '../../shared/contracts/auditHistory.ts';
 import { paginate } from '../../frontend/src/shared/pagination.ts';
 import {
+  applyOrdersFilterParams,
   countActiveOrdersFilters,
   createDefaultOrdersFilter,
   validateOrdersFilter,
 } from '../../frontend/src/surfaces/admin/ordersFilterState.ts';
+import {
+  countActiveProductsFilters,
+  createDefaultProductsFilter,
+} from '../../frontend/src/surfaces/admin/productsFilterState.ts';
 import {
   countActiveAuditFilters,
   createDefaultAuditFilter,
@@ -545,13 +550,38 @@ test('matchesStaffAuditAction, paginate, and ordersFilterState helpers work acro
   assert.equal(clamped.page, 1);
 
   const def = createDefaultOrdersFilter();
+  assert.equal(def.paymentMethod, '');
   assert.equal(countActiveOrdersFilters(def), 0);
   assert.equal(validateOrdersFilter(def), null);
-  assert.equal(countActiveOrdersFilters({ ...def, status: 'COMPLETED', dateMode: 'SPECIFIC_DATE' }), 2);
+  assert.equal(countActiveOrdersFilters({ ...def, paymentMethod: 'QR' }), 1);
+  assert.equal(
+    countActiveOrdersFilters({
+      ...def,
+      status: 'COMPLETED',
+      paymentMethod: 'CASH',
+      dateMode: 'SPECIFIC_DATE',
+    }),
+    3,
+  );
   assert.equal(
     validateOrdersFilter({ ...def, dateMode: 'DATE_RANGE', dateFrom: '2026-12-10', dateTo: '2026-12-01' }),
     'From Date must be on or before To Date.',
   );
+
+  const paramsWithMethod = new URLSearchParams();
+  applyOrdersFilterParams(paramsWithMethod, { ...def, status: 'COMPLETED', paymentMethod: 'QR' });
+  assert.equal(paramsWithMethod.get('order_status'), 'COMPLETED');
+  assert.equal(paramsWithMethod.get('payment_method'), 'QR');
+
+  const paramsDefault = new URLSearchParams();
+  applyOrdersFilterParams(paramsDefault, def);
+  assert.equal(paramsDefault.has('payment_method'), false);
+
+  const prodDef = createDefaultProductsFilter();
+  assert.deepEqual(prodDef, { categoryId: 'ALL', stock: 'ALL' });
+  assert.equal(countActiveProductsFilters(prodDef), 0);
+  assert.equal(countActiveProductsFilters({ categoryId: 'cat-coffee', stock: 'ALL' }), 1);
+  assert.equal(countActiveProductsFilters({ categoryId: 'cat-coffee', stock: 'SOLD_OUT' }), 2);
 });
 
 test('QRIS unique payment code (001-199) adds only to total_payable_idr without altering subtotal, service charge, or 11% PB1 tax (Batch 2.5L #2)', () => {

@@ -70,19 +70,22 @@ export class AdminPagesPom {
   async filterOrders(opts: {
     search?: string;
     status?: 'All' | 'Completed' | 'Cancelled';
+    method?: '' | 'QR' | 'CASH';
     dateMode?: 'All Dates' | 'Specific Date' | 'From Date – To Date';
     specificDate?: string;
     fromDate?: string;
     toDate?: string;
-    method?: string;
   }): Promise<void> {
-    if (opts.status !== undefined || opts.dateMode !== undefined) {
+    if (opts.status !== undefined || opts.method !== undefined || opts.dateMode !== undefined) {
       await this.page.getByTestId('orders-filter-button').click();
       const panel = this.page.getByTestId('orders-filter-panel');
       await expect(panel).toBeVisible();
       if (opts.status !== undefined) {
         const statusId = opts.status === 'All' ? 'ALL' : opts.status.toUpperCase();
         await panel.getByTestId(`orders-filter-status-${statusId}`).check();
+      }
+      if (opts.method !== undefined) {
+        await panel.getByTestId('orders-filter-method').selectOption(opts.method);
       }
       if (opts.dateMode !== undefined) {
         const modeId =
@@ -104,9 +107,6 @@ export class AdminPagesPom {
       }
       await panel.getByTestId('orders-filter-apply').click();
       await expect(panel).toBeHidden();
-    }
-    if (opts.method !== undefined) {
-      await this.page.getByLabel('Payment method').selectOption(opts.method);
     }
     if (opts.search !== undefined) {
       await this.page.getByLabel('Search orders').fill(opts.search);

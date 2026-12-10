@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Filter } from 'lucide-react';
 import type { AuditDateMode } from '@starsglu/contracts';
 import { Button } from '../../shared/components';
@@ -6,6 +7,7 @@ import {
   countActiveOrdersFilters,
   createDefaultOrdersFilter,
   validateOrdersFilter,
+  type OrderPaymentMethodFilter,
   type OrderStatusFilter,
   type OrdersFilterState,
 } from './ordersFilterState';
@@ -28,18 +30,40 @@ const DATE_MODE_OPTIONS: ReadonlyArray<{ value: AuditDateMode; label: string }> 
 ];
 
 const DATE_INPUT_CLASS =
-  'h-9 px-2.5 rounded-sm border border-border-strong bg-surface text-xs text-text-primary tabular-nums';
+  'w-full h-9 px-2.5 rounded-sm border border-border-strong bg-surface text-xs text-text-primary tabular-nums';
 
-/** Single unified Filter button + accessible popover (status + date range). */
+interface PopoverPosition {
+  top: number;
+  left: number;
+  width: number;
+}
+
+/** Single unified Filter button + accessible portal popover (status + payment method + date range). */
 export function OrdersFilterPopover({ value, onApply }: OrdersFilterPopoverProps) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<OrdersFilterState>(value);
-  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [position, setPosition] = useState<PopoverPosition>({ top: 0, left: 0, width: 320 });
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
   const panelId = useId();
 
   const activeCount = countActiveOrdersFilters(value);
   const validationError = validateOrdersFilter(draft);
+
+  const updatePosition = useCallback(() => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const width = Math.min(320, Math.max(260, window.innerWidth - 16));
+    const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
+    const estimatedHeight = 400;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const top =
+      spaceBelow >= estimatedHeight || rect.top < estimatedHeight
+        ? Math.min(rect.bottom + 6, Math.max(8, window.innerHeight - 120))
+        : Math.max(8, rect.top - estimatedHeight - 6);
+    setPosition({ top, left, width });
+  }, []);
 
   const close = (restoreFocus: boolean) => {
     setOpen(false);
@@ -49,31 +73,44 @@ export function OrdersFilterPopover({ value, onApply }: OrdersFilterPopoverProps
   useEffect(() => {
     if (!open) return;
     const handlePointerDown = (event: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
-        setOpen(false);
+      const target = event.target as Node;
+      if (panelRef.current?.contains(target) || triggerRef.current?.contains(target)) {
+        return;
       }
+      setOpen(false);
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
         setOpen(false);
         triggerRef.current?.focus();
       }
     };
+    const handleReposition = () => updatePosition();
     document.addEventListener('mousedown', handlePointerDown);
     document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', handleReposition, true);
+    window.addEventListener('resize', handleReposition);
     return () => {
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', handleReposition, true);
+      window.removeEventListener('resize', handleReposition);
     };
-  }, [open]);
+  }, [open, updatePosition]);
 
   const toggle = () => {
-    if (!open) setDraft(value);
-    setOpen((o) => !o);
+    if (!open) {
+      setDraft(value);
+      updatePosition();
+      setOpen(true);
+    } else {
+      setOpen(false);
+    }
   };
 
   return (
-    <div ref={rootRef} className="relative">
+    <div className="relative">
       <button
         ref={triggerRef}
         type="button"
@@ -97,14 +134,22 @@ export function OrdersFilterPopover({ value, onApply }: OrdersFilterPopoverProps
         ) : null}
       </button>
 
-      {open ? (
-        <div
-          id={panelId}
-          role="dialog"
-          aria-label="Filter orders"
-          data-testid="orders-filter-panel"
-          className="absolute left-0 sm:left-auto sm:right-0 top-[calc(100%+6px)] z-30 w-[320px] max-w-[90vw] rounded-md bg-surface border border-border-strong shadow-lg p-4 space-y-4"
-        >
+      {open
+        ? createPortal(
+            <div
+              ref={panelRef}
+              id={panelId}
+              role="dialog"
+              aria-label="Filter orders"
+              data-testid="orders-filter-panel"
+              style={{
+                position: 'fixed',
+                top: `${position.top}px`,
+                left: `${position.left}px`,
+                width: `${position.width}px`,
+              }}
+              className="z-[70] max-h-[calc(100vh-24px)] overflow-y-auto rounded-md bg-surface border border-border-strong shadow-lg p-4 space-y-4"
+            >
           <fieldset className="space-y-1.5">
             <legend className="text-[11px] font-semibold uppercase tracking-wide text-text-muted mb-1">
               Order Status
@@ -122,6 +167,29 @@ export function OrdersFilterPopover({ value, onApply }: OrdersFilterPopoverProps
               </label>
             ))}
           </fieldset>
+
+          <div>
+            <label
+              htmlFor="orders-filter-method"
+              className="block text-[11px] font-semibold uppercase tracking-wide text-text-muted mb-1.5"
+            >
+              Payment Method
+            </label>
+            <select
+              id="orders-filter-method"
+              aria-label="Payment Method"
+              data-testid="orders-filter-method"
+              value={draft.paymentMethod}
+              onChange={(e) =>
+                setDraft({ ...draft, paymentMethod: e.target.value as OrderPaymentMethodFilter })
+              }
+              className="w-full h-9 px-2.5 rounded-sm border border-border-strong bg-surface text-xs text-text-primary"
+            >
+              <option value="">All Methods</option>
+              <option value="QR">QRIS</option>
+              <option value="CASH">CASH</option>
+            </select>
+          </div>
 
           <fieldset className="space-y-1.5">
             <legend className="text-[11px] font-semibold uppercase tracking-wide text-text-muted mb-1">
@@ -206,7 +274,7 @@ export function OrdersFilterPopover({ value, onApply }: OrdersFilterPopoverProps
                 close(true);
               }}
             >
-              Reset
+              Reset Filters
             </Button>
             <Button
               variant="primary"
@@ -218,11 +286,13 @@ export function OrdersFilterPopover({ value, onApply }: OrdersFilterPopoverProps
                 close(true);
               }}
             >
-              Apply Filters
+              Apply
             </Button>
           </div>
-        </div>
-      ) : null}
+        </div>,
+        document.body,
+          )
+        : null}
     </div>
   );
 }

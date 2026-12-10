@@ -1215,5 +1215,15 @@ Locked V1.1 business rules shared across all Stage 2.5 batches:
 
 *(Verified Batch 2.5O: `shared`/`backend`/`frontend` typecheck + lint (`0` errors, `0` warnings) + build, unit (`27/27`), backend Vitest (`8/8` files, `49/49` tests), Playwright `@mock` (`54/54`), Playwright `@live` (`8/8`, `USE_MOCKS=false`), and incremental `/graphify` (`123` files, `1028` nodes, `2804` edges, `29` communities, `0` directed cycles, `0` boundary violations). Stopped cleanly before Batch 2.5P and Stage 3 DevOps.)*
 
-### Batch 2.5P — Test Folder Consolidation *(Queued before Stage 3 — Task 1)*
-- [ ] Consolidate unit, backend integration, and E2E test directories cleanly before Stage 3 (`Task 15`).
+---
+
+## Stage 2.5 V1.6 — Enhancement Backlog (`#1–#2`)
+
+### Batch 2.5P — Admin Orders & Admin Products Unified `"Filter"` Popovers (`#1, #2`)
+- [x] **#1.** Move the standalone `"All Methods"` payment dropdown out of `AdminOrdersPage.tsx` toolbar into `OrdersFilterPopover.tsx` and `ordersFilterState.ts` (**Payment Method**: `All Methods`, `QRIS`, `CASH`) alongside order status and WIB date filters, incrementing the `"Filter"` button active count badge when non-default, applying on **`Apply`**, and resetting back to `"All Methods"` on **`Reset Filters`**.
+- [x] **#2.** Replace the two standalone toolbar dropdowns (`"All Categories"` and `"All Stock States"`) in `AdminProductsPage.tsx` with a single compact **`"Filter"`** button + portal-rendered `ProductsFilterPopover.tsx` + `productsFilterState.ts` (`role="dialog"`, Escape & outside-click close, mobile viewport clamping) grouping **Category** (`All Categories` + active product categories) and **Stock State** (`All Stock States`, `In Stock`, `Out of Stock`) with **`Apply`**, **`Reset Filters`**, active count badge, and pagination reset to page `1`.
+
+*(Verified Batch 2.5P: `shared`/`backend`/`frontend` typecheck + lint (`0` errors, `0` warnings) + build, unit (`27/27`), backend Vitest (`8/8` files, `49/49` tests), Playwright `@mock` (`54/54`), Playwright `@live` (`8/8`, `USE_MOCKS=false`), and incremental `/graphify` (`125` files, `1042` nodes, `2804` edges, `28` communities, `0` directed cycles, `0` boundary violations). Stopped cleanly before Batch 2.5Q and Stage 3 DevOps.)*
+
+### Batch 2.5Q — Test Folder Consolidation & Doc Separation *(Queued before Stage 3 — Task 1)*
+- [ ] Consolidate unit, backend integration, and E2E test directories and separate enhancement backlog notes into `stories-updates.md` cleanly before Stage 3 (`Task 15`).
