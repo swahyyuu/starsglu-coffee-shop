@@ -156,12 +156,17 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await expect(optionNameInput).toHaveValue('');
     await expect(optionNameInput).toHaveAttribute('placeholder', 'e.g., Hot, Iced, Less Sugar');
 
-    await productDialog.getByRole('button', { name: 'Save Product', exact: true }).click();
-    await expect(productDialog).toContainText('Option group #1 name is required.');
+    // V1.5 #2: Hovering/focusing disabled Save Product button shows exact unmet validation reasons
+    const productTooltipTrigger = productDialog.getByTestId('product-save-disabled-tooltip-trigger');
+    await expect(productDialog.getByRole('button', { name: 'Save Product', exact: true })).toBeDisabled();
+    await productTooltipTrigger.hover();
+    await expect(productDialog.getByRole('tooltip')).toContainText('Option group #1 name is required');
 
     await groupNameInput.fill('Sweetness');
-    await productDialog.getByRole('button', { name: 'Save Product', exact: true }).click();
-    await expect(productDialog).toContainText('All option choice labels in "Sweetness" are required.');
+    await productTooltipTrigger.focus();
+    await expect(productDialog.getByRole('tooltip')).toContainText(
+      'All option choice labels in "Sweetness" are required',
+    );
 
     await optionNameInput.fill('Less Sugar');
     await productDialog.getByRole('button', { name: 'Save Product', exact: true }).click();
@@ -178,12 +183,11 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
 
-    // Item #23: Archiving a product requires explicit confirmation modal
-    await page.getByRole('button', { name: 'Archive Caramel Cold Brew', exact: true }).click();
-    await expect(page.getByTestId('archive-product-modal')).toBeVisible();
+    // Item #23 + V1.5 #4: Archiving a product via ⋮ menu requires explicit confirmation modal
+    await admin.openProductArchiveModal('Caramel Cold Brew');
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(page.getByTestId('product-row-Caramel Cold Brew')).toBeVisible();
-    await page.getByRole('button', { name: 'Archive Caramel Cold Brew', exact: true }).click();
+    await admin.openProductArchiveModal('Caramel Cold Brew');
     await page.getByRole('button', { name: 'Confirm Archive', exact: true }).click();
     await expect(page.getByTestId('product-row-Caramel Cold Brew')).toHaveCount(0);
 
@@ -196,6 +200,10 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
 
     await admin.openCreateCouponModal();
     const couponDialog = page.getByRole('dialog');
+    // V1.5 #2: Hovering disabled Save Coupon button shows missing coupon code reason
+    await couponDialog.getByTestId('coupon-save-disabled-tooltip-trigger').hover();
+    await expect(couponDialog.getByRole('tooltip')).toContainText('Coupon code must be 3–32');
+
     await couponDialog.getByLabel('Coupon Code').fill('BREW15');
     await couponDialog.getByLabel('Discount Value').fill('15');
     await couponDialog.getByLabel('Min Subtotal (IDR)').fill('40000');
@@ -208,6 +216,23 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await expect(page.getByText('BREW15')).toBeVisible();
     await expect(page.getByText('Min 1 Coffee item required.')).toBeVisible();
     await expect(page.getByText('0 / 25')).toBeVisible();
+
+    // V1.5 #3 & #4: Admin Coupons ⋮ action menu (Deactivate + Delete with confirmation modal)
+    await page.getByTestId('coupon-actions-BREW15').click();
+    await page.getByTestId('coupon-menu-toggle-BREW15').click();
+    await expect(page.getByTestId('coupon-actions-BREW15')).toBeVisible();
+    await page.getByTestId('coupon-actions-BREW15').click();
+    await page.getByTestId('coupon-menu-delete-BREW15').click();
+    await expect(page.getByRole('dialog')).toContainText('Delete Coupon — BREW15');
+    await page.getByTestId('confirm-delete-coupon-btn').click();
+    await expect(page.getByText('BREW15')).toHaveCount(0);
+
+    // Re-create BREW15 so pagination count below remains 5
+    await admin.openCreateCouponModal();
+    await page.getByRole('dialog').getByLabel('Coupon Code').fill('BREW15');
+    await page.getByRole('dialog').getByLabel('Discount Value').fill('15');
+    await page.getByRole('dialog').getByRole('button', { name: 'Save Coupon', exact: true }).click();
+    await expect(page.getByText('BREW15')).toBeVisible();
 
     // Batch 2.5K #6: Admin Coupons pagination (8 per page) & filter reset to page 1
     await expect(page.getByTestId('coupons-pagination-range')).toHaveText('Showing 1–5 of 5');

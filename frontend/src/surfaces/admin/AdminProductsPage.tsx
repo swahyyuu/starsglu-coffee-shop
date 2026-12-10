@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Archive, FolderPlus, History, Pencil, Plus, Search } from 'lucide-react';
+import { Archive, FolderPlus, History, Pencil, Plus, Power, Search } from 'lucide-react';
 import {
   formatIdr,
   formatProductAuditHuman,
@@ -8,7 +8,17 @@ import {
   type ProductDto,
 } from '@starsglu/contracts';
 import { apiFetch } from '../../shared/apiClient';
-import { Button, EmptyState, ErrorBanner, Modal, Pagination, Skeleton, StatusPill } from '../../shared/components';
+import {
+  Button,
+  DisabledReasonTooltip,
+  EmptyState,
+  ErrorBanner,
+  Modal,
+  Pagination,
+  RowActionMenu,
+  Skeleton,
+  StatusPill,
+} from '../../shared/components';
 import { paginate } from '../../shared/pagination';
 import { AdminShell } from '../../shared/shells';
 import { useAuth } from '../auth/useAuth';
@@ -424,49 +434,49 @@ export function AdminProductsPage() {
                         {product.option_groups.length} groups
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <div className="flex items-center gap-2">
-                          <StatusPill status={product.is_available ? 'In Stock' : 'Out of Stock'} />
-                          <button
-                            type="button"
-                            aria-label={`Toggle stock for ${product.name}`}
-                            onClick={() => void handleToggleStock(product)}
-                            className="text-xs font-semibold text-accent-text hover:underline cursor-pointer"
-                          >
-                            Switch
-                          </button>
-                        </div>
+                        <StatusPill status={product.is_available ? 'In Stock' : 'Out of Stock'} />
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            leftIcon={<Pencil className="w-3.5 h-3.5" aria-hidden="true" />}
-                            onClick={() => {
-                              setEditingProduct(product);
-                              setFormError(null);
-                              setFormOpen(true);
-                            }}
-                          >
-                            Edit
-                          </Button>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            leftIcon={<History className="w-3.5 h-3.5" aria-hidden="true" />}
-                            onClick={() => void loadProductAudit(product)}
-                          >
-                            Audit
-                          </Button>
-                          <Button
-                            variant="destructive"
-                            size="sm"
-                            aria-label={`Archive ${product.name}`}
-                            onClick={() => setArchiveTarget(product)}
-                          >
-                            <Archive className="w-3.5 h-3.5" aria-hidden="true" />
-                          </Button>
-                        </div>
+                        <RowActionMenu
+                          ariaLabel={`Actions for ${product.name}`}
+                          triggerTestId={`product-actions-${product.id}`}
+                          items={[
+                            {
+                              id: 'edit',
+                              label: 'Edit',
+                              icon: <Pencil className="w-3.5 h-3.5" aria-hidden="true" />,
+                              testId: `product-menu-edit-${product.id}`,
+                              onClick: () => {
+                                setEditingProduct(product);
+                                setFormError(null);
+                                setFormOpen(true);
+                              },
+                            },
+                            {
+                              id: 'toggle-stock',
+                              label: product.is_available ? 'Mark Out of Stock' : 'Mark Available',
+                              icon: <Power className="w-3.5 h-3.5" aria-hidden="true" />,
+                              testId: `product-menu-toggle-${product.id}`,
+                              onClick: () => void handleToggleStock(product),
+                            },
+                            {
+                              id: 'audit',
+                              label: 'Audit History',
+                              icon: <History className="w-3.5 h-3.5" aria-hidden="true" />,
+                              testId: `product-menu-audit-${product.id}`,
+                              onClick: () => void loadProductAudit(product),
+                            },
+                            {
+                              id: 'archive',
+                              label: 'Archive / Delete',
+                              icon: <Archive className="w-3.5 h-3.5" aria-hidden="true" />,
+                              danger: true,
+                              dividerBefore: true,
+                              testId: `product-menu-archive-${product.id}`,
+                              onClick: () => setArchiveTarget(product),
+                            },
+                          ]}
+                        />
                       </td>
                     </tr>
                   ))}
@@ -528,14 +538,25 @@ export function AdminProductsPage() {
             >
               Cancel
             </Button>
-            <Button
-              type="submit"
-              form="admin-category-form"
-              variant="primary"
-              loading={savingCategory}
+            <DisabledReasonTooltip
+              disabled={newCategoryName.trim().length < 2}
+              reasons={
+                newCategoryName.trim().length < 2
+                  ? ['Category name must be at least 2 characters']
+                  : []
+              }
+              testId="category-create-disabled-tooltip"
             >
-              Create Category
-            </Button>
+              <Button
+                type="submit"
+                form="admin-category-form"
+                variant="primary"
+                disabled={newCategoryName.trim().length < 2}
+                loading={savingCategory}
+              >
+                Create Category
+              </Button>
+            </DisabledReasonTooltip>
           </>
         }
       >

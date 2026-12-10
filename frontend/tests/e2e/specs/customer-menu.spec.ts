@@ -336,4 +336,48 @@ test.describe('Customer Storefront, Sticky QR Menu & 2-Hour Cart (@mock)', () =>
     await checkoutEditDialog.getByRole('button', { name: /Update Cart Item/i }).click();
     await expect(page.getByText('Note: Warm cup please')).toBeVisible();
   });
+
+  test('@mock V1.5 #1: HeroAdCarousel supports controls, keyboard, swipe, and category CTA without URL pollution', async ({
+    page,
+  }) => {
+    await page.goto('/menu');
+    await resetMockState(page);
+    await page.goto('/menu');
+
+    const carousel = page.getByTestId('hero-ad-carousel');
+    await expect(carousel).toBeVisible();
+    await expect(page.getByTestId('hero-slide-0')).toBeVisible();
+    await expect(page.getByTestId('hero-dot-0')).toHaveAttribute('aria-current', 'true');
+
+    // Wrap-around Previous button from slide 0 -> slide 3
+    await page.getByTestId('hero-prev-button').click();
+    await expect(page.getByTestId('hero-slide-3')).toBeVisible();
+    await expect(page.getByTestId('hero-dot-3')).toHaveAttribute('aria-current', 'true');
+
+    // Next button wraps back to slide 0
+    await page.getByTestId('hero-next-button').click();
+    await expect(page.getByTestId('hero-slide-0')).toBeVisible();
+
+    // Keyboard Left/Right arrow navigation
+    await carousel.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByTestId('hero-slide-1')).toBeVisible();
+    await page.keyboard.press('ArrowLeft');
+    await expect(page.getByTestId('hero-slide-0')).toBeVisible();
+
+    // Desktop pointer drag (>40px left) advances to slide 1
+    const box = await carousel.boundingBox();
+    if (box) {
+      await page.mouse.move(box.x + box.width * 0.75, box.y + box.height * 0.4);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.4, { steps: 6 });
+      await page.mouse.up();
+    }
+    await expect(page.getByTestId('hero-slide-1')).toBeVisible();
+
+    // Category CTA filters menu without adding transient query params
+    await page.getByTestId('hero-slide-cta').click();
+    await expect(page.getByRole('tab', { name: 'Pastries' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page).toHaveURL(/\/menu$/);
+  });
 });

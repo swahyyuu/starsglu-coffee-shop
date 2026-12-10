@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { requireStaffRole } from '../auth/auth.guard.js';
 import {
   createCoupon,
+  deleteCoupon,
   listActiveCoupons,
   listAllCoupons,
   patchCoupon,
@@ -46,6 +47,21 @@ export async function couponsRoutes(app: FastifyInstance): Promise<void> {
       const { pool } = app.starsgluInfra;
       const updated = await patchCoupon(pool, request.params.id, request.body);
       return reply.code(200).send(updated);
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    '/api/v1/admin/coupons/:id',
+    { preHandler: adminOnly },
+    async (request, reply) => {
+      const { pool } = app.starsgluInfra;
+      const actor = request.staffUser!;
+      const result = await deleteCoupon(pool, request.params.id, actor);
+      request.log.info(
+        { event: 'COUPON_DELETED', couponId: result.id, couponCode: result.code, actorId: actor.id },
+        'Coupon deleted by admin',
+      );
+      return reply.code(200).send(result);
     },
   );
 }

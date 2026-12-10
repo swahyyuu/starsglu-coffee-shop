@@ -1045,6 +1045,16 @@ export const handlers = [
     return HttpResponse.json(coupon);
   }),
 
+  http.delete('/api/v1/admin/coupons/:id', ({ params }) => {
+    const auth = requireStaff(['ADMIN', 'DEVELOPER']);
+    if ('response' in auth) return auth.response;
+    const db = getMockDb();
+    const idx = db.coupons.findIndex((c) => c.id === String(params.id));
+    if (idx === -1) return jsonError(404, 'COUPON_NOT_FOUND', 'Coupon not found');
+    const removed = db.coupons.splice(idx, 1)[0]!;
+    return HttpResponse.json({ deleted: true, id: removed.id, code: removed.code });
+  }),
+
   http.get('/api/v1/admin/settings', () => {
     const auth = requireStaff(['ADMIN', 'DEVELOPER']);
     if ('response' in auth) return auth.response;

@@ -27,6 +27,7 @@ import {
 import { apiFetch } from '../../shared/apiClient';
 import {
   Button,
+  DisabledReasonTooltip,
   EmptyState,
   ErrorBanner,
   Modal,
@@ -870,9 +871,27 @@ export function AdminTablesPage() {
             <Button variant="secondary" onClick={handleCloseTableFormModal} disabled={saving}>
               Cancel
             </Button>
-            <Button type="submit" form="admin-table-form" variant="primary" loading={saving}>
-              Save Table
-            </Button>
+            <DisabledReasonTooltip
+              disabled={!TABLE_CODE_REGEX.test(tableCodeInput.trim().toUpperCase())}
+              reasons={[
+                ...(tableCodeInput.trim().length === 0
+                  ? ['Table code is required']
+                  : !TABLE_CODE_REGEX.test(tableCodeInput.trim().toUpperCase())
+                    ? ['Table code must be 2–10 uppercase letters, numbers, or hyphens (e.g. T21)']
+                    : []),
+              ]}
+              testId="table-save-disabled-tooltip"
+            >
+              <Button
+                type="submit"
+                form="admin-table-form"
+                variant="primary"
+                disabled={!TABLE_CODE_REGEX.test(tableCodeInput.trim().toUpperCase())}
+                loading={saving}
+              >
+                Save Table
+              </Button>
+            </DisabledReasonTooltip>
           </>
         }
       >
@@ -891,6 +910,11 @@ export function AdminTablesPage() {
               maxLength={10}
               className="w-full h-[44px] px-3 rounded-sm border border-border-strong font-mono text-sm uppercase"
             />
+            {tableCodeInput.length > 0 && !TABLE_CODE_REGEX.test(tableCodeInput.trim().toUpperCase()) ? (
+              <p className="mt-1 text-[11px] font-medium text-status-danger-text">
+                Use 2–10 uppercase letters, digits, or hyphens (e.g. T21).
+              </p>
+            ) : null}
           </div>
 
           <div>

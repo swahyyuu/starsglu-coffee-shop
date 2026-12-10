@@ -39,7 +39,8 @@ export class AdminPagesPom {
 
   async toggleProductStock(productName: string): Promise<void> {
     const row = this.page.getByTestId(`product-row-${productName}`);
-    await row.getByRole('button', { name: /Toggle stock/i }).click();
+    await row.getByRole('button', { name: `Actions for ${productName}`, exact: true }).click();
+    await this.page.getByRole('menuitem', { name: /Mark Out of Stock|Mark Available/i }).click();
   }
 
   async openCreateProductModal(): Promise<void> {
@@ -49,8 +50,16 @@ export class AdminPagesPom {
 
   async openProductAuditDrawer(productName: string): Promise<void> {
     const row = this.page.getByTestId(`product-row-${productName}`);
-    await row.getByRole('button', { name: 'Audit', exact: true }).click();
+    await row.getByRole('button', { name: `Actions for ${productName}`, exact: true }).click();
+    await this.page.getByRole('menuitem', { name: 'Audit History', exact: true }).click();
     await expect(this.page.getByRole('dialog')).toBeVisible();
+  }
+
+  async openProductArchiveModal(productName: string): Promise<void> {
+    const row = this.page.getByTestId(`product-row-${productName}`);
+    await row.getByRole('button', { name: `Actions for ${productName}`, exact: true }).click();
+    await this.page.getByRole('menuitem', { name: 'Archive / Delete', exact: true }).click();
+    await expect(this.page.getByTestId('archive-product-modal')).toBeVisible();
   }
 
   async openCreateCouponModal(): Promise<void> {

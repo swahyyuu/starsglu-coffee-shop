@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Pencil, Plus, Search, TicketPercent, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Power, Search, TicketPercent, Trash2 } from 'lucide-react';
 import {
   COUPON_CODE_REGEX,
   formatIdr,
@@ -9,10 +9,21 @@ import {
   type CouponConditionTargetType,
   type CouponDiscountType,
   type CouponDto,
+  type DeleteCouponResponse,
   type ProductDto,
 } from '@starsglu/contracts';
 import { apiFetch } from '../../shared/apiClient';
-import { Button, EmptyState, ErrorBanner, Modal, Pagination, Skeleton, StatusPill } from '../../shared/components';
+import {
+  Button,
+  DisabledReasonTooltip,
+  EmptyState,
+  ErrorBanner,
+  Modal,
+  Pagination,
+  RowActionMenu,
+  Skeleton,
+  StatusPill,
+} from '../../shared/components';
 import { paginate } from '../../shared/pagination';
 import { AdminShell } from '../../shared/shells';
 import { useAuth } from '../auth/useAuth';
@@ -35,6 +46,10 @@ export function AdminCouponsPage() {
   const [editingCoupon, setEditingCoupon] = useState<CouponDto | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const [deleteTarget, setDeleteTarget] = useState<CouponDto | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const [code, setCode] = useState('');
   const [discountType, setDiscountType] = useState<CouponDiscountType>('PERCENT');
@@ -191,6 +206,23 @@ export function AdminCouponsPage() {
       setCoupons((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to toggle coupon state.');
+    }
+  };
+
+  const handleConfirmDeleteCoupon = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await apiFetch<DeleteCouponResponse>(`/api/v1/admin/coupons/${deleteTarget.id}`, {
+        method: 'DELETE',
+      });
+      setCoupons((prev) => prev.filter((c) => c.id !== deleteTarget.id));
+      setDeleteTarget(null);
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'Failed to delete coupon.');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -432,29 +464,44 @@ export function AdminCouponsPage() {
                           {formatWibDateTime(coupon.expires_at)}
                         </td>
                         <td className="py-3 px-4 whitespace-nowrap">
-                          <div className="flex items-center gap-2">
-                            <StatusPill
-                              status={coupon.is_active ? 'ACTIVE' : 'DEACTIVATED'}
-                              label={coupon.is_active ? 'Active' : 'Paused'}
-                            />
-                            <button
-                              type="button"
-                              onClick={() => void handleToggleActive(coupon)}
-                              className="text-xs font-semibold text-accent-text hover:underline cursor-pointer"
-                            >
-                              {coupon.is_active ? 'Pause' : 'Enable'}
-                            </button>
-                          </div>
+                          <StatusPill
+                            status={coupon.is_active ? 'ACTIVE' : 'DEACTIVATED'}
+                            label={coupon.is_active ? 'Active' : 'Paused'}
+                          />
                         </td>
                         <td className="py-3 px-4 text-right whitespace-nowrap">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            leftIcon={<Pencil className="w-3.5 h-3.5" aria-hidden="true" />}
-                            onClick={() => openEditModal(coupon)}
-                          >
-                            Edit
-                          </Button>
+                          <RowActionMenu
+                            ariaLabel={`Actions for coupon ${coupon.code}`}
+                            triggerTestId={`coupon-actions-${coupon.code}`}
+                            items={[
+                              {
+                                id: 'edit',
+                                label: 'Edit',
+                                icon: <Pencil className="w-3.5 h-3.5" aria-hidden="true" />,
+                                testId: `coupon-menu-edit-${coupon.code}`,
+                                onClick: () => openEditModal(coupon),
+                              },
+                              {
+                                id: 'toggle',
+                                label: coupon.is_active ? 'Deactivate' : 'Activate',
+                                icon: <Power className="w-3.5 h-3.5" aria-hidden="true" />,
+                                testId: `coupon-menu-toggle-${coupon.code}`,
+                                onClick: () => void handleToggleActive(coupon),
+                              },
+                              {
+                                id: 'delete',
+                                label: 'Delete',
+                                icon: <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />,
+                                danger: true,
+                                dividerBefore: true,
+                                testId: `coupon-menu-delete-${coupon.code}`,
+                                onClick: () => {
+                                  setDeleteTarget(coupon);
+                                  setDeleteError(null);
+                                },
+                              },
+                            ]}
+                          />
                         </td>
                       </tr>
                     );
@@ -481,16 +528,45 @@ export function AdminCouponsPage() {
         onClose={() => setModalOpen(false)}
         title={editingCoupon ? `Edit Coupon — ${editingCoupon.code}` : 'Create Discount Coupon'}
         description="Coupons apply manually (max 1 per order) before 11% tax with available quota enforcement."
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setModalOpen(false)} disabled={saving}>
-              Cancel
-            </Button>
-            <Button type="submit" form="admin-coupon-form" variant="primary" loading={saving}>
-              Save Coupon
-            </Button>
-          </>
-        }
+        footer={(() => {
+          const normalizedCode = code.trim().toUpperCase();
+          const parsedVal = Number.parseInt(discountValue, 10);
+          const couponReasons: string[] = [];
+          if (!COUPON_CODE_REGEX.test(normalizedCode)) {
+            couponReasons.push('Coupon code must be 3–32 uppercase letters, numbers, _ or -');
+          }
+          if (!Number.isSafeInteger(parsedVal) || parsedVal <= 0) {
+            couponReasons.push('Discount value must be a positive integer');
+          } else if (discountType === 'PERCENT' && parsedVal > 100) {
+            couponReasons.push('Percentage discount cannot exceed 100%');
+          }
+          if (!startsAt || !expiresAt || expiresAt < startsAt) {
+            couponReasons.push('Expiry date must be on or after start date');
+          }
+          const canSaveCoupon = couponReasons.length === 0;
+          return (
+            <>
+              <Button variant="secondary" onClick={() => setModalOpen(false)} disabled={saving}>
+                Cancel
+              </Button>
+              <DisabledReasonTooltip
+                disabled={!canSaveCoupon}
+                reasons={couponReasons}
+                testId="coupon-save-disabled-tooltip"
+              >
+                <Button
+                  type="submit"
+                  form="admin-coupon-form"
+                  variant="primary"
+                  disabled={!canSaveCoupon}
+                  loading={saving}
+                >
+                  Save Coupon
+                </Button>
+              </DisabledReasonTooltip>
+            </>
+          );
+        })()}
       >
         <form id="admin-coupon-form" onSubmit={(e) => void handleSave(e)} className="space-y-4">
           {formError ? <ErrorBanner message={formError} /> : null}
@@ -508,6 +584,11 @@ export function AdminCouponsPage() {
                 placeholder="e.g. STARS20"
                 className="w-full h-[44px] px-3 rounded-sm border border-border-strong font-mono text-sm uppercase"
               />
+              {code.length > 0 && !COUPON_CODE_REGEX.test(code.trim().toUpperCase()) ? (
+                <p className="mt-1 text-[11px] font-medium text-status-danger-text">
+                  Use 3–32 uppercase letters, digits, _ or -.
+                </p>
+              ) : null}
             </div>
 
             <div>
@@ -734,6 +815,50 @@ export function AdminCouponsPage() {
             </div>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deleting) {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }
+        }}
+        title={deleteTarget ? `Delete Coupon — ${deleteTarget.code}` : 'Delete Coupon'}
+        description="This permanently removes the coupon from active promotions. Past orders retain their saved discount and coupon code snapshot."
+        maxWidthClass="max-w-[440px]"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setDeleteTarget(null);
+                setDeleteError(null);
+              }}
+              disabled={deleting}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              data-testid="confirm-delete-coupon-btn"
+              onClick={() => void handleConfirmDeleteCoupon()}
+              loading={deleting}
+            >
+              Delete Coupon
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-sm text-text-secondary">
+          {deleteError ? <ErrorBanner message={deleteError} /> : null}
+          <p>
+            Are you sure you want to delete{' '}
+            <strong className="font-mono text-text-primary">{deleteTarget?.code}</strong>? This action
+            cannot be undone and will be recorded in the audit log.
+          </p>
+        </div>
       </Modal>
     </AdminShell>
   );

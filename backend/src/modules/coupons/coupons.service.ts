@@ -9,7 +9,10 @@ import {
   type CouponConditionCartItem,
   type CouponConditionRule,
   type CouponDto,
+  type DeleteCouponResponse,
+  type StaffUserDto,
 } from '@starsglu/contracts';
+import { withTransaction } from '../../infra/db.js';
 import { AppError } from '../../infra/errors.js';
 
 export interface CouponRow {
@@ -413,4 +416,50 @@ export async function lockAndConsumeCoupon(
 
   await consumeCouponQuota(client, coupon.id);
   return mapCouponRow({ ...coupon, used_count: coupon.used_count + 1 });
+}
+
+export async function deleteCoupon(
+  pool: Pool,
+  rawId: string,
+  actor: Pick<StaffUserDto, 'id' | 'username' | 'full_name' | 'role'>,
+): Promise<DeleteCouponResponse> {
+  const couponId = assertValidCouponId(rawId);
+
+  return withTransaction(pool, async (client) => {
+    const existingRes = await client.query<{ id: string; code: string }>(
+      `SELECT id, code
+       FROM coupons
+       WHERE id = $1
+       FOR UPDATE`,
+      [couponId],
+    );
+    const existing = existingRes.rows[0];
+    if (!existing) {
+      throw new AppError(404, 'COUPON_NOT_FOUND', 'Coupon not found.');
+    }
+
+    // Historical orders keep their coupon_code_snapshot while orders.coupon_id becomes NULL (ON DELETE SET NULL).
+    await client.query(`DELETE FROM coupons WHERE id = $1`, [couponId]);
+
+    await client.query(
+      `INSERT INTO coupon_audit_logs (
+         coupon_id, coupon_code, actor_user_id, actor_username, actor_full_name, actor_role, action, summary
+       ) VALUES ($1, $2, $3, $4, $5, $6, 'COUPON_DELETED', $7)`,
+      [
+        existing.id,
+        existing.code,
+        actor.id,
+        actor.username,
+        actor.full_name,
+        actor.role,
+        `Deleted coupon ${existing.code}`,
+      ],
+    );
+
+    return {
+      deleted: true,
+      id: existing.id,
+      code: existing.code,
+    };
+  });
 }

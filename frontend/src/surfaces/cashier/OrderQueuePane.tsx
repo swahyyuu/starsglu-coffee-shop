@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react';
-import { Clock, Plus, Search, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowUpDown, Check, ChevronDown, Clock, Plus, Search, X } from 'lucide-react';
 import { formatIdr, formatWibTime, type OrderDto, type OrderStatus } from '@starsglu/contracts';
-import { Button, EmptyState, Skeleton, StatusPill } from '../../shared/components';
+import { Button, EmptyState, Pagination, Skeleton, StatusPill } from '../../shared/components';
 import { formatDestination } from '../../shared/destination';
+import { paginate } from '../../shared/pagination';
+
+const QUEUE_PAGE_SIZE = 5;
 
 export type QueueTabStatus = 'WAITING_PAYMENT' | 'PAID' | 'IN_PROGRESS' | 'READY' | 'COMPLETED';
 
@@ -43,8 +46,37 @@ export function OrderQueuePane({
   onEditOrderItems,
 }: OrderQueuePaneProps) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [paidSortOrder, setPaidSortOrder] = useState<'oldest' | 'newest'>('oldest');
+  const [sortOrder, setSortOrder] = useState<'oldest' | 'newest'>('oldest');
+  const [sortMenuOpen, setSortMenuOpen] = useState(false);
+  const sortMenuRef = useRef<HTMLDivElement | null>(null);
+  const [page, setPage] = useState(1);
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    setPage(1);
+    setSortMenuOpen(false);
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (!sortMenuOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (!sortMenuRef.current?.contains(event.target as Node)) {
+        setSortMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setSortMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [sortMenuOpen]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -78,19 +110,22 @@ export function OrderQueuePane({
     );
   });
 
-  const sortedOrders =
-    activeTab === 'PAID'
-      ? [...filteredOrders].sort((a, b) => {
-          const aTime = Date.parse(a.paid_at ?? a.created_at);
-          const bTime = Date.parse(b.paid_at ?? b.created_at);
-          if (aTime !== bTime) {
-            return paidSortOrder === 'oldest' ? aTime - bTime : bTime - aTime;
-          }
-          const aCreated = Date.parse(a.created_at);
-          const bCreated = Date.parse(b.created_at);
-          return paidSortOrder === 'oldest' ? aCreated - bCreated : bCreated - aCreated;
-        })
-      : filteredOrders;
+  const supportsQueueSort = activeTab === 'PAID' || activeTab === 'IN_PROGRESS';
+
+  const sortedOrders = supportsQueueSort
+    ? [...filteredOrders].sort((a, b) => {
+        const aTime = Date.parse(a.paid_at ?? a.created_at);
+        const bTime = Date.parse(b.paid_at ?? b.created_at);
+        if (aTime !== bTime) {
+          return sortOrder === 'oldest' ? aTime - bTime : bTime - aTime;
+        }
+        const aCreated = Date.parse(a.created_at);
+        const bCreated = Date.parse(b.created_at);
+        return sortOrder === 'oldest' ? aCreated - bCreated : bCreated - aCreated;
+      })
+    : filteredOrders;
+
+  const pagedOrders = paginate(sortedOrders, page, QUEUE_PAGE_SIZE);
 
   return (
     <div className="space-y-4">
@@ -107,7 +142,10 @@ export function OrderQueuePane({
             <input
               type="search"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(1);
+              }}
               placeholder="Search order code, customer, or table..."
               aria-label="Search live order queue"
               className="w-full h-10 rounded-sm bg-surface-subtle border border-border-subtle pl-9 pr-9 text-sm text-text-primary placeholder:text-text-muted focus:bg-surface focus:border-storm-green"
@@ -115,7 +153,10 @@ export function OrderQueuePane({
             {searchQuery ? (
               <button
                 type="button"
-                onClick={() => setSearchQuery('')}
+                onClick={() => {
+                  setSearchQuery('');
+                  setPage(1);
+                }}
                 aria-label="Clear queue search"
                 className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full inline-flex items-center justify-center text-text-muted hover:bg-surface hover:text-text-primary cursor-pointer"
               >
@@ -173,44 +214,65 @@ export function OrderQueuePane({
           })}
         </div>
 
-        {activeTab === 'PAID' ? (
+        {supportsQueueSort ? (
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border-subtle">
             <span className="text-xs font-semibold text-text-secondary">
-              Sort Paid / Queue
+              {activeTab === 'PAID' ? 'Sort Paid / Queue' : 'Sort In Progress'}
             </span>
-            <div
-              role="group"
-              aria-label="Sort Paid / Queue orders"
-              className="inline-flex items-center rounded-md bg-surface-subtle p-1 border border-border-subtle gap-1"
-            >
+            <div ref={sortMenuRef} className="relative">
               <button
                 type="button"
-                data-testid="paid-sort-oldest"
-                aria-pressed={paidSortOrder === 'oldest'}
-                onClick={() => setPaidSortOrder('oldest')}
-                className={[
-                  'min-h-[30px] px-2.5 rounded-sm text-xs font-semibold transition-colors duration-150 cursor-pointer',
-                  paidSortOrder === 'oldest'
-                    ? 'bg-storm-green text-text-inverse'
-                    : 'text-text-secondary hover:text-text-primary',
-                ].join(' ')}
+                data-testid="queue-sort-button"
+                aria-haspopup="menu"
+                aria-expanded={sortMenuOpen}
+                onClick={() => setSortMenuOpen((prev) => !prev)}
+                className="inline-flex items-center gap-2 min-h-[34px] px-3 rounded-md bg-surface border border-border-strong hover:bg-surface-subtle text-xs font-semibold text-text-primary transition-colors cursor-pointer"
               >
-                Oldest First (FIFO)
+                <ArrowUpDown className="w-3.5 h-3.5 text-accent-text" aria-hidden="true" />
+                <span>
+                  Sort: {sortOrder === 'oldest' ? 'Oldest First (FIFO)' : 'Newest First'}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 text-text-muted" aria-hidden="true" />
               </button>
-              <button
-                type="button"
-                data-testid="paid-sort-newest"
-                aria-pressed={paidSortOrder === 'newest'}
-                onClick={() => setPaidSortOrder('newest')}
-                className={[
-                  'min-h-[30px] px-2.5 rounded-sm text-xs font-semibold transition-colors duration-150 cursor-pointer',
-                  paidSortOrder === 'newest'
-                    ? 'bg-storm-green text-text-inverse'
-                    : 'text-text-secondary hover:text-text-primary',
-                ].join(' ')}
-              >
-                Newest First
-              </button>
+
+              {sortMenuOpen ? (
+                <div
+                  role="menu"
+                  aria-label="Queue sort order"
+                  className="absolute right-0 mt-1.5 z-40 w-48 rounded-md bg-elevated border border-border-subtle shadow-[var(--shadow-modal)] py-1 text-xs"
+                >
+                  {(
+                    [
+                      { value: 'oldest', label: 'Oldest First (FIFO)', testId: 'queue-sort-oldest' },
+                      { value: 'newest', label: 'Newest First', testId: 'queue-sort-newest' },
+                    ] as const
+                  ).map((option) => {
+                    const selected = sortOrder === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={selected}
+                        data-testid={option.testId}
+                        onClick={() => {
+                          setSortOrder(option.value);
+                          setPage(1);
+                          setSortMenuOpen(false);
+                        }}
+                        className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                          selected
+                            ? 'font-semibold text-accent-text bg-vivid-cyan-100/50'
+                            : 'font-medium text-text-primary hover:bg-surface-subtle'
+                        }`}
+                      >
+                        <span>{option.label}</span>
+                        {selected ? <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
             </div>
           </div>
         ) : null}
@@ -233,8 +295,9 @@ export function OrderQueuePane({
           onAction={normalizedQuery ? () => setSearchQuery('') : onStartWalkIn}
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {sortedOrders.map((order) => {
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {pagedOrders.items.map((order) => {
             const isSelected = order.id === selectedOrderId;
             const displayCode = order.receipt_lookup_code ?? order.slip_code;
             const itemCount = order.items.reduce((sum, item) => sum + item.quantity, 0);
@@ -307,11 +370,19 @@ export function OrderQueuePane({
                         <Clock className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                         {formatExpiryCountdown(order.expires_at, nowMs)}
                       </span>
-                    ) : order.order_status === 'PAID' ? (
+                    ) : order.order_status === 'PAID' || order.order_status === 'IN_PROGRESS' ? (
                       <span
-                        data-testid={`paid-entry-time-${order.id}`}
+                        data-testid={
+                          order.order_status === 'PAID'
+                            ? `paid-entry-time-${order.id}`
+                            : `in-progress-entry-time-${order.id}`
+                        }
                         className="inline-flex items-center gap-1 text-xs font-mono font-semibold text-text-secondary tabular-nums"
-                        title="Entered Paid / Queue (WIB)"
+                        title={
+                          order.order_status === 'PAID'
+                            ? 'Entered Paid / Queue (WIB)'
+                            : 'Entered In Progress (WIB)'
+                        }
                       >
                         <Clock className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                         Entered {formatWibTime(order.paid_at ?? order.created_at, true)} WIB
@@ -351,6 +422,16 @@ export function OrderQueuePane({
               </article>
             );
           })}
+          </div>
+          <Pagination
+            name="orders"
+            page={pagedOrders.page}
+            totalPages={pagedOrders.totalPages}
+            total={pagedOrders.total}
+            from={pagedOrders.from}
+            to={pagedOrders.to}
+            onPageChange={setPage}
+          />
         </div>
       )}
     </div>

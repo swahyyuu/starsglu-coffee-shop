@@ -547,6 +547,13 @@ export const deleteStaffResponseSchema = z.object({
 });
 export type DeleteStaffResponse = z.infer<typeof deleteStaffResponseSchema>;
 
+export const deleteCouponResponseSchema = z.object({
+  deleted: z.literal(true),
+  id: uuidSchema,
+  code: z.string().regex(COUPON_CODE_REGEX),
+});
+export type DeleteCouponResponse = z.infer<typeof deleteCouponResponseSchema>;
+
 // === Admin Dashboard & Sales ===
 export const revenueByCategoryItemSchema = z.object({
   category_name: z.string().min(1),

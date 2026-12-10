@@ -37,6 +37,7 @@ import {
 import { apiFetch } from '../../shared/apiClient';
 import {
   Button,
+  DisabledReasonTooltip,
   EmptyState,
   ErrorBanner,
   Modal,
@@ -1037,14 +1038,41 @@ export function AdminStaffPage() {
               >
                 Cancel
               </Button>
-              <Button
-                type="submit"
-                form="admin-edit-staff-form"
-                variant="primary"
-                loading={editSaving}
+              <DisabledReasonTooltip
+                disabled={
+                  !editFullName.trim() ||
+                  !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(editEmail.trim()) ||
+                  !PHONE_ID_REGEX.test(editPhone.trim())
+                }
+                reasons={[
+                  ...(!editFullName.trim() ? ['Full name is required'] : []),
+                  ...(!editEmail.trim()
+                    ? ['Email is required']
+                    : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(editEmail.trim())
+                      ? ['Email must be a valid email address']
+                      : []),
+                  ...(!editPhone.trim()
+                    ? ['Phone number is required']
+                    : !PHONE_ID_REGEX.test(editPhone.trim())
+                      ? ['Phone number must be a valid Indonesian number (08..., +628...)']
+                      : []),
+                ]}
+                testId="staff-edit-disabled-tooltip"
               >
-                Save Changes
-              </Button>
+                <Button
+                  type="submit"
+                  form="admin-edit-staff-form"
+                  variant="primary"
+                  disabled={
+                    !editFullName.trim() ||
+                    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(editEmail.trim()) ||
+                    !PHONE_ID_REGEX.test(editPhone.trim())
+                  }
+                  loading={editSaving}
+                >
+                  Save Changes
+                </Button>
+              </DisabledReasonTooltip>
             </>
           ) : undefined
         }
@@ -1070,6 +1098,11 @@ export function AdminStaffPage() {
               onChange={(e) => setEditFullName(e.target.value)}
               className="w-full h-[44px] px-3 rounded-sm border border-border-strong text-sm"
             />
+            {!editFullName.trim() ? (
+              <p className="mt-1 text-[11px] font-medium text-status-danger-text">
+                Full name is required.
+              </p>
+            ) : null}
           </div>
 
           <div>
@@ -1085,6 +1118,11 @@ export function AdminStaffPage() {
               onChange={(e) => setEditEmail(e.target.value)}
               className="w-full h-[44px] px-3 rounded-sm border border-border-strong text-sm"
             />
+            {!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(editEmail.trim()) ? (
+              <p className="mt-1 text-[11px] font-medium text-status-danger-text">
+                Enter a valid email address.
+              </p>
+            ) : null}
           </div>
 
           <div>
@@ -1100,6 +1138,11 @@ export function AdminStaffPage() {
               onChange={(e) => setEditPhone(e.target.value)}
               className="w-full h-[44px] px-3 rounded-sm border border-border-strong text-sm tabular-nums"
             />
+            {!PHONE_ID_REGEX.test(editPhone.trim()) ? (
+              <p className="mt-1 text-[11px] font-medium text-status-danger-text">
+                Use Indonesian mobile format (e.g. 081234567890 or +6281234567890).
+              </p>
+            ) : null}
           </div>
 
           <div>
@@ -1406,15 +1449,28 @@ export function AdminStaffPage() {
             <Button variant="secondary" onClick={handleCloseResetModal} disabled={resetting}>
               Cancel
             </Button>
-            <Button
-              type="submit"
-              form="admin-reset-pwd-form"
-              variant="primary"
+            <DisabledReasonTooltip
               disabled={!resetStrength.valid || !resetMatches}
-              loading={resetting}
+              reasons={[
+                ...(!resetStrength.valid
+                  ? [
+                      'Password must be at least 8 characters and include uppercase, lowercase, number, and symbol',
+                    ]
+                  : []),
+                ...(!resetMatches ? ['Retype New Password must match New Password'] : []),
+              ]}
+              testId="staff-reset-pwd-disabled-tooltip"
             >
-              Update Password
-            </Button>
+              <Button
+                type="submit"
+                form="admin-reset-pwd-form"
+                variant="primary"
+                disabled={!resetStrength.valid || !resetMatches}
+                loading={resetting}
+              >
+                Update Password
+              </Button>
+            </DisabledReasonTooltip>
           </>
         }
       >

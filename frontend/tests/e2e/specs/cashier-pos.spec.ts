@@ -330,26 +330,32 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     await expect(page.getByTestId('thermal-receipt')).toContainText('Take Away');
     await pos.closeThermalReceipt();
 
-    // V1.2 #10 + V1.4 #3: Paid / Queue shows Entered HH:MM:SS WIB timestamp on every card & supports Oldest First (FIFO) vs Newest First sort
+    // V1.2 #10 + V1.5 #5, #6, #7: Paid / Queue shows Entered HH:MM:SS WIB timestamp on every card,
+    // single-button sort dropdown (Oldest First (FIFO) / Newest First), and per-tab pagination
     await expect(page.locator('[data-testid^="paid-entry-time-"]').first()).toContainText(
       /Entered \d{2}:\d{2}:\d{2} WIB/,
     );
-    const sortOldestBtn = page.getByTestId('paid-sort-oldest');
-    const sortNewestBtn = page.getByTestId('paid-sort-newest');
-    await expect(sortOldestBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('orders-pagination-range')).toContainText(/Showing \d+–\d+ of \d+/);
+    await expect(page.getByTestId('orders-pagination-page')).toContainText(/Page 1 of \d+/);
+
+    const sortBtn = page.getByTestId('queue-sort-button');
+    await expect(sortBtn).toContainText('Sort: Oldest First (FIFO)');
     const paidCards = page.locator('[data-testid^="queue-order-card-"]');
     await expect(paidCards.first()).toContainText('Maya'); // earlier paidAt than Dina
     await expect(paidCards.nth(1)).toContainText('Dina');
 
-    await sortNewestBtn.click();
-    await expect(sortNewestBtn).toHaveAttribute('aria-pressed', 'true');
+    await sortBtn.click();
+    await expect(page.getByTestId('queue-sort-oldest')).toHaveAttribute('aria-checked', 'true');
+    await page.getByTestId('queue-sort-newest').click();
+    await expect(sortBtn).toContainText('Sort: Newest First');
     await expect(paidCards.first()).toContainText('Dina'); // latest paidAt first
     await expect(paidCards.nth(1)).toContainText('Maya');
     await expect(paidCards.first().locator('[data-testid^="paid-entry-time-"]')).toContainText(
       /Entered \d{2}:\d{2}:\d{2} WIB/,
     );
 
-    await sortOldestBtn.click();
+    await sortBtn.click();
+    await page.getByTestId('queue-sort-oldest').click();
     await expect(paidCards.first()).toContainText('Maya');
     await pos.selectOrderByCustomer('Dina');
 
@@ -358,8 +364,20 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     await expect(printBtn).toBeVisible();
     await expect(cancelBtn).toHaveCount(0);
 
-    // Advance lifecycle: PAID -> IN_PROGRESS -> READY -> COMPLETED
+    // Advance Dina to In Progress and verify V1.5 #7 (sort dropdown + Entered HH:MM:SS WIB parity + pagination)
     await pos.advanceStatus('Start Preparing');
+    await pos.selectQueueTab('In Progress');
+    await expect(page.getByTestId('queue-sort-button')).toContainText('Sort: Oldest First (FIFO)');
+    await expect(page.locator('[data-testid^="in-progress-entry-time-"]').first()).toContainText(
+      /Entered \d{2}:\d{2}:\d{2} WIB/,
+    );
+    await expect(page.getByTestId('orders-pagination-range')).toContainText(/Showing \d+–\d+ of \d+/);
+    await page.getByTestId('queue-sort-button').click();
+    await page.getByTestId('queue-sort-newest').click();
+    await expect(page.getByTestId('queue-sort-button')).toContainText('Sort: Newest First');
+    await pos.selectOrderByCustomer('Dina');
+
+    // Advance lifecycle: IN_PROGRESS -> READY -> COMPLETED
     await expect(page.getByTestId('receipt-payment-panel')).toContainText('In Progress');
     await expect(printBtn).toHaveCount(0);
     await expect(cancelBtn).toHaveCount(0);

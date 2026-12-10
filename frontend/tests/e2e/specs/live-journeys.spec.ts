@@ -177,17 +177,19 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await pos.closeThermalReceipt();
     await expect(cashierPage.getByText('Locked (Paid)')).toBeVisible();
 
-    // V1.2 #10 + V1.4 #3: Paid / Queue card displays Entered HH:MM:SS WIB timestamp + Oldest First / Newest First toggle
+    // V1.2 #10 + V1.5 #5, #7: Paid / Queue card displays Entered HH:MM:SS WIB + single-button sort dropdown
     await expect(
       cashierPage.locator('[data-testid^="paid-entry-time-"]').first(),
     ).toContainText(/Entered \d{2}:\d{2}:\d{2} WIB/);
-    await expect(cashierPage.getByTestId('paid-sort-oldest')).toHaveAttribute('aria-pressed', 'true');
-    await cashierPage.getByTestId('paid-sort-newest').click();
-    await expect(cashierPage.getByTestId('paid-sort-newest')).toHaveAttribute('aria-pressed', 'true');
+    await expect(cashierPage.getByTestId('queue-sort-button')).toContainText('Sort: Oldest First (FIFO)');
+    await cashierPage.getByTestId('queue-sort-button').click();
+    await cashierPage.getByTestId('queue-sort-newest').click();
+    await expect(cashierPage.getByTestId('queue-sort-button')).toContainText('Sort: Newest First');
     await expect(
       cashierPage.locator('[data-testid^="paid-entry-time-"]').first(),
     ).toContainText(/Entered \d{2}:\d{2}:\d{2} WIB/);
-    await cashierPage.getByTestId('paid-sort-oldest').click();
+    await cashierPage.getByTestId('queue-sort-button').click();
+    await cashierPage.getByTestId('queue-sort-oldest').click();
 
     // === Journey 4b: Same guest context refreshes /check-order while Cashier advances PAID -> COMPLETED ===
     await checkOrder.lookupCode('SGC-ZZZZZZ');
@@ -326,9 +328,8 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await page.keyboard.press('Escape');
     await expect(auditDialog).toBeHidden();
 
-    // Archive synthetic test product via mandatory confirmation modal (Item #23) so catalog stays clean
-    await productRow.getByRole('button', { name: `Archive ${createdProductName}` }).click();
-    await expect(page.getByTestId('archive-product-modal')).toBeVisible();
+    // Archive synthetic test product via ⋮ menu + mandatory confirmation modal so catalog stays clean
+    await admin.openProductArchiveModal(createdProductName);
     await page.getByRole('button', { name: 'Confirm Archive', exact: true }).click();
     await expect(productRow).toHaveCount(0);
 

@@ -14,6 +14,7 @@ import { Button, EmptyState, ErrorBanner, Skeleton, StatusPill } from '../../sha
 import { CustomerShell } from '../../shared/shells';
 import { useGuestCart, type AddCartItemInput, type GuestCartItem } from './cartStore';
 import { CustomerCartDrawer } from './CustomerCartDrawer';
+import { HeroAdCarousel } from './HeroAdCarousel';
 import { OutOfStockPromptModal } from './OutOfStockPromptModal';
 import { ProductDetailDrawer } from './ProductDetailDrawer';
 import { StickyCartBar } from './StickyCartBar';
@@ -451,6 +452,14 @@ export function MenuPage() {
       }
     >
       <div className="space-y-4">
+        <HeroAdCarousel
+          availableCategories={categories.map((c) => c.name)}
+          onSelectCategory={(cat) => {
+            setSelectedCategory(cat);
+            setCurrentPage(1);
+          }}
+        />
+
         <div className="flex items-baseline justify-between gap-2">
           <h1 className="font-display text-xl sm:text-2xl font-bold text-text-primary">
             StarsGlu Cafe Menu

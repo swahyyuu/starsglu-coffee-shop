@@ -5,7 +5,7 @@ import type {
   OptionSelectionType,
   ProductDto,
 } from '@starsglu/contracts';
-import { Button, ErrorBanner, Modal } from '../../shared/components';
+import { Button, DisabledReasonTooltip, ErrorBanner, Modal } from '../../shared/components';
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -271,6 +271,36 @@ export function ProductFormModal({
     });
   };
 
+  const trimmedName = name.trim();
+  const parsedPrice = Number.parseInt(priceIdr, 10);
+  const priceValid = Number.isSafeInteger(parsedPrice) && parsedPrice >= 1000;
+
+  const productDisabledReasons: string[] = [];
+  if (!trimmedName) {
+    productDisabledReasons.push('Product name is required');
+  }
+  if (!categoryId) {
+    productDisabledReasons.push('Category selection is required');
+  }
+  if (!priceValid) {
+    productDisabledReasons.push('Base price must be an integer >= Rp 1.000');
+  }
+  if (imageError) {
+    productDisabledReasons.push(imageError);
+  }
+  for (let idx = 0; idx < optionGroups.length; idx += 1) {
+    const group = optionGroups[idx]!;
+    const groupLabel = group.name.trim();
+    if (!groupLabel) {
+      productDisabledReasons.push(`Option group #${idx + 1} name is required`);
+    } else if (group.options.length === 0) {
+      productDisabledReasons.push(`Option group "${groupLabel}" needs at least one choice`);
+    } else if (group.options.some((opt) => !opt.name.trim())) {
+      productDisabledReasons.push(`All option choice labels in "${groupLabel}" are required`);
+    }
+  }
+  const canSubmitProduct = productDisabledReasons.length === 0;
+
   return (
     <Modal
       open={open}
@@ -283,9 +313,21 @@ export function ProductFormModal({
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button type="submit" form="admin-product-form" variant="primary" loading={saving}>
-            Save Product
-          </Button>
+          <DisabledReasonTooltip
+            disabled={!canSubmitProduct}
+            reasons={productDisabledReasons}
+            testId="product-save-disabled-tooltip"
+          >
+            <Button
+              type="submit"
+              form="admin-product-form"
+              variant="primary"
+              disabled={!canSubmitProduct}
+              loading={saving}
+            >
+              Save Product
+            </Button>
+          </DisabledReasonTooltip>
         </>
       }
     >

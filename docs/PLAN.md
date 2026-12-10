@@ -1174,3 +1174,18 @@ Locked V1.1 business rules shared across all Stage 2.5 batches:
 - [x] **#3.** Add `Oldest First (FIFO)` (default — `paid_at ASC, created_at ASC`) / `Newest First` (`paid_at DESC, created_at DESC`) sort selector inside Cashier POS `OrderQueuePane.tsx` `Paid / Queue` tab while preserving the `Entered HH:MM:SS WIB` badge on every `Paid / Queue` card.
 
 *(Verified Batch 2.5L: `shared`/`backend`/`frontend` typecheck + lint (`0` warnings) + build, unit (`24/24`), backend Vitest (`7/7` files, `48/48` tests), Playwright `@mock` (`50/50`), Playwright `@live` (`8/8`, `USE_MOCKS=false`), and incremental `/graphify` (`0` import cycles, `0` boundary violations). Stopped cleanly before Stage 3 DevOps.)*
+
+---
+
+## Stage 2.5 V1.5 — Enhancement Backlog (`#1–#7`)
+
+### Batch 2.5M — Landing Promo Carousel, Disabled Validation Tooltips, Coupon Delete + `⋮` Action Menus & Cashier Queue Sort/Pagination (`#1, #2, #3, #4, #5, #6, #7`)
+- [x] **#1.** Upgrade `MenuPage.tsx` hero into `HeroAdCarousel.tsx`: `4` curated café promo slides with local SVG/brand artwork, promo badge, headline, subtitle, optional category-filter CTA (no URL query-param pollution), `4.5s` (`4500ms`) auto-advance pausing on hover/focus-within/touch/drag (`prefers-reduced-motion` aware), `40px` touch/pointer swipe with wrap-around & drag-click suppression, Prev/Next buttons, `aria-current="true"` dots, Left/Right arrow keys, and `axe-core` WCAG 2.1 AA compliance.
+- [x] **#2.** Create reusable `DisabledReasonTooltip.tsx` (`role="tooltip"`, `aria-describedby` wrapper around disabled submit buttons) and apply to `StaffOnboardingModal.tsx` / `AdminStaffPage.tsx`, `AdminCouponsPage.tsx`, `ProductFormModal.tsx` / `AdminProductsPage.tsx`, and `AdminTablesPage.tsx` forms, dynamically listing exact unmet validation reasons on hover/focus plus concise inline hints for touched/invalid fields.
+- [x] **#3.** Add `009_coupon_audit_logs.sql` and `DELETE /api/v1/admin/coupons/:id` (`ADMIN` / `DEVELOPER` RBAC) across `coupons.routes.ts`, `coupons.service.ts`, MSW `handlers.ts`, and `AdminCouponsPage.tsx` with explicit `"Delete Coupon"` confirmation modal, preserving historical `orders.coupon_code_snapshot` and logging `COUPON_DELETED`.
+- [x] **#4.** Replace wide multi-button `Actions` columns in `AdminCouponsPage.tsx` and `AdminProductsPage.tsx` with reusable portal-positioned `RowActionMenu.tsx` three-dots (`⋮`) dropdown menu (`role="menu"`, Escape/outside-click/arrow-key navigation, zero table overflow clipping).
+- [x] **#5.** Consolidate `Oldest First (FIFO)` and `Newest First` on Cashier `Paid / Queue` (`OrderQueuePane.tsx`) into a single compact accessible dropdown button (`role="menu"` / `menuitemradio`, Escape/outside-click dismissal).
+- [x] **#6.** Add per-tab pagination (`Showing X–Y of Z`, `Page P of T`, `Previous` / `Next`, `5` order cards/page) across all 5 Cashier queue tabs (`Waiting Payment`, `Paid / Queue`, `In Progress`, `Ready`, `Completed Today`) in `OrderQueuePane.tsx`, resetting to page `1` on tab/search/sort changes while preserving live SSE updates.
+- [x] **#7.** Equip Cashier `In Progress` (`OrderQueuePane.tsx`) with the same single-button sort dropdown (`Oldest First` / `Newest First`) and `Entered HH:MM:SS WIB` seconds-precision timestamp badge as `Paid / Queue`.
+
+*(Verified Batch 2.5M: `shared`/`backend`/`frontend` typecheck + lint (`0` warnings) + build, unit (`24/24`), backend Vitest (`8/8` files, `49/49` tests), Playwright `@mock` (`52/52`), Playwright `@live` (`8/8`, `USE_MOCKS=false`), and incremental `/graphify` (`1006` nodes, `2522` edges, `27` communities, `0` directed cycles, `0` boundary violations). Stopped cleanly before Stage 3 DevOps.)*

@@ -9,7 +9,7 @@ import {
   type StaffUserDto,
 } from '@starsglu/contracts';
 import { apiFetch } from '../../shared/apiClient';
-import { Button, ErrorBanner, Modal } from '../../shared/components';
+import { Button, DisabledReasonTooltip, ErrorBanner, Modal } from '../../shared/components';
 
 export interface StaffOnboardingModalProps {
   open: boolean;
@@ -45,6 +45,7 @@ export function StaffOnboardingModal({
   const [role, setRole] = useState<StaffRole>('CASHIER');
   const [password, setPassword] = useState('');
   const [retypePassword, setRetypePassword] = useState('');
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [submittingStep1, setSubmittingStep1] = useState(false);
   const [step1Error, setStep1Error] = useState<string | null>(null);
 
@@ -74,6 +75,7 @@ export function StaffOnboardingModal({
     setPassword('');
     setRetypePassword('');
     setStep1Error(null);
+    setTouched({});
     setOtpCode('');
     setExpirySeconds(600);
     setResendCooldown(60);
@@ -94,11 +96,44 @@ export function StaffOnboardingModal({
   const passwordsMatch = password.length > 0 && password === retypePassword;
   const showMismatch = retypePassword.length > 0 && password !== retypePassword;
 
+  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const phoneValid = PHONE_ID_REGEX.test(phoneNumber.trim());
+  const usernameValid = USERNAME_REGEX.test(username.trim());
+  const fullNameValid = fullName.trim().length > 0;
+
+  const step1DisabledReasons: string[] = [];
+  if (!email.trim()) {
+    step1DisabledReasons.push('Email is required');
+  } else if (!emailValid) {
+    step1DisabledReasons.push('Email must be a valid email address');
+  }
+  if (!phoneNumber.trim()) {
+    step1DisabledReasons.push('Phone number is required');
+  } else if (!phoneValid) {
+    step1DisabledReasons.push('Phone number must be a valid Indonesian number (e.g. 081234567890)');
+  }
+  if (!username.trim()) {
+    step1DisabledReasons.push('Username is required');
+  } else if (!usernameValid) {
+    step1DisabledReasons.push('Username must be 3–50 letters, numbers, or underscores');
+  }
+  if (!fullNameValid) {
+    step1DisabledReasons.push('Full name is required');
+  }
+  if (!strength.valid) {
+    step1DisabledReasons.push(
+      'Password must be at least 8 characters and include uppercase, lowercase, number, and symbol',
+    );
+  }
+  if (!passwordsMatch) {
+    step1DisabledReasons.push('Retype Password must match Password');
+  }
+
   const canSubmitStep1 =
-    email.trim().length > 0 &&
-    fullName.trim().length > 0 &&
-    PHONE_ID_REGEX.test(phoneNumber.trim()) &&
-    USERNAME_REGEX.test(username.trim()) &&
+    emailValid &&
+    fullNameValid &&
+    phoneValid &&
+    usernameValid &&
     strength.valid &&
     passwordsMatch;
 
@@ -225,15 +260,21 @@ export function StaffOnboardingModal({
             <Button variant="secondary" onClick={onClose} disabled={submittingStep1}>
               Cancel
             </Button>
-            <Button
-              type="submit"
-              form="staff-step1-form"
-              variant="primary"
+            <DisabledReasonTooltip
               disabled={!canSubmitStep1}
-              loading={submittingStep1}
+              reasons={step1DisabledReasons}
+              testId="staff-create-disabled-tooltip"
             >
-              Create &amp; Send OTP
-            </Button>
+              <Button
+                type="submit"
+                form="staff-step1-form"
+                variant="primary"
+                disabled={!canSubmitStep1}
+                loading={submittingStep1}
+              >
+                Create &amp; Send OTP
+              </Button>
+            </DisabledReasonTooltip>
           </>
         ) : (
           <>
@@ -267,9 +308,15 @@ export function StaffOnboardingModal({
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                onBlur={() => setTouched((prev) => ({ ...prev, email: true }))}
                 placeholder="name@starsglu.id"
                 className="w-full h-[44px] px-3 rounded-sm border border-border-strong text-sm"
               />
+              {(touched.email || email.length > 0) && !emailValid ? (
+                <p className="mt-1 text-[11px] font-medium text-status-danger-text">
+                  Enter a valid email address (e.g. name@starsglu.id).
+                </p>
+              ) : null}
             </div>
 
             <div>
@@ -282,9 +329,15 @@ export function StaffOnboardingModal({
                 required
                 value={phoneNumber}
                 onChange={(e) => setPhoneNumber(e.target.value)}
+                onBlur={() => setTouched((prev) => ({ ...prev, phone: true }))}
                 placeholder="081234567890"
                 className="w-full h-[44px] px-3 rounded-sm border border-border-strong text-sm tabular-nums"
               />
+              {(touched.phone || phoneNumber.length > 0) && !phoneValid ? (
+                <p className="mt-1 text-[11px] font-medium text-status-danger-text">
+                  Use Indonesian format: 08..., +62..., or 62... (10–15 digits).
+                </p>
+              ) : null}
             </div>
 
             <div>
@@ -297,9 +350,15 @@ export function StaffOnboardingModal({
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
+                onBlur={() => setTouched((prev) => ({ ...prev, username: true }))}
                 placeholder="bima_pos"
                 className="w-full h-[44px] px-3 rounded-sm border border-border-strong text-sm"
               />
+              {(touched.username || username.length > 0) && !usernameValid ? (
+                <p className="mt-1 text-[11px] font-medium text-status-danger-text">
+                  3–50 characters using letters, numbers, or underscores only.
+                </p>
+              ) : null}
             </div>
 
             <div>
@@ -313,9 +372,15 @@ export function StaffOnboardingModal({
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
+                onBlur={() => setTouched((prev) => ({ ...prev, fullName: true }))}
                 placeholder="Bima Pratama"
                 className="w-full h-[44px] px-3 rounded-sm border border-border-strong text-sm"
               />
+              {touched.fullName && !fullNameValid ? (
+                <p className="mt-1 text-[11px] font-medium text-status-danger-text">
+                  Full name is required.
+                </p>
+              ) : null}
             </div>
 
             <div>
