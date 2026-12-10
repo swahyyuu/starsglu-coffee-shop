@@ -292,3 +292,18 @@
 - [x] **Item #5 (Cashier `Paid / Queue` Single-Button Sort Dropdown):** Consolidate `Oldest First (FIFO)` / `Newest First` into one compact accessible dropdown button in `OrderQueuePane.tsx`.
 - [x] **Item #6 (Cashier Queue Per-Tab Pagination):** Add pagination (`Showing X–Y of Z`, `Page P of T`, `Previous`/`Next`, `5` cards/page) across all 5 Cashier queue tabs (`Waiting Payment`, `Paid / Queue`, `In Progress`, `Ready`, `Completed Today`), resetting to page `1` on tab/search/sort changes while preserving SSE updates.
 - [x] **Item #7 (Cashier `In Progress` Sort & `HH:MM:SS WIB` Parity):** Equip `In Progress` in `OrderQueuePane.tsx` with the same single-button sort dropdown (`Oldest First` / `Newest First`) and `Entered HH:MM:SS WIB` timestamp badge as `Paid / Queue`. *(Verified Batch 2.5M: `24/24` unit tests, `8/8` backend Vitest files / `49/49` tests, `typecheck`/`lint` (`0` warnings)/`build` across `shared/`, `backend/`, `frontend/`, `52/52` Playwright `@mock`, `8/8` Playwright `@live` (`USE_MOCKS=false`), and incremental `/graphify` (`1006` nodes, `2522` edges, `27` communities, `0` directed cycles, `0` boundary violations).)*
+
+### Batch 2.5N — V1.5 Wave-2: Queue UX, Menu Autocomplete, Dashboard Tooltips, Sales Date & Persistent Admin Sidebar (`#1, #2, #5, #6, #7, #8, #13`)
+- [x] **Item #1 (Cashier Queue Sort Label Cleanup):** Remove `"FIFO"` from the sort button and dropdown options on `Paid / Queue` and `In Progress` tabs in `OrderQueuePane.tsx` (`Oldest First` / `Newest First`).
+- [x] **Item #2 (Cashier Queue 6-Item Pagination):** Update per-tab pagination page size from `5` to `6` orders per page across all 5 Cashier queue tabs in `OrderQueuePane.tsx`.
+- [x] **Item #5 (Admin Dashboard Clean KPI Row):** Remove secondary sub-caption/footer copy from `Net Shop Revenue` and all sibling KPI cards in the top row of `AdminDashboardPage.tsx`.
+- [x] **Item #6 (Admin Sales `Net Shop Revenue` `DD MMM YYYY` Date Format):** Format the date range inside `AdminSalesPage.tsx` `Net Shop Revenue` card from `YYYY-MM-DD` to `DD MMM YYYY` (e.g., `10 Dec 2026` WIB).
+- [x] **Item #7 (Customer Menu Search Autocomplete):** Add an accessible combobox/listbox autocomplete dropdown to `/menu` search (`MenuPage.tsx`) suggesting matching products (with category pill, formatted IDR price, and stock badge) and categories with keyboard & click support and zero URL pollution.
+- [x] **Item #8 (Admin Dashboard Informational Tooltips):** Add accessible hover & keyboard-focus informational tooltips (`role="tooltip"`, `aria-describedby`, info button trigger) to every KPI card, chart, and table in `AdminDashboardPage.tsx`.
+- [x] **Item #13 (Persistent Minimized Admin Sidebar):** Persist collapsed/minimized left sidebar state in `localStorage` (`starsglu_admin_sidebar_collapsed`) across `/admin/*` route changes and reloads in `AdminShell.tsx`. *(Verified Batch 2.5N: `25/25` unit tests, `8/8` backend Vitest files / `49/49` tests, `typecheck`/`lint` (`0` warnings)/`build` across `shared/`, `backend/`, `frontend/`, `54/54` Playwright `@mock`, `8/8` Playwright `@live` (`USE_MOCKS=false`), and scoped `/graphify` (`121` files, `999` nodes, `2858` edges, `33` communities, `0` directed cycles, `0` boundary violations).)*
+
+### Batch 2.5O — Queued V1.5 Wave-2 Backlog (`#3, #4, #9, #10, #11, #12`)
+- [ ] **Items #3, #4, #9, #10, #11, #12:** Queued V1.5 Wave-2 enhancement backlog pending after Batch 2.5N.
+
+### Batch 2.5P — Test Folder Consolidation *(Queued before Stage 3 — Task 1)*
+- [ ] **Test Folder Consolidation:** Consolidate test directory structure and runner wiring cleanly before Stage 3 (`US-15` / Task 15).

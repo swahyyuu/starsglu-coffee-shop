@@ -498,3 +498,20 @@ export function formatWibDateDisplay(date: Date = new Date()): string {
     year: 'numeric',
   }).format(date);
 }
+
+/** Formats a `YYYY-MM-DD` WIB calendar date as `10 Dec 2026` in `Asia/Jakarta`. */
+export function formatWibCalendarDate(isoDate: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) {
+    throw new RangeError('Invalid YYYY-MM-DD date passed to formatWibCalendarDate');
+  }
+  const date = new Date(`${isoDate}T00:00:00+07:00`);
+  if (Number.isNaN(date.getTime())) {
+    throw new RangeError('Invalid calendar date passed to formatWibCalendarDate');
+  }
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: WIB_TIME_ZONE,
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(date);
+}

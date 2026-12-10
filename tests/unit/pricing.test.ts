@@ -10,6 +10,7 @@ import {
   evaluateCouponEligibility,
   formatIdr,
   formatUniqueCodePadded,
+  formatWibCalendarDate,
   formatWibDateDisplay,
   formatWibDateKey,
   formatWibDateTime,
@@ -563,4 +564,10 @@ test('QRIS unique payment code (001-199) adds only to total_payable_idr without 
   assert.equal(formatUniqueCodePadded(7), '007');
   assert.equal(formatUniqueCodePadded(137), '137');
   assert.throws(() => calculateOrderTotals(50_000, 0, 'QR', false, 2_000, 200), RangeError);
+});
+
+test('formatWibCalendarDate formats ISO YYYY-MM-DD dates as DD MMM YYYY in WIB (Batch 2.5N #6)', () => {
+  assert.equal(formatWibCalendarDate('2026-12-10'), '10 Dec 2026');
+  assert.equal(formatWibCalendarDate('2026-01-05'), '05 Jan 2026');
+  assert.throws(() => formatWibCalendarDate('10-12-2026'), RangeError);
 });

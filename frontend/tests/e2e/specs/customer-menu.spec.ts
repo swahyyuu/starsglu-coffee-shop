@@ -380,4 +380,61 @@ test.describe('Customer Storefront, Sticky QR Menu & 2-Hour Cart (@mock)', () =>
     await expect(page.getByRole('tab', { name: 'Pastries' })).toHaveAttribute('aria-selected', 'true');
     await expect(page).toHaveURL(/\/menu$/);
   });
+
+  test('@mock Batch 2.5N #7: /menu search autocomplete suggests matching products & categories via keyboard and click without URL pollution', async ({
+    page,
+  }) => {
+    const menu = new MenuPagePom(page);
+    await menu.goto();
+    await resetMockState(page);
+    await menu.goto();
+
+    const searchBox = page.getByRole('combobox', { name: 'Search menu' });
+    await expect(searchBox).toHaveAttribute('aria-expanded', 'false');
+
+    // Typing "Cof" suggests matching Coffee category + products; Escape closes dropdown
+    await searchBox.fill('Cof');
+    const listbox = page.getByTestId('menu-search-autocomplete');
+    await expect(listbox).toBeVisible();
+    await expect(searchBox).toHaveAttribute('aria-expanded', 'true');
+    await expect(listbox.getByTestId('menu-autocomplete-category-Coffee')).toContainText('Category');
+    await expect(listbox.getByTestId('menu-autocomplete-category-Coffee')).toContainText('Coffee');
+    await searchBox.press('Escape');
+    await expect(listbox).toBeHidden();
+    await expect(searchBox).toHaveAttribute('aria-expanded', 'false');
+
+    // Keyboard ArrowDown + Enter selects Category suggestion and applies filter cleanly
+    await searchBox.fill('Past');
+    await expect(listbox).toBeVisible();
+    await searchBox.press('ArrowDown');
+    await expect(listbox.getByTestId('menu-autocomplete-category-Pastries')).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await searchBox.press('Enter');
+    await expect(listbox).toBeHidden();
+    await expect(page.getByRole('tab', { name: 'Pastries' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page).toHaveURL(/\/menu$/);
+
+    // Typing "Matcha" shows product suggestion with category pill, IDR price, and stock badge; clicking opens ProductDetailDrawer
+    await searchBox.fill('Matcha');
+    await expect(listbox).toBeVisible();
+    const matchaOption = listbox.locator('[role="option"]').filter({ hasText: 'Matcha Latte' }).first();
+    await expect(matchaOption).toContainText('Non-Coffee');
+    await expect(matchaOption).toContainText('Rp 34.000');
+    await expect(matchaOption).toContainText('In Stock');
+    await matchaOption.click();
+
+    await expect(listbox).toBeHidden();
+    await expect(page.getByRole('dialog')).toContainText('Matcha Latte');
+    await expect(page).toHaveURL(/\/menu$/);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+
+    // Outside click closes open autocomplete dropdown
+    await searchBox.fill('Latte');
+    await expect(listbox).toBeVisible();
+    await page.getByRole('heading', { name: 'StarsGlu Cafe Menu' }).click();
+    await expect(listbox).toBeHidden();
+  });
 });

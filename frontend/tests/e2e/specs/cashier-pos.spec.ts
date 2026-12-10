@@ -330,8 +330,7 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     await expect(page.getByTestId('thermal-receipt')).toContainText('Take Away');
     await pos.closeThermalReceipt();
 
-    // V1.2 #10 + V1.5 #5, #6, #7: Paid / Queue shows Entered HH:MM:SS WIB timestamp on every card,
-    // single-button sort dropdown (Oldest First (FIFO) / Newest First), and per-tab pagination
+    // Batch 2.5N #1 & #2: Sort labels have no "FIFO" and queue paginates 6 orders per page
     await expect(page.locator('[data-testid^="paid-entry-time-"]').first()).toContainText(
       /Entered \d{2}:\d{2}:\d{2} WIB/,
     );
@@ -339,13 +338,16 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     await expect(page.getByTestId('orders-pagination-page')).toContainText(/Page 1 of \d+/);
 
     const sortBtn = page.getByTestId('queue-sort-button');
-    await expect(sortBtn).toContainText('Sort: Oldest First (FIFO)');
+    await expect(sortBtn).toContainText('Sort: Oldest First');
+    await expect(sortBtn).not.toContainText('FIFO');
     const paidCards = page.locator('[data-testid^="queue-order-card-"]');
     await expect(paidCards.first()).toContainText('Maya'); // earlier paidAt than Dina
     await expect(paidCards.nth(1)).toContainText('Dina');
 
     await sortBtn.click();
+    await expect(page.getByTestId('queue-sort-oldest')).toHaveText('Oldest First');
     await expect(page.getByTestId('queue-sort-oldest')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('queue-sort-newest')).toHaveText('Newest First');
     await page.getByTestId('queue-sort-newest').click();
     await expect(sortBtn).toContainText('Sort: Newest First');
     await expect(paidCards.first()).toContainText('Dina'); // latest paidAt first
@@ -364,15 +366,17 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     await expect(printBtn).toBeVisible();
     await expect(cancelBtn).toHaveCount(0);
 
-    // Advance Dina to In Progress and verify V1.5 #7 (sort dropdown + Entered HH:MM:SS WIB parity + pagination)
+    // Advance Dina to In Progress and verify Batch 2.5N #1 (no "FIFO" on In Progress sort dropdown + Entered HH:MM:SS WIB parity)
     await pos.advanceStatus('Start Preparing');
     await pos.selectQueueTab('In Progress');
-    await expect(page.getByTestId('queue-sort-button')).toContainText('Sort: Oldest First (FIFO)');
+    await expect(page.getByTestId('queue-sort-button')).toContainText('Sort: Oldest First');
+    await expect(page.getByTestId('queue-sort-button')).not.toContainText('FIFO');
     await expect(page.locator('[data-testid^="in-progress-entry-time-"]').first()).toContainText(
       /Entered \d{2}:\d{2}:\d{2} WIB/,
     );
     await expect(page.getByTestId('orders-pagination-range')).toContainText(/Showing \d+–\d+ of \d+/);
     await page.getByTestId('queue-sort-button').click();
+    await expect(page.getByTestId('queue-sort-oldest')).toHaveText('Oldest First');
     await page.getByTestId('queue-sort-newest').click();
     await expect(page.getByTestId('queue-sort-button')).toContainText('Sort: Newest First');
     await pos.selectOrderByCustomer('Dina');
@@ -421,6 +425,37 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     });
     await expect(page.getByText(/Reconnecting live queue\.\.\./i)).toBeVisible();
     await expect(page.getByText('Live SSE')).toBeVisible({ timeout: 5000 });
+
+    // Batch 2.5N #2: Verify 6-order pagination across Cashier queue tabs (seed enough walk-ins so Waiting Payment > 6)
+    await page.evaluate(async () => {
+      for (let i = 1; i <= 7; i += 1) {
+        await fetch('/api/v1/cashier/orders/walk-in', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            table_code: 'TAKE_AWAY',
+            customer_name: `QueuePageGuest-${i}`,
+            payment_method: 'CASH',
+            items: [
+              {
+                product_id: '22222222-2222-4222-8222-222222222205',
+                option_ids: [],
+                quantity: 1,
+                optional_request: null,
+              },
+            ],
+          }),
+        });
+      }
+    });
+    await pos.selectQueueTab('Waiting Payment');
+    await expect(page.getByTestId('orders-pagination-range')).toContainText('Showing 1–6 of 7');
+    await expect(page.getByTestId('orders-pagination-page')).toContainText('Page 1 of 2');
+    await expect(page.locator('[data-testid^="queue-order-card-"]')).toHaveCount(6);
+    await page.getByTestId('orders-pagination').getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(page.getByTestId('orders-pagination-range')).toContainText('Showing 7–7 of 7');
+    await expect(page.getByTestId('orders-pagination-page')).toContainText('Page 2 of 2');
+    await expect(page.locator('[data-testid^="queue-order-card-"]')).toHaveCount(1);
   });
 
   test('@mock WCAG 2.1 AA axe-core check on /login and /cashier/orders has 0 critical/serious violations', async ({

@@ -5,7 +5,7 @@ import { Button, EmptyState, Pagination, Skeleton, StatusPill } from '../../shar
 import { formatDestination } from '../../shared/destination';
 import { paginate } from '../../shared/pagination';
 
-const QUEUE_PAGE_SIZE = 5;
+const QUEUE_PAGE_SIZE = 6;
 
 export type QueueTabStatus = 'WAITING_PAYMENT' | 'PAID' | 'IN_PROGRESS' | 'READY' | 'COMPLETED';
 
@@ -230,7 +230,7 @@ export function OrderQueuePane({
               >
                 <ArrowUpDown className="w-3.5 h-3.5 text-accent-text" aria-hidden="true" />
                 <span>
-                  Sort: {sortOrder === 'oldest' ? 'Oldest First (FIFO)' : 'Newest First'}
+                  Sort: {sortOrder === 'oldest' ? 'Oldest First' : 'Newest First'}
                 </span>
                 <ChevronDown className="w-3.5 h-3.5 text-text-muted" aria-hidden="true" />
               </button>
@@ -243,7 +243,7 @@ export function OrderQueuePane({
                 >
                   {(
                     [
-                      { value: 'oldest', label: 'Oldest First (FIFO)', testId: 'queue-sort-oldest' },
+                      { value: 'oldest', label: 'Oldest First', testId: 'queue-sort-oldest' },
                       { value: 'newest', label: 'Newest First', testId: 'queue-sort-newest' },
                     ] as const
                   ).map((option) => {

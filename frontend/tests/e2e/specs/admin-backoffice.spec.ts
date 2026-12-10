@@ -38,7 +38,7 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await admin.expectDashboardChartsRendered();
     await admin.expectRoundingCategoryRow('dashboard-revenue-by-category');
 
-    // Items #3, #8, #26 & V1.2 #3, #4: Uniform Rounding Nominal KPI card design, distinct PB1 Tax card, and Recent Orders strictly COMPLETED/CANCELLED
+    // Items #3, #8, #26, V1.2 #3, #4 & Batch 2.5N #5, #8: Clean KPI cards without secondary footer copy + accessible tooltips on KPIs, charts & tables
     await expect(page.getByTestId('kpi-total-revenue')).toHaveClass(/bg-gradient-brand-card/);
     await expect(page.getByTestId('kpi-rounding-nominal')).toHaveClass(/bg-gradient-brand-card/);
     await expect(page.getByTestId('kpi-total-products')).toHaveClass(/bg-gradient-brand-card/);
@@ -47,7 +47,37 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await expect(page.getByTestId('kpi-pb1-tax')).toHaveClass(/bg-status-warning-bg/);
     await expect(page.getByTestId('kpi-rounding-nominal')).toContainText('Rp');
     await expect(page.getByTestId('kpi-pb1-tax')).toContainText('11% PB1 Tax Collected');
-    await expect(page.getByTestId('kpi-pb1-tax')).toContainText('Government Tax Payable (11% PB1)');
+    await expect(page.getByTestId('kpi-total-revenue')).not.toContainText('Excl. 11% PB1');
+    await expect(page.getByTestId('kpi-pb1-tax')).not.toContainText('Government Tax Payable');
+    await expect(page.getByTestId('kpi-rounding-nominal')).not.toContainText('Standalone Cash Rp 500 surplus');
+    await expect(page.getByTestId('kpi-total-products')).not.toContainText('Active non-archived menu items');
+    await expect(page.getByTestId('kpi-completed-orders')).not.toContainText('All-time paid & settled orders');
+
+    // Batch 2.5N #8: Hover & keyboard focus tooltips on every KPI card, chart, and table
+    const dashboardTooltipPairs = [
+      ['info-trigger-kpi-total-revenue', 'tooltip-kpi-total-revenue', 'Net Product Sales + Service Charge'],
+      ['info-trigger-kpi-pb1-tax', 'tooltip-kpi-pb1-tax', 'Government Tax Payable (11% PB1)'],
+      ['info-trigger-kpi-rounding-nominal', 'tooltip-kpi-rounding-nominal', 'Rp 500 round-up'],
+      ['info-trigger-kpi-total-products', 'tooltip-kpi-total-products', 'non-archived menu items'],
+      ['info-trigger-kpi-completed-orders', 'tooltip-kpi-completed-orders', 'All-time count of paid and settled orders'],
+      ['info-trigger-chart-sales-revenue', 'tooltip-chart-sales-revenue', 'Asia/Jakarta (WIB, UTC+7)'],
+      ['info-trigger-chart-revenue-by-category', 'tooltip-chart-revenue-by-category', 'Share of Net Shop Revenue'],
+      ['info-trigger-table-recent-orders', 'tooltip-table-recent-orders', 'COMPLETED or CANCELLED'],
+      ['info-trigger-table-top-products', 'tooltip-table-top-products', 'Top 5 menu items ranked'],
+    ] as const;
+    for (const [triggerId, tooltipId, expectedText] of dashboardTooltipPairs) {
+      const trigger = page.getByTestId(triggerId);
+      await trigger.focus();
+      const tip = page.getByTestId(tooltipId);
+      await expect(tip).toBeVisible();
+      await expect(tip).toHaveAttribute('role', 'tooltip');
+      await expect(tip).toContainText(expectedText);
+      const describedBy = await trigger.getAttribute('aria-describedby');
+      expect(describedBy).toBeTruthy();
+      await page.keyboard.press('Escape');
+      await expect(tip).toBeHidden();
+    }
+
     await expect(page.getByTestId('dashboard-revenue-by-category')).toContainText('Rounding Nominal');
     await expect(page.getByTestId('dashboard-revenue-by-category')).toContainText('Service Charge');
     await expect(page.getByTestId('service-charge-setting-card')).toHaveCount(0);
@@ -90,9 +120,23 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await admin.expectDashboardLoaded();
     await expect(page.getByTestId('surface-switcher-to-cashier')).toHaveCount(0);
 
-    // Navigate to Products, toggle stock, create a product, and inspect Audit History drawer
-    await admin.navigateSidebar('Products');
-    await expect(page).toHaveURL(/\/admin\/products/);
+    // Batch 2.5N #13: Minimized Admin sidebar persists across route navigation and reload (desktop)
+    const collapseBtn = page.getByRole('button', { name: 'Collapse sidebar', exact: true });
+    if (await collapseBtn.isVisible().catch(() => false)) {
+      await collapseBtn.click();
+      const sidebar = page.getByRole('complementary', { name: 'Admin sidebar' });
+      await expect(sidebar).toHaveAttribute('data-collapsed', 'true');
+      await admin.navigateSidebar('Products');
+      await expect(page).toHaveURL(/\/admin\/products/);
+      await expect(sidebar).toHaveAttribute('data-collapsed', 'true');
+      await page.reload();
+      await expect(sidebar).toHaveAttribute('data-collapsed', 'true');
+      await page.getByRole('button', { name: 'Expand sidebar', exact: true }).click();
+      await expect(sidebar).toHaveAttribute('data-collapsed', 'false');
+    } else {
+      await admin.navigateSidebar('Products');
+      await expect(page).toHaveURL(/\/admin\/products/);
+    }
 
     // Batch 2.5K #7: Admin Products pagination (8 per page -> 12 seeded products across 2 pages)
     await expect(page.getByTestId('products-pagination-range')).toHaveText('Showing 1–8 of 12');
@@ -344,12 +388,14 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await loginAsAdmin(page);
     await admin.expectDashboardLoaded();
 
-    // Journey 6: /admin/sales (Items #2, #3, #6, #7, #11, #14)
+    // Journey 6: /admin/sales (Items #2, #3, #6, #7, #11, #14 & Batch 2.5N #6)
     await admin.navigateSidebar('Sales');
     await expect(page).toHaveURL(/\/admin\/sales/);
     await expect(page.getByLabel('Filter by coupon code')).toHaveCount(0); // Item #7: top-right search box removed
     await expect(page.getByTestId('sales-rounding-kpi')).toHaveClass(/bg-gradient-brand-card/);
     await expect(page.getByTestId('sales-total-revenue-kpi')).toHaveClass(/bg-gradient-brand-card/);
+    await expect(page.getByTestId('sales-net-revenue-period-range')).toContainText(/\d{2} [A-Za-z]{3,4} \d{4}/);
+    await expect(page.getByTestId('sales-net-revenue-period-range')).not.toContainText(/\d{4}-\d{2}-\d{2}/);
     await expect(page.getByTestId('sales-tax-payable-card')).not.toHaveClass(/bg-gradient-brand-card/);
     await expect(page.getByTestId('sales-tax-payable-card')).toHaveClass(/bg-status-warning-bg/);
     await expect(page.getByTestId('sales-rounding-kpi')).toBeVisible();

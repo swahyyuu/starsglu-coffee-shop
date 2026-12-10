@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import {
   formatIdr,
+  formatWibCalendarDate,
   formatWibDateKey,
   formatWibDateTime,
   SALES_EXPORT_FORMAT_FILTER_LABELS,
@@ -386,8 +387,15 @@ export function AdminSalesPage() {
                 <p className="font-display text-2xl font-bold text-white tabular-nums">
                   {formatIdr(summary.net_shop_revenue_idr)}
                 </p>
-                <p className="mt-1 text-xs text-vivid-cyan-100 tabular-nums">
-                  WIB {summary.date_from_wib} → {summary.date_to_wib} (excl. 11% PB1)
+                <p
+                  data-testid="sales-net-revenue-period-range"
+                  className="mt-1 text-xs text-vivid-cyan-100 tabular-nums"
+                >
+                  WIB{' '}
+                  {summary.date_from_wib === summary.date_to_wib
+                    ? formatWibCalendarDate(summary.date_from_wib)
+                    : `${formatWibCalendarDate(summary.date_from_wib)} → ${formatWibCalendarDate(summary.date_to_wib)}`}{' '}
+                  (excl. 11% PB1)
                 </p>
               </div>
             </article>

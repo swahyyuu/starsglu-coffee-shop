@@ -1189,3 +1189,24 @@ Locked V1.1 business rules shared across all Stage 2.5 batches:
 - [x] **#7.** Equip Cashier `In Progress` (`OrderQueuePane.tsx`) with the same single-button sort dropdown (`Oldest First` / `Newest First`) and `Entered HH:MM:SS WIB` seconds-precision timestamp badge as `Paid / Queue`.
 
 *(Verified Batch 2.5M: `shared`/`backend`/`frontend` typecheck + lint (`0` warnings) + build, unit (`24/24`), backend Vitest (`8/8` files, `49/49` tests), Playwright `@mock` (`52/52`), Playwright `@live` (`8/8`, `USE_MOCKS=false`), and incremental `/graphify` (`1006` nodes, `2522` edges, `27` communities, `0` directed cycles, `0` boundary violations). Stopped cleanly before Stage 3 DevOps.)*
+
+---
+
+## Stage 2.5 V1.5 Wave-2 — Enhancement Backlog (`#1–#13`)
+
+### Batch 2.5N — Cashier Queue UX, Menu Autocomplete, Dashboard Tooltips, Sales Date Format & Persistent Admin Sidebar (`#1, #2, #5, #6, #7, #8, #13`)
+- [x] **#1.** Remove `"FIFO"` from the sort button and dropdown options on both `Paid / Queue` and `In Progress` tabs in `OrderQueuePane.tsx` so labels read `Oldest First` and `Newest First`.
+- [x] **#2.** Update per-tab pagination page size from `5` to `6` orders per page across all 5 Cashier queue tabs (`Waiting Payment`, `Paid / Queue`, `In Progress`, `Ready`, `Completed Today`) in `OrderQueuePane.tsx`.
+- [x] **#5.** Remove secondary sub-caption/footer copy (e.g., `"All-time & settled orders"`) from `Net Shop Revenue` and all sibling KPI cards in the top KPI row on `AdminDashboardPage.tsx`.
+- [x] **#6.** Format the WIB date range inside the `Net Shop Revenue` KPI card on `AdminSalesPage.tsx` from ISO `YYYY-MM-DD` to `DD MMM YYYY` style (e.g., `10 Dec 2026`).
+- [x] **#7.** Add an accessible autocomplete dropdown (`role="combobox"`, `aria-expanded`, `aria-controls`, `role="listbox"`, `role="option"`, `ArrowDown`/`ArrowUp`/`Enter`/`Escape`, outside-click close) to the `/menu` search input in `MenuPage.tsx` suggesting matching products (name, category pill, formatted IDR price, stock badge) and matching categories without polluting the browser URL with transient search params.
+- [x] **#8.** Add accessible hover & keyboard-focus informational tooltips (`role="tooltip"`, `aria-describedby`, keyboard-focusable info trigger button) to every KPI card, every chart, and every table on `AdminDashboardPage.tsx`, explaining metric formulas, WIB time windows, or table inclusion/ranking rules.
+- [x] **#13.** Persist the Admin left sidebar collapsed/minimized state in `localStorage` (`starsglu_admin_sidebar_collapsed`) in `AdminShell.tsx` so navigating across `/admin/*` routes and reloading preserves the minimized sidebar until explicitly expanded.
+
+*(Verified Batch 2.5N: `shared`/`backend`/`frontend` typecheck + lint (`0` warnings) + build, unit (`25/25`), backend Vitest (`8/8` files, `49/49` tests), Playwright `@mock` (`54/54`), Playwright `@live` (`8/8`, `USE_MOCKS=false`), and scoped `/graphify` (`121` files, `999` nodes, `2858` edges, `33` communities, `0` directed cycles, `0` boundary violations). Stopped cleanly before Batch 2.5O.)*
+
+### Batch 2.5O — Queued V1.5 Wave-2 Backlog (`#3, #4, #9, #10, #11, #12`)
+- [ ] **#3, #4, #9, #10, #11, #12.** Queued V1.5 Wave-2 enhancement backlog pending execution after Batch 2.5N.
+
+### Batch 2.5P — Test Folder Consolidation *(Queued before Stage 3 — Task 1)*
+- [ ] Consolidate unit, backend integration, and E2E test directories cleanly before Stage 3 (`Task 15`).

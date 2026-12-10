@@ -19,6 +19,16 @@ import {
 import type { StaffRole } from '@starsglu/contracts';
 import { BrandMark } from '../components/BrandMark';
 
+const ADMIN_SIDEBAR_STORAGE_KEY = 'starsglu_admin_sidebar_collapsed';
+
+function readInitialSidebarCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(ADMIN_SIDEBAR_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
 export interface AdminNavItem {
   to: string;
   label: string;
@@ -53,8 +63,16 @@ export function AdminShell({
   children,
 }: AdminShellProps) {
   const isDeveloper = staffRole === 'DEVELOPER';
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState<boolean>(readInitialSidebarCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(ADMIN_SIDEBAR_STORAGE_KEY, String(collapsed));
+    } catch {
+      // Ignore storage failures in restricted contexts
+    }
+  }, [collapsed]);
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const drawerRef = useRef<HTMLDivElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -110,6 +128,7 @@ export function AdminShell({
           to={to}
           onClick={onNavigate}
           title={isCollapsed ? label : undefined}
+          aria-label={isCollapsed ? label : undefined}
           className={({ isActive }) =>
             [
               'group flex items-center gap-3 min-h-[42px] px-3 rounded-lg text-sm font-medium transition-colors duration-150',
@@ -149,6 +168,7 @@ export function AdminShell({
       {/* Desktop & Tablet Sidebar */}
       <aside
         aria-label="Admin sidebar"
+        data-collapsed={collapsed ? 'true' : 'false'}
         className={[
           'hidden md:flex flex-col shrink-0 bg-surface border-r border-border-subtle sticky top-0 h-screen transition-[width] duration-150',
           collapsed
@@ -204,6 +224,7 @@ export function AdminShell({
             <Link
               to="/cashier/orders"
               title={collapsed ? 'Open Cashier POS' : undefined}
+              aria-label={collapsed ? 'Open Cashier POS' : undefined}
               className={`flex items-center gap-3 min-h-[40px] px-3 rounded-lg text-sm font-semibold text-accent-text hover:bg-vivid-cyan-100 transition-colors duration-150 ${
                 collapsed ? 'justify-center px-2' : ''
               }`}

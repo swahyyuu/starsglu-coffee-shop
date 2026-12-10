@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Plus, Search, ShoppingBag, X } from 'lucide-react';
 import {
@@ -22,6 +22,10 @@ import { StickyCartBar } from './StickyCartBar';
 type SortOrder = 'recommended' | 'price_asc' | 'price_desc';
 type TempTag = 'Hot' | 'Iced';
 
+type SearchSuggestion =
+  | { kind: 'category'; id: string; category: CategoryDto }
+  | { kind: 'product'; id: string; product: ProductDto };
+
 const MENU_PAGE_SIZE = 6;
 
 export function MenuPage() {
@@ -36,7 +40,12 @@ export function MenuPage() {
 
   const [categories, setCategories] = useState<CategoryDto[]>([]);
   const [products, setProducts] = useState<ProductDto[]>([]);
+  const [allProducts, setAllProducts] = useState<ProductDto[]>([]);
   const catalogByIdRef = useRef<Map<string, ProductDto>>(new Map());
+  const [autocompleteOpen, setAutocompleteOpen] = useState(false);
+  const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
+  const searchBoxContainerRef = useRef<HTMLDivElement | null>(null);
+  const autocompleteListboxId = useId();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -89,6 +98,13 @@ export function MenuPage() {
       for (const product of data.products) {
         catalogByIdRef.current.set(product.id, product);
       }
+      if (!debouncedQuery && selectedCategory === 'All' && !inStockOnly && !selectedTag) {
+        setAllProducts(data.products);
+      } else {
+        setAllProducts((prev) =>
+          prev.length > 0 ? prev : Array.from(catalogByIdRef.current.values()),
+        );
+      }
       const tableParam = new URLSearchParams(location.search).get('table')?.trim().toUpperCase();
       if (
         tableParam &&
@@ -106,6 +122,77 @@ export function MenuPage() {
   useEffect(() => {
     void fetchMenu();
   }, [fetchMenu]);
+
+  useEffect(() => {
+    if (!autocompleteOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (!searchBoxContainerRef.current?.contains(event.target as Node)) {
+        setAutocompleteOpen(false);
+        setActiveSuggestionIndex(-1);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => document.removeEventListener('mousedown', handlePointerDown);
+  }, [autocompleteOpen]);
+
+  const suggestions = useMemo<SearchSuggestion[]>(() => {
+    const q = searchInput.trim().toLowerCase();
+    if (!q) return [];
+    const sourceProducts = allProducts.length > 0 ? allProducts : products;
+    const matchedCategories = categories
+      .filter((cat) => cat.name.toLowerCase().includes(q))
+      .slice(0, 3)
+      .map(
+        (category): SearchSuggestion => ({
+          kind: 'category',
+          id: `cat-${category.id}`,
+          category,
+        }),
+      );
+    const matchedProducts = sourceProducts
+      .filter(
+        (p) =>
+          p.name.toLowerCase().includes(q) ||
+          (p.category_name ?? '').toLowerCase().includes(q) ||
+          p.description.toLowerCase().includes(q),
+      )
+      .slice(0, 6)
+      .map(
+        (product): SearchSuggestion => ({
+          kind: 'product',
+          id: `prod-${product.id}`,
+          product,
+        }),
+      );
+    return [...matchedCategories, ...matchedProducts];
+  }, [searchInput, categories, allProducts, products]);
+
+  const isAutocompleteVisible =
+    autocompleteOpen && searchInput.trim().length > 0 && suggestions.length > 0;
+  const activeSuggestionId =
+    isAutocompleteVisible && activeSuggestionIndex >= 0 && activeSuggestionIndex < suggestions.length
+      ? `${autocompleteListboxId}-${activeSuggestionIndex}`
+      : undefined;
+
+  const handleSelectSuggestion = (suggestion: SearchSuggestion) => {
+    setAutocompleteOpen(false);
+    setActiveSuggestionIndex(-1);
+    if (suggestion.kind === 'category') {
+      setSelectedCategory(suggestion.category.name);
+      setSearchInput('');
+      setDebouncedQuery('');
+      setCurrentPage(1);
+      return;
+    }
+    const product = suggestion.product;
+    setSearchInput(product.name);
+    setDebouncedQuery(product.name);
+    setSelectedCategory('All');
+    setCurrentPage(1);
+    setEditingCartItem(null);
+    setReturnToCartAfterEdit(false);
+    setActiveProduct(product);
+  };
 
   const productQtyMap = useMemo(() => {
     const counts = new Map<string, number>();
@@ -269,7 +356,7 @@ export function MenuPage() {
     >
       {/* Row 1: Search + Sort */}
       <div className="flex items-center gap-2">
-        <div className="relative flex-1 min-w-0">
+        <div ref={searchBoxContainerRef} className="relative flex-1 min-w-0">
           <Search
             className="w-4 h-4 text-text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
             strokeWidth={1.75}
@@ -277,11 +364,62 @@ export function MenuPage() {
           />
           <input
             type="search"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={isAutocompleteVisible}
+            aria-controls={isAutocompleteVisible ? autocompleteListboxId : undefined}
+            aria-activedescendant={activeSuggestionId}
             value={searchInput}
             maxLength={64}
+            onBlur={(e) => {
+              if (!searchBoxContainerRef.current?.contains(e.relatedTarget as Node | null)) {
+                setAutocompleteOpen(false);
+                setActiveSuggestionIndex(-1);
+              }
+            }}
             onChange={(e) => {
-              setSearchInput(e.target.value.slice(0, 64));
+              const next = e.target.value.slice(0, 64);
+              setSearchInput(next);
               setCurrentPage(1);
+              setActiveSuggestionIndex(-1);
+              setAutocompleteOpen(next.trim().length > 0);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowDown') {
+                if (suggestions.length === 0) return;
+                e.preventDefault();
+                if (!isAutocompleteVisible) {
+                  setAutocompleteOpen(true);
+                  setActiveSuggestionIndex(0);
+                } else {
+                  setActiveSuggestionIndex((prev) => (prev + 1) % suggestions.length);
+                }
+              } else if (e.key === 'ArrowUp') {
+                if (!isAutocompleteVisible || suggestions.length === 0) return;
+                e.preventDefault();
+                setActiveSuggestionIndex((prev) =>
+                  prev <= 0 ? suggestions.length - 1 : prev - 1,
+                );
+              } else if (e.key === 'Enter') {
+                if (
+                  isAutocompleteVisible &&
+                  activeSuggestionIndex >= 0 &&
+                  activeSuggestionIndex < suggestions.length
+                ) {
+                  e.preventDefault();
+                  const chosen = suggestions[activeSuggestionIndex];
+                  if (chosen) handleSelectSuggestion(chosen);
+                } else if (isAutocompleteVisible) {
+                  setAutocompleteOpen(false);
+                  setActiveSuggestionIndex(-1);
+                }
+              } else if (e.key === 'Escape') {
+                if (isAutocompleteVisible) {
+                  e.preventDefault();
+                  setAutocompleteOpen(false);
+                  setActiveSuggestionIndex(-1);
+                }
+              }
             }}
             placeholder="Search coffee, matcha, pastries..."
             aria-label="Search menu"
@@ -294,12 +432,93 @@ export function MenuPage() {
                 setSearchInput('');
                 setDebouncedQuery('');
                 setCurrentPage(1);
+                setAutocompleteOpen(false);
+                setActiveSuggestionIndex(-1);
               }}
               aria-label="Clear search"
               className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full inline-flex items-center justify-center text-text-muted hover:bg-surface hover:text-text-primary cursor-pointer"
             >
               <X className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
             </button>
+          ) : null}
+
+          {isAutocompleteVisible ? (
+            <ul
+              id={autocompleteListboxId}
+              role="listbox"
+              aria-label="Menu search suggestions"
+              data-testid="menu-search-autocomplete"
+              className="absolute left-0 right-0 mt-1.5 z-40 rounded-lg bg-elevated border border-border-subtle shadow-[var(--shadow-modal)] max-h-72 overflow-y-auto divide-y divide-border-subtle py-1"
+            >
+              {suggestions.map((suggestion, idx) => {
+                const isActive = idx === activeSuggestionIndex;
+                const optionId = `${autocompleteListboxId}-${idx}`;
+                if (suggestion.kind === 'category') {
+                  return (
+                    <li
+                      key={suggestion.id}
+                      id={optionId}
+                      role="option"
+                      aria-selected={isActive}
+                      data-testid={`menu-autocomplete-category-${suggestion.category.name}`}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onMouseMove={() => {
+                        if (activeSuggestionIndex !== idx) setActiveSuggestionIndex(idx);
+                      }}
+                      onClick={() => handleSelectSuggestion(suggestion)}
+                      className={`px-3.5 py-2.5 flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                        isActive ? 'bg-vivid-cyan-100/70' : 'hover:bg-surface-subtle'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="rounded-full bg-storm-green px-2 py-0.5 text-[11px] font-semibold text-white shrink-0">
+                          Category
+                        </span>
+                        <span className="text-sm font-semibold text-text-primary truncate">
+                          {suggestion.category.name}
+                        </span>
+                      </div>
+                      <span className="text-xs font-medium text-accent-text shrink-0">
+                        Filter category
+                      </span>
+                    </li>
+                  );
+                }
+                const { product } = suggestion;
+                return (
+                  <li
+                    key={suggestion.id}
+                    id={optionId}
+                    role="option"
+                    aria-selected={isActive}
+                    data-testid={`menu-autocomplete-product-${product.id}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onMouseMove={() => {
+                      if (activeSuggestionIndex !== idx) setActiveSuggestionIndex(idx);
+                    }}
+                    onClick={() => handleSelectSuggestion(suggestion)}
+                    className={`px-3.5 py-2.5 flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                      isActive ? 'bg-vivid-cyan-100/70' : 'hover:bg-surface-subtle'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-sm font-semibold text-text-primary truncate">
+                        {product.name}
+                      </span>
+                      <span className="rounded-full bg-surface-subtle border border-border-subtle px-2 py-0.5 text-[11px] font-medium text-text-secondary shrink-0">
+                        {product.category_name ?? 'Menu'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <StatusPill status={product.is_available ? 'In Stock' : 'Sold Out'} />
+                      <span className="text-xs font-bold text-text-primary tabular-nums">
+                        {formatIdr(product.price_idr)}
+                      </span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
           ) : null}
         </div>
 

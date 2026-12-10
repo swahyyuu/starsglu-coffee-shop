@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowUpRight,
   Coffee,
   Coins,
+  Info,
   Landmark,
   PackageCheck,
   ReceiptText,
@@ -53,6 +54,72 @@ function formatCompactIdrAxis(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
   if (value >= 1_000) return `${Math.round(value / 1_000)}K`;
   return String(value);
+}
+
+function DashboardInfoTooltip({
+  label,
+  description,
+  tone = 'light',
+  align = 'left',
+  testId,
+  triggerTestId,
+}: {
+  label: string;
+  description: string;
+  tone?: 'dark' | 'light';
+  align?: 'left' | 'right' | 'center';
+  testId: string;
+  triggerTestId: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const tooltipId = useId();
+  const alignClasses =
+    align === 'right'
+      ? 'right-0'
+      : align === 'center'
+        ? 'left-1/2 -translate-x-1/2'
+        : 'left-0';
+
+  const triggerToneClasses =
+    tone === 'dark'
+      ? 'text-vivid-cyan-100 hover:bg-white/15 focus-visible:ring-vivid-cyan'
+      : 'text-text-secondary hover:bg-surface-subtle hover:text-text-primary focus-visible:ring-accent-text';
+
+  return (
+    <span className="relative inline-flex shrink-0">
+      <button
+        type="button"
+        aria-label={label}
+        aria-expanded={open}
+        aria-describedby={open ? tooltipId : undefined}
+        data-testid={triggerTestId}
+        onMouseEnter={() => setOpen(true)}
+        onMouseLeave={() => setOpen(false)}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onClick={() => setOpen((prev) => !prev)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.stopPropagation();
+            setOpen(false);
+          }
+        }}
+        className={`w-6 h-6 rounded-full inline-flex items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 cursor-pointer ${triggerToneClasses}`}
+      >
+        <Info className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
+      </button>
+      {open ? (
+        <span
+          id={tooltipId}
+          role="tooltip"
+          data-testid={testId}
+          className={`absolute top-full mt-2 ${alignClasses} z-50 w-64 rounded-lg bg-storm-green text-white border border-vivid-cyan/40 shadow-[var(--shadow-modal)] px-3 py-2 text-xs font-normal leading-relaxed text-left pointer-events-none`}
+        >
+          {description}
+        </span>
+      ) : null}
+    </span>
+  );
 }
 
 interface BarTooltipPayloadItem {
@@ -219,19 +286,26 @@ export function AdminDashboardPage() {
               className="min-h-[104px] rounded-md bg-gradient-brand-card text-text-inverse p-4 flex flex-col justify-between border border-storm-green"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-vivid-cyan-200">
-                  Net Shop Revenue
-                </span>
-                <span className="w-8 h-8 rounded-full bg-vivid-cyan text-text-on-cyan flex items-center justify-center">
+                <div className="flex items-center gap-1 min-w-0">
+                  <span className="text-xs font-semibold text-vivid-cyan-200">
+                    Net Shop Revenue
+                  </span>
+                  <DashboardInfoTooltip
+                    label="Info: Net Shop Revenue"
+                    description={`Net Product Sales + Service Charge (${formatIdr(data.total_service_charge_idr)}) + Cash Dibuletin Rounding for settled orders in the selected WIB window. Excludes 11% PB1 Tax and QRIS unique payment codes.`}
+                    tone="dark"
+                    align="left"
+                    triggerTestId="info-trigger-kpi-total-revenue"
+                    testId="tooltip-kpi-total-revenue"
+                  />
+                </div>
+                <span className="w-8 h-8 rounded-full bg-vivid-cyan text-text-on-cyan flex items-center justify-center shrink-0">
                   <TrendingUp className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                 </span>
               </div>
               <div>
                 <p className="kpi-value font-display text-[24px] font-bold tracking-tight text-white leading-tight">
                   {formatIdr(data.net_shop_revenue_idr)}
-                </p>
-                <p className="mt-1 text-xs text-vivid-cyan-100 tabular-nums">
-                  Excl. 11% PB1 &amp; QRIS Codes · Service {formatIdr(data.total_service_charge_idr)}
                 </p>
               </div>
             </article>
@@ -241,10 +315,20 @@ export function AdminDashboardPage() {
               className="min-h-[104px] rounded-md bg-status-warning-bg border-2 border-status-warning-border p-4 flex flex-col justify-between"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-status-warning-text">
-                  11% PB1 Tax Collected
-                </span>
-                <span className="w-8 h-8 rounded-full bg-surface text-status-warning-text border border-status-warning-border flex items-center justify-center">
+                <div className="flex items-center gap-1 min-w-0">
+                  <span className="text-xs font-semibold text-status-warning-text">
+                    11% PB1 Tax Collected
+                  </span>
+                  <DashboardInfoTooltip
+                    label="Info: 11% PB1 Tax Collected"
+                    description={`Government Tax Payable (11% PB1) on (Discounted Subtotal + Service Charge) in the selected WIB window. QRIS Unique Codes: ${formatIdr(data.total_unique_payment_code_idr)} · Gross Drawer: ${formatIdr(data.gross_collected_idr)}.`}
+                    tone="light"
+                    align="center"
+                    triggerTestId="info-trigger-kpi-pb1-tax"
+                    testId="tooltip-kpi-pb1-tax"
+                  />
+                </div>
+                <span className="w-8 h-8 rounded-full bg-surface text-status-warning-text border border-status-warning-border flex items-center justify-center shrink-0">
                   <Landmark className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                 </span>
               </div>
@@ -255,11 +339,6 @@ export function AdminDashboardPage() {
                 >
                   {formatIdr(data.total_tax_11_idr)}
                 </p>
-                <p className="mt-1 text-xs text-status-warning-text tabular-nums">
-                  Government Tax Payable (11% PB1) · QRIS Codes{' '}
-                  {formatIdr(data.total_unique_payment_code_idr)} · Drawer{' '}
-                  {formatIdr(data.gross_collected_idr)}
-                </p>
               </div>
             </article>
 
@@ -268,10 +347,20 @@ export function AdminDashboardPage() {
               className="min-h-[104px] rounded-md bg-gradient-brand-card text-text-inverse p-4 flex flex-col justify-between border border-storm-green"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-vivid-cyan-200">
-                  Rounding Nominal (Dibuletin)
-                </span>
-                <span className="w-8 h-8 rounded-full bg-vivid-cyan text-text-on-cyan flex items-center justify-center">
+                <div className="flex items-center gap-1 min-w-0">
+                  <span className="text-xs font-semibold text-vivid-cyan-200">
+                    Rounding Nominal (Dibuletin)
+                  </span>
+                  <DashboardInfoTooltip
+                    label="Info: Rounding Nominal (Dibuletin)"
+                    description="Standalone Cash-only Rp 500 round-up surplus collected in the selected WIB window. Included in Net Shop Revenue."
+                    tone="dark"
+                    align="center"
+                    triggerTestId="info-trigger-kpi-rounding-nominal"
+                    testId="tooltip-kpi-rounding-nominal"
+                  />
+                </div>
+                <span className="w-8 h-8 rounded-full bg-vivid-cyan text-text-on-cyan flex items-center justify-center shrink-0">
                   <Coins className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                 </span>
               </div>
@@ -279,7 +368,6 @@ export function AdminDashboardPage() {
                 <p className="kpi-value font-display text-[24px] font-bold tracking-tight text-white leading-tight">
                   {formatIdr(data.total_rounding_nominal_idr)}
                 </p>
-                <p className="mt-1 text-xs text-vivid-cyan-100">Standalone Cash Rp 500 surplus</p>
               </div>
             </article>
 
@@ -288,8 +376,18 @@ export function AdminDashboardPage() {
               className="min-h-[104px] rounded-md bg-gradient-brand-card text-text-inverse p-4 flex flex-col justify-between border border-storm-green"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-vivid-cyan-200">Total Products</span>
-                <span className="w-8 h-8 rounded-full bg-vivid-cyan text-text-on-cyan flex items-center justify-center">
+                <div className="flex items-center gap-1 min-w-0">
+                  <span className="text-xs font-semibold text-vivid-cyan-200">Total Products</span>
+                  <DashboardInfoTooltip
+                    label="Info: Total Products"
+                    description="Active, non-archived menu items currently configured in the catalog across both In Stock and Out of Stock items."
+                    tone="dark"
+                    align="center"
+                    triggerTestId="info-trigger-kpi-total-products"
+                    testId="tooltip-kpi-total-products"
+                  />
+                </div>
+                <span className="w-8 h-8 rounded-full bg-vivid-cyan text-text-on-cyan flex items-center justify-center shrink-0">
                   <Coffee className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                 </span>
               </div>
@@ -297,7 +395,6 @@ export function AdminDashboardPage() {
                 <p className="kpi-value font-display text-[24px] font-bold tracking-tight text-white leading-tight">
                   {data.total_products}
                 </p>
-                <p className="mt-1 text-xs text-vivid-cyan-100">Active non-archived menu items</p>
               </div>
             </article>
 
@@ -306,8 +403,18 @@ export function AdminDashboardPage() {
               className="min-h-[104px] rounded-md bg-gradient-brand-card text-text-inverse p-4 flex flex-col justify-between border border-storm-green"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-vivid-cyan-200">Completed Orders</span>
-                <span className="w-8 h-8 rounded-full bg-vivid-cyan text-text-on-cyan flex items-center justify-center">
+                <div className="flex items-center gap-1 min-w-0">
+                  <span className="text-xs font-semibold text-vivid-cyan-200">Completed Orders</span>
+                  <DashboardInfoTooltip
+                    label="Info: Completed Orders"
+                    description="All-time count of paid and settled orders (PAID, IN_PROGRESS, READY, and COMPLETED) across store history."
+                    tone="dark"
+                    align="right"
+                    triggerTestId="info-trigger-kpi-completed-orders"
+                    testId="tooltip-kpi-completed-orders"
+                  />
+                </div>
+                <span className="w-8 h-8 rounded-full bg-vivid-cyan text-text-on-cyan flex items-center justify-center shrink-0">
                   <PackageCheck className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                 </span>
               </div>
@@ -315,7 +422,6 @@ export function AdminDashboardPage() {
                 <p className="kpi-value font-display text-[24px] font-bold tracking-tight text-white leading-tight">
                   {data.all_time_completed_orders}
                 </p>
-                <p className="mt-1 text-xs text-vivid-cyan-100">All-time paid &amp; settled orders</p>
               </div>
             </article>
           </section>
@@ -326,9 +432,19 @@ export function AdminDashboardPage() {
           <section className="lg:col-span-7 rounded-lg bg-surface border border-border-subtle p-5">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
               <div>
-                <h2 className="font-display text-base font-semibold text-text-primary">
-                  Sales Revenue (WIB)
-                </h2>
+                <div className="flex items-center gap-1.5">
+                  <h2 className="font-display text-base font-semibold text-text-primary">
+                    Sales Revenue (WIB)
+                  </h2>
+                  <DashboardInfoTooltip
+                    label="Info: Sales Revenue (WIB) chart"
+                    description="Daily settled Net Shop Revenue and Cash Dibuletin Rounding Nominal grouped by Asia/Jakarta (WIB, UTC+7) calendar date for the selected timeframe."
+                    tone="light"
+                    align="left"
+                    triggerTestId="info-trigger-chart-sales-revenue"
+                    testId="tooltip-chart-sales-revenue"
+                  />
+                </div>
                 <p className="text-xs text-text-secondary">
                   Daily settled revenue and Cash Dibuletin rounding surplus
                 </p>
@@ -395,9 +511,19 @@ export function AdminDashboardPage() {
             className="lg:col-span-5 rounded-lg bg-surface border border-border-subtle p-5 flex flex-col justify-between"
           >
             <div className="flex items-center justify-between gap-2 mb-3">
-              <h2 className="font-display text-base font-semibold text-text-primary">
-                Revenue by Category
-              </h2>
+              <div className="flex items-center gap-1.5">
+                <h2 className="font-display text-base font-semibold text-text-primary">
+                  Revenue by Category
+                </h2>
+                <DashboardInfoTooltip
+                  label="Info: Revenue by Category chart"
+                  description="Share of Net Shop Revenue across product categories, Service Charge, and Cash Rounding Nominal for settled orders in the selected WIB window."
+                  tone="light"
+                  align="left"
+                  triggerTestId="info-trigger-chart-revenue-by-category"
+                  testId="tooltip-chart-revenue-by-category"
+                />
+              </div>
               <Link
                 to="/admin/sales"
                 className="inline-flex items-center gap-1 text-xs font-semibold text-accent-text hover:underline"
@@ -502,9 +628,19 @@ export function AdminDashboardPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <section className="lg:col-span-5 rounded-lg bg-surface border border-border-subtle p-5">
             <div className="flex items-center justify-between gap-2 mb-3">
-              <h2 className="font-display text-base font-semibold text-text-primary">
-                Recent Orders
-              </h2>
+              <div className="flex items-center gap-1.5">
+                <h2 className="font-display text-base font-semibold text-text-primary">
+                  Recent Orders
+                </h2>
+                <DashboardInfoTooltip
+                  label="Info: Recent Orders table"
+                  description="Latest 6 endpoint orders strictly with COMPLETED or CANCELLED status, ordered newest first with WIB timestamps and final IDR totals."
+                  tone="light"
+                  align="left"
+                  triggerTestId="info-trigger-table-recent-orders"
+                  testId="tooltip-table-recent-orders"
+                />
+              </div>
               <Link
                 to="/admin/orders"
                 className="inline-flex items-center gap-1 text-xs font-semibold text-accent-text hover:underline"
@@ -558,9 +694,19 @@ export function AdminDashboardPage() {
 
           <section className="lg:col-span-7 rounded-lg bg-surface border border-border-subtle p-5">
             <div className="flex items-center justify-between gap-2 mb-3">
-              <h2 className="font-display text-base font-semibold text-text-primary">
-                Top 5 Product Sales
-              </h2>
+              <div className="flex items-center gap-1.5">
+                <h2 className="font-display text-base font-semibold text-text-primary">
+                  Top 5 Product Sales
+                </h2>
+                <DashboardInfoTooltip
+                  label="Info: Top 5 Product Sales table"
+                  description="Top 5 menu items ranked by units sold and gross item revenue across settled orders in the selected WIB window."
+                  tone="light"
+                  align="left"
+                  triggerTestId="info-trigger-table-top-products"
+                  testId="tooltip-table-top-products"
+                />
+              </div>
               <Link
                 to="/admin/products"
                 className="inline-flex items-center gap-1 text-xs font-semibold text-accent-text hover:underline"

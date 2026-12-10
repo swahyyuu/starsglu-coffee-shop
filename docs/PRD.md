@@ -494,3 +494,20 @@ Stage 2.5 introduces five locked V1.1 business-rule deltas rolled out incrementa
 - [x] **#5 — Cashier `Paid / Queue` Single-Button Sort Dropdown (`OrderQueuePane.tsx`):** Consolidate `Oldest First (FIFO)` and `Newest First` on `Paid / Queue` into a single compact accessible dropdown button (`role="menu"` / `menuitemradio`, Escape/outside-click dismissal).
 - [x] **#6 — Cashier Queue Per-Tab Pagination (`OrderQueuePane.tsx`):** Add clean pagination (`Showing X–Y of Z`, `Page P of T`, `Previous` / `Next`, `5` order cards per page) across all 5 Cashier queue tabs (`Waiting Payment`, `Paid / Queue`, `In Progress`, `Ready`, `Completed Today`), resetting cleanly to page `1` when switching tabs or sort order while preserving live SSE updates.
 - [x] **#7 — Cashier `In Progress` Sort & `HH:MM:SS WIB` Timestamp Parity (`OrderQueuePane.tsx`):** Equip `In Progress` with the same single-button sort dropdown (`Oldest First` / `Newest First`) and `Entered HH:MM:SS WIB` seconds-precision timestamp badge as `Paid / Queue`.
+
+### V1.5 Wave-2 Backlog (`#1–#13`)
+
+#### Batch 2.5N — Cashier Queue UX, Menu Autocomplete, Dashboard Tooltips, Sales Timestamp & Persistent Admin Sidebar (`#1, #2, #5, #6, #7, #8, #13`)
+- [x] **#1 — Cashier Queue Sort Label Cleanup (`OrderQueuePane.tsx`):** Remove `"FIFO"` from the sort button and dropdown options on both `Paid / Queue` and `In Progress` tabs so labels read `Oldest First` and `Newest First`.
+- [x] **#2 — Cashier Queue 6-Item Pagination (`OrderQueuePane.tsx`):** Change per-tab pagination page size from `5` to `6` orders per page across all Cashier queue tabs (`Waiting Payment`, `Paid / Queue`, `In Progress`, `Ready`, `Completed Today`).
+- [x] **#5 — Admin Dashboard Clean KPI Row (`AdminDashboardPage.tsx`):** Remove secondary sub-caption/footer copy (such as `"All-time & settled orders"`) from `Net Shop Revenue` and all sibling KPI cards in the top row so each card renders a clean title and primary metric.
+- [x] **#6 — Admin Sales `Net Shop Revenue` Date Format (`AdminSalesPage.tsx`):** Format the date range shown inside the `Net Shop Revenue` card from ISO `YYYY-MM-DD` to `DD MMM YYYY` style (e.g., `10 Dec 2026` in `Asia/Jakarta` WIB).
+- [x] **#7 — Customer Menu Search Autocomplete (`MenuPage.tsx`):** Add an accessible combobox/listbox autocomplete dropdown (`role="combobox"`, `aria-expanded`, `aria-controls`, `role="listbox"`, `role="option"`, `ArrowDown`/`ArrowUp`/`Enter`/`Escape`, outside-click dismissal) suggesting matching products (name, category pill, IDR price, stock badge) and matching categories without polluting the URL with transient search query params.
+- [x] **#8 — Admin Dashboard Informational Tooltips (`AdminDashboardPage.tsx`):** Add accessible hover and keyboard-focus informational tooltips (`role="tooltip"`, `aria-describedby`, keyboard-focusable info trigger) on every KPI card, every chart, and every table on the Admin Dashboard Overview page explaining metric formulas, WIB windows, and ranking/inclusion rules.
+- [x] **#13 — Persistent Minimized Admin Sidebar (`AdminShell.tsx`):** Persist the Admin left sidebar collapsed/minimized state in `localStorage` (`starsglu_admin_sidebar_collapsed`) so it stays minimized across `/admin/*` route navigation and reloads until explicitly expanded.
+
+#### Batch 2.5O — Queued V1.5 Wave-2 Backlog (`#3, #4, #9, #10, #11, #12`)
+- [ ] Tracked V1.5 Wave-2 enhancement items `#3, #4, #9, #10, #11, #12` queued after Batch 2.5N.
+
+#### Batch 2.5P — Test Folder Consolidation (Queued before Stage 3 — Task 1)
+- [ ] Consolidate and organize unit, backend integration, and Playwright E2E test suites cleanly before Stage 3 containerization & CI (`Task 15`).

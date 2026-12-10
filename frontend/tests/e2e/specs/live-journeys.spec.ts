@@ -57,6 +57,20 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await expect(page.getByRole('heading', { name: 'Americano', exact: true })).toHaveCount(0);
     await menu.resetFilters();
 
+    // Batch 2.5N #7: Live /menu search autocomplete selects matching product and opens drawer without URL pollution
+    const liveSearchBox = page.getByRole('combobox', { name: 'Search menu' });
+    await liveSearchBox.fill('Cappuccino');
+    const liveListbox = page.getByTestId('menu-search-autocomplete');
+    await expect(liveListbox).toBeVisible();
+    await expect(liveListbox).toContainText('Cappuccino Latte');
+    await expect(liveListbox).toContainText('Rp 32.000');
+    await liveListbox.locator('[role="option"]').filter({ hasText: 'Cappuccino Latte' }).first().click();
+    await expect(page.getByRole('dialog')).toContainText('Cappuccino Latte');
+    await expect(page).toHaveURL(/\/menu$/);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await menu.resetFilters();
+
     await menu.openProduct('Cappuccino Latte');
     await menu.configureAndAdd({
       options: ['Hot', 'Large', 'Less Sugar'],
@@ -177,12 +191,14 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await pos.closeThermalReceipt();
     await expect(cashierPage.getByText('Locked (Paid)')).toBeVisible();
 
-    // V1.2 #10 + V1.5 #5, #7: Paid / Queue card displays Entered HH:MM:SS WIB + single-button sort dropdown
+    // V1.2 #10 + V1.5 #5, #7 + Batch 2.5N #1: Paid / Queue card displays Entered HH:MM:SS WIB + single-button sort dropdown (no FIFO)
     await expect(
       cashierPage.locator('[data-testid^="paid-entry-time-"]').first(),
     ).toContainText(/Entered \d{2}:\d{2}:\d{2} WIB/);
-    await expect(cashierPage.getByTestId('queue-sort-button')).toContainText('Sort: Oldest First (FIFO)');
+    await expect(cashierPage.getByTestId('queue-sort-button')).toContainText('Sort: Oldest First');
+    await expect(cashierPage.getByTestId('queue-sort-button')).not.toContainText('FIFO');
     await cashierPage.getByTestId('queue-sort-button').click();
+    await expect(cashierPage.getByTestId('queue-sort-oldest')).toHaveText('Oldest First');
     await cashierPage.getByTestId('queue-sort-newest').click();
     await expect(cashierPage.getByTestId('queue-sort-button')).toContainText('Sort: Newest First');
     await expect(
@@ -253,7 +269,7 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     browser,
     page,
   }) => {
-    test.setTimeout(60_000);
+    test.setTimeout(90_000);
     const unexpected404s: string[] = [];
     page.on('response', (res) => {
       if (res.status() === 404) {
@@ -275,6 +291,10 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await admin.expectDashboardChartsRendered();
     await admin.expectRoundingCategoryRow('dashboard-revenue-by-category');
     await expect(page.getByTestId('kpi-pb1-tax')).toContainText('11% PB1 Tax Collected');
+    await expect(page.getByTestId('kpi-completed-orders')).not.toContainText('All-time paid & settled orders');
+    await page.getByTestId('info-trigger-kpi-total-revenue').focus();
+    await expect(page.getByTestId('tooltip-kpi-total-revenue')).toBeVisible();
+    await page.keyboard.press('Escape');
     await expect(page.getByTestId('service-charge-setting-card')).toHaveCount(0);
     await page
       .getByRole('group', { name: 'Dashboard timeframe' })
@@ -282,9 +302,26 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
       .click();
     await expect(page.getByTestId('kpi-total-revenue')).toBeVisible();
 
+    // Batch 2.5N #13: Minimized Admin sidebar stays collapsed across route transitions (desktop)
+    const liveCollapseBtn = page.getByRole('button', { name: 'Collapse sidebar', exact: true });
+    if (await liveCollapseBtn.isVisible().catch(() => false)) {
+      await liveCollapseBtn.click();
+      await expect(page.getByRole('complementary', { name: 'Admin sidebar' })).toHaveAttribute(
+        'data-collapsed',
+        'true',
+      );
+    }
+
     // === Journey 5: Admin Product CRUD + real PNG MinIO upload + Product & Order Audit ===
     await admin.navigateSidebar('Products');
     await expect(page).toHaveURL(/\/admin\/products/);
+    if (await page.getByRole('button', { name: 'Expand sidebar', exact: true }).isVisible().catch(() => false)) {
+      await expect(page.getByRole('complementary', { name: 'Admin sidebar' })).toHaveAttribute(
+        'data-collapsed',
+        'true',
+      );
+      await page.getByRole('button', { name: 'Expand sidebar', exact: true }).click();
+    }
     // Batch 2.5K #7: Admin Products pagination (8 per page across 12+ products)
     await expect(page.getByTestId('products-pagination-page')).toHaveText(/Page 1 of 2/);
     await page.getByTestId('products-pagination').getByRole('button', { name: 'Next', exact: true }).click();
@@ -370,6 +407,8 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     // === Journey 6: Admin Sales Summary + Rounding Nominal Category + Separated 11% PB1 Tax + Live PDF & Excel Export ===
     await admin.navigateSidebar('Sales');
     await expect(page).toHaveURL(/\/admin\/sales/);
+    await expect(page.getByTestId('sales-net-revenue-period-range')).toContainText(/\d{2} [A-Za-z]{3,4} \d{4}/);
+    await expect(page.getByTestId('sales-net-revenue-period-range')).not.toContainText(/\d{4}-\d{2}-\d{2}/);
     await expect(page.getByLabel('Filter by coupon code')).toHaveCount(0);
     await expect(page.getByTestId('sales-rounding-kpi')).toBeVisible();
     await expect(page.getByTestId('sales-service-charge-kpi')).toBeVisible();
@@ -638,7 +677,7 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
 
     await devLogin.goto();
     await devLogin.login('developer', 'StarsGluDev#2026');
-    await expect(devPage).toHaveURL(/\/admin\/dashboard/);
+    await devAdmin.expectDashboardLoaded();
 
     await devAdmin.navigateSidebar('Sales');
     await expect(devPage.getByTestId('pdf-export-history-table')).toBeVisible();

@@ -15,8 +15,9 @@ export class MenuPagePom {
   }
 
   async search(q: string): Promise<void> {
-    const input = this.page.getByRole('searchbox', { name: 'Search menu' });
+    const input = this.page.getByRole('combobox', { name: 'Search menu' });
     await input.fill(q);
+    await input.blur();
     // Account for 200ms debounce + MSW response
     await this.page.waitForTimeout(300);
   }
