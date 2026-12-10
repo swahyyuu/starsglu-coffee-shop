@@ -210,6 +210,9 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     // === Journey 4b: Same guest context refreshes /check-order while Cashier advances PAID -> COMPLETED ===
     await checkOrder.lookupCode('SGC-ZZZZZZ');
     await checkOrder.expectNotFound();
+    await expect(
+      lookupPage.getByTestId('actionable-error-banner').getByTestId('error-recovery-steps').locator('li').first(),
+    ).toBeVisible();
 
     await checkOrder.lookupCode(sgcCode);
     await checkOrder.expectStatus('Paid');
@@ -500,6 +503,7 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
 
     await admin.navigateSidebar('Staff');
     await expect(page).toHaveURL(/\/admin\/staff/);
+    await expect(page.locator('main#admin-main')).not.toContainText(/sessions immediately/i);
     await expect(page.getByTestId('staff-audit-log')).toHaveCount(0);
     const adminStaffAuditProbe = await page.request.get('/api/v1/admin/staff/audit');
     expect(adminStaffAuditProbe.status()).toBe(403);
@@ -526,6 +530,15 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await page.keyboard.press('Escape');
 
     await admin.openAddStaffModal();
+    const liveStaffModal = page.getByRole('dialog');
+    await expect(liveStaffModal.getByTestId('staff-email-icon')).toBeVisible();
+    await expect(liveStaffModal.getByTestId('staff-phone-icon')).toBeVisible();
+    await expect(liveStaffModal.getByTestId('staff-username-icon')).toBeVisible();
+    await expect(liveStaffModal.getByTestId('staff-fullname-icon')).toBeVisible();
+    await expect(liveStaffModal).not.toContainText(/New staff.*SMTP OTP|PENDING_EMAIL_VERIFICATION/i);
+    await expect(liveStaffModal.getByTestId('staff-email-verification-hint')).toBeVisible();
+    await liveStaffModal.getByLabel('Password', { exact: true }).fill('Abcdef12');
+    await expect(liveStaffModal.getByTestId('password-strength-label')).toHaveText('Medium');
     await admin.fillStaffStep1({
       email: staffEmail,
       phone: '081355500112',
@@ -535,6 +548,7 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
       password: 'StarsGluStaff#2026',
       retypePassword: 'StarsGluStaff#2026',
     });
+    await expect(liveStaffModal.getByTestId('password-strength-label')).toHaveText('Strong');
     await page
       .getByRole('dialog')
       .getByRole('button', { name: 'Create & Send OTP', exact: true })
@@ -683,11 +697,17 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await expect(devPage.getByTestId('pdf-export-history-table')).toBeVisible();
     await expect(devPage.getByTestId('pdf-export-history-table')).toContainText('Sari Wulandari');
     await expect(devPage.getByTestId('sales-audit-pagination')).toContainText(/Page 1 of \d+/);
+    await devPage.getByTestId('sales-audit-filter-button').click();
     await devPage.getByTestId('sales-audit-filter-select').selectOption('XLSX');
+    await devPage.getByTestId('sales-audit-filter-apply').click();
+    await expect(devPage.getByTestId('sales-audit-filter-badge')).toHaveText('1');
     await expect(devPage.getByTestId('pdf-export-history-table')).toContainText('XLSX');
+    await devPage.getByTestId('sales-audit-filter-button').click();
     await devPage.getByTestId('sales-audit-filter-actor').fill('admin');
     await devPage.getByTestId('sales-audit-filter-full-name').fill('Sari');
+    await devPage.getByTestId('sales-audit-filter-apply').click();
     await expect(devPage.getByTestId('pdf-export-history-table')).toContainText('Sari Wulandari');
+    await devPage.getByTestId('sales-audit-filter-button').click();
     await devPage.getByTestId('sales-audit-filter-reset').click();
 
     await devAdmin.navigateSidebar('Staff');
@@ -695,11 +715,17 @@ test.describe('Stage 2 Live Full-Stack E2E Journeys (@live)', () => {
     await expect(devPage.getByTestId('staff-audit-log')).toContainText('STAFF_DELETED');
     await expect(devPage.getByTestId('staff-audit-log')).toContainText('Sari Wulandari');
     await expect(devPage.getByTestId('staff-audit-pagination')).toContainText(/Page 1 of \d+/);
+    await devPage.getByTestId('staff-audit-filter-button').click();
     await devPage.getByTestId('staff-audit-filter-select').selectOption('STAFF_DELETED');
+    await devPage.getByTestId('staff-audit-filter-apply').click();
+    await expect(devPage.getByTestId('staff-audit-filter-badge')).toHaveText('1');
     await expect(devPage.getByTestId('staff-audit-log')).toContainText('STAFF_DELETED');
+    await devPage.getByTestId('staff-audit-filter-button').click();
     await devPage.getByTestId('staff-audit-filter-actor').fill('admin');
     await devPage.getByTestId('staff-audit-filter-full-name').fill('Sari');
+    await devPage.getByTestId('staff-audit-filter-apply').click();
     await expect(devPage.getByTestId('staff-audit-log')).toContainText('Sari Wulandari');
+    await devPage.getByTestId('staff-audit-filter-button').click();
     await devPage.getByTestId('staff-audit-filter-reset').click();
 
     await devPage.getByTestId('surface-switcher-to-cashier').click();

@@ -697,7 +697,7 @@ export const createStaffRequestSchema = z
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message:
-            'Password must be >= 8 chars with uppercase, lowercase, digit, and symbol',
+            'Password must be >= 10 chars with uppercase, lowercase, digit, and symbol',
         });
       }
     }),

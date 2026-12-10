@@ -28,7 +28,7 @@ import {
   type UnavailableItem,
 } from '@starsglu/contracts';
 import { ApiClientError, apiFetch } from '../../shared/apiClient';
-import { Button, EmptyState, ErrorBanner } from '../../shared/components';
+import { ActionableErrorBanner, Button, EmptyState } from '../../shared/components';
 import { CustomerShell } from '../../shared/shells';
 import { useGuestCart, type AddCartItemInput, type GuestCartItem } from './cartStore';
 import { CheckoutSlipModal } from './CheckoutSlipModal';
@@ -76,6 +76,8 @@ export function CheckoutPage() {
   const [submitError, setSubmitError] = useState<{
     message: string;
     tone: 'danger' | 'warning';
+    code?: string;
+    status?: number;
   } | null>(null);
 
   const [couponModalOpen, setCouponModalOpen] = useState(false);
@@ -228,11 +230,15 @@ export function CheckoutPage() {
           setSubmitError({
             tone: 'warning',
             message: err.message,
+            code: err.code,
+            status: err.status,
           });
         } else {
           setSubmitError({
             tone: 'danger',
             message: err.message,
+            code: err.code,
+            status: err.status,
           });
         }
       } else {
@@ -321,8 +327,10 @@ export function CheckoutPage() {
         </div>
 
         {submitError ? (
-          <ErrorBanner
+          <ActionableErrorBanner
             tone={submitError.tone}
+            code={submitError.code}
+            status={submitError.status}
             title={
               submitError.tone === 'warning'
                 ? 'Active unpaid order limit reached'

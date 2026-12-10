@@ -2656,7 +2656,7 @@ export function createMockStaffUser(
       ok: false,
       status: 400,
       code: 'WEAK_PASSWORD',
-      message: 'Password must be >= 8 chars with uppercase, lowercase, digit, and symbol.',
+      message: 'Password must be >= 10 chars with uppercase, lowercase, digit, and symbol.',
     };
   }
   if (payload.password !== payload.retype_password) {

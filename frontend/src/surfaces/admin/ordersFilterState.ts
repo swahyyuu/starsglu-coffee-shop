@@ -1,5 +1,5 @@
 import type { AuditDateMode } from '@starsglu/contracts';
-import { todayWibIso } from './auditFilterState';
+import { todayWibIso, validateWibDateMode } from './auditFilterState';
 
 export type OrderStatusFilter = '' | 'COMPLETED' | 'CANCELLED';
 
@@ -23,14 +23,7 @@ export function countActiveOrdersFilters(filter: OrdersFilterState): number {
 
 /** Returns an error message when the draft cannot be applied, else `null`. */
 export function validateOrdersFilter(filter: OrdersFilterState): string | null {
-  if (filter.dateMode === 'SPECIFIC_DATE' && !filter.specificDate) {
-    return 'Choose a date (WIB).';
-  }
-  if (filter.dateMode === 'DATE_RANGE') {
-    if (!filter.dateFrom || !filter.dateTo) return 'Choose both From Date and To Date (WIB).';
-    if (filter.dateFrom > filter.dateTo) return 'From Date must be on or before To Date.';
-  }
-  return null;
+  return validateWibDateMode(filter.dateMode, filter.specificDate, filter.dateFrom, filter.dateTo);
 }
 
 /** Maps the filter onto `/api/v1/admin/orders` query params (WIB `YYYY-MM-DD`). */

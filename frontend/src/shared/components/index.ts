@@ -1,3 +1,7 @@
+export {
+  ActionableErrorBanner,
+  type ActionableErrorBannerProps,
+} from './ActionableErrorBanner';
 export { BrandMark } from './BrandMark';
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from './Button';
 export {

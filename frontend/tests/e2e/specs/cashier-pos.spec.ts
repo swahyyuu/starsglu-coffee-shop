@@ -32,9 +32,16 @@ test.describe('Staff Login (/login) & Cashier Split-Pane POS (/cashier/orders) (
     await expect(page.getByText('Please enter your staff username or email.')).toBeVisible();
     await expect(page.getByText('Please enter your password.')).toBeVisible();
 
-    // Wrong credentials shows inline error banner
+    // Wrong credentials shows actionable error banner with headline, explanation, and recovery steps (Batch 2.5O #12)
     await loginPage.login('cashier', 'WrongPass#999');
     await loginPage.expectError('Invalid username or password.');
+    const loginBanner = page.getByTestId('auth-error-banner').getByTestId('actionable-error-banner');
+    await expect(loginBanner.getByTestId('error-guidance-headline')).toHaveText(
+      'Sign-in details did not match',
+    );
+    expect(
+      await loginBanner.getByTestId('error-recovery-steps').locator('li').count(),
+    ).toBeGreaterThanOrEqual(2);
 
     // Valid CASHIER sign-in lands on /cashier/orders
     await loginPage.login('cashier', 'StarsGlu#2026');

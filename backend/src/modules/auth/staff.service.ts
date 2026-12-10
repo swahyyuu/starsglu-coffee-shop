@@ -227,7 +227,7 @@ export async function createStaffUser(
     throw new AppError(
       400,
       'WEAK_PASSWORD',
-      'Password must be >= 8 chars with uppercase, lowercase, digit, and symbol.',
+      'Password must be >= 10 chars with uppercase, lowercase, digit, and symbol.',
     );
   }
 
@@ -458,7 +458,7 @@ export async function resetStaffPassword(
     throw new AppError(
       400,
       'WEAK_PASSWORD',
-      'Password must be >= 8 chars with uppercase, lowercase, digit, and symbol.',
+      'Password must be >= 10 chars with uppercase, lowercase, digit, and symbol.',
     );
   }
 

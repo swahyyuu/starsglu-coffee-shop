@@ -62,8 +62,9 @@ export function StaffLoginPage() {
   const [totpInputError, setTotpInputError] = useState<string | null>(null);
   const [authError, setAuthError] = useState<{
     tone: 'danger' | 'warning';
-    title: string;
+    title?: string;
     message: string;
+    code?: string;
   } | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -128,6 +129,7 @@ export function StaffLoginPage() {
           setAuthError({
             tone: 'warning',
             title: 'Email OTP verification pending',
+            code: error.code,
             message:
               'Your account has not completed Email OTP verification yet. Ask your Cafe Admin to verify your 6-digit OTP code.',
           });
@@ -135,12 +137,13 @@ export function StaffLoginPage() {
           setAuthError({
             tone: 'danger',
             title: 'Account deactivated',
+            code: error.code,
             message: 'This staff account has been deactivated. Contact your Cafe Admin.',
           });
         } else {
           setAuthError({
             tone: 'danger',
-            title: 'Sign-in failed',
+            code: error.code,
             message: error.message || 'Invalid username or password.',
           });
         }
@@ -185,12 +188,7 @@ export function StaffLoginPage() {
       if (error instanceof ApiClientError) {
         setAuthError({
           tone: 'danger',
-          title:
-            error.code === 'TOTP_LOCKED'
-              ? '2FA temporarily locked'
-              : error.code === 'TOTP_CHALLENGE_EXPIRED'
-                ? 'Challenge expired'
-                : '2FA verification failed',
+          code: error.code,
           message: error.message || 'Invalid verification code.',
         });
       } else {
@@ -239,6 +237,7 @@ export function StaffLoginPage() {
                 <div data-testid="auth-error-banner">
                   <ErrorBanner
                     tone={authError.tone}
+                    code={authError.code}
                     title={authError.title}
                     message={authError.message}
                   />
@@ -378,6 +377,7 @@ export function StaffLoginPage() {
                 <div data-testid="auth-error-banner">
                   <ErrorBanner
                     tone={authError.tone}
+                    code={authError.code}
                     title={authError.title}
                     message={authError.message}
                   />

@@ -27,7 +27,7 @@ import { apiFetch, apiFetchBlob } from '../../shared/apiClient';
 import { Button, EmptyState, ErrorBanner, Modal, Skeleton, StatusPill } from '../../shared/components';
 import { AdminShell } from '../../shared/shells';
 import { useAuth } from '../auth/useAuth';
-import { AuditFilterBar } from './AuditFilterBar';
+import { AuditFilterPopover } from './AuditFilterPopover';
 import {
   buildAuditQueryParams,
   createDefaultAuditFilter,
@@ -640,20 +640,19 @@ export function AdminSalesPage() {
                   Developer-only immutable audit ledger tracking every PDF and Excel (.xlsx) sales export
                 </p>
               </div>
-              <FileText className="w-4 h-4 text-text-muted" aria-hidden="true" />
+              <AuditFilterPopover
+                prefix="sales-audit"
+                dialogLabel="Filter sales history audit"
+                value={historyFilter}
+                onApply={handleHistoryFilterChange}
+                textOrder="full-name-first"
+                selectLabel="Format"
+                selectOptions={SALES_EXPORT_FORMAT_FILTERS.map((value) => ({
+                  value,
+                  label: SALES_EXPORT_FORMAT_FILTER_LABELS[value],
+                }))}
+              />
             </div>
-
-            <AuditFilterBar
-              prefix="sales-audit"
-              value={historyFilter}
-              onChange={handleHistoryFilterChange}
-              textOrder="full-name-first"
-              selectLabel="Format"
-              selectOptions={SALES_EXPORT_FORMAT_FILTERS.map((value) => ({
-                value,
-                label: SALES_EXPORT_FORMAT_FILTER_LABELS[value],
-              }))}
-            />
 
             {historyLoading ? (
               <div className="p-4">

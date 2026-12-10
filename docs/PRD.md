@@ -506,8 +506,13 @@ Stage 2.5 introduces five locked V1.1 business-rule deltas rolled out incrementa
 - [x] **#8 — Admin Dashboard Informational Tooltips (`AdminDashboardPage.tsx`):** Add accessible hover and keyboard-focus informational tooltips (`role="tooltip"`, `aria-describedby`, keyboard-focusable info trigger) on every KPI card, every chart, and every table on the Admin Dashboard Overview page explaining metric formulas, WIB windows, and ranking/inclusion rules.
 - [x] **#13 — Persistent Minimized Admin Sidebar (`AdminShell.tsx`):** Persist the Admin left sidebar collapsed/minimized state in `localStorage` (`starsglu_admin_sidebar_collapsed`) so it stays minimized across `/admin/*` route navigation and reloads until explicitly expanded.
 
-#### Batch 2.5O — Queued V1.5 Wave-2 Backlog (`#3, #4, #9, #10, #11, #12`)
-- [ ] Tracked V1.5 Wave-2 enhancement items `#3, #4, #9, #10, #11, #12` queued after Batch 2.5N.
+#### Batch 2.5O — Audit Filter Popover, Admin Staff Onboarding & Actionable Error Recovery (`#3, #4, #9, #10, #11, #12`)
+- [x] **#3 — Unified `"Filter"` Popover for Staff & Sales History Audits (`AuditFilterPopover.tsx`):** Replace the inline `AuditFilterBar` strip on `AdminStaffPage.tsx` and `AdminSalesPage.tsx` with a compact `"Filter"` button + active count badge opening an accessible portal popover (`role="dialog"`, Escape/outside-click close, mobile + desktop responsive) containing `Actor`, `Full Name`, `Action` / `Format`, WIB Date Modes (`All Dates`, `Specific Date`, `From Date – To Date`), **`Apply`**, and **`Reset Filters`**.
+- [x] **#4 — Admin Staff RBAC Copy Cleanup (`AdminStaffPage.tsx`):** Remove the `"DEVELOPER, ... sessions immediately"` notice text from the Staff Accounts header.
+- [x] **#9 — Consistent Add Staff Input Icons (`StaffOnboardingModal.tsx`):** Add matching leading icons on `Email`, `Phone Number`, `Username`, and `Full Name` inputs.
+- [x] **#10 — Clear Email Verification Guidance (`StaffOnboardingModal.tsx`):** Remove `"New staff ... SMTP OTP"` copy and place a clear explanation directly under the `Email` input describing email confirmation prior to first sign-in and 2FA setup.
+- [x] **#11 — Live Password Strength Signal (`StaffOnboardingModal.tsx`):** Add a real-time `Low` / `Medium` / `Strong` visual strength meter + status label paired with `>= 10` character complexity guidance (`uppercase`, `lowercase`, `number`, `symbol`) enforced consistently across shared contracts, backend, and UI.
+- [x] **#12 — Actionable Error Recovery Guidelines (`ActionableErrorBanner.tsx` & `errorGuidance.ts`):** Render API, network, validation, authentication/2FA, coupon, and order errors across Customer, Cashier, and Admin views with a plain-language headline, concise explanation, concrete recovery steps, and Retry/Reset controls while preserving `role="alert"` and `aria-live="polite"`.
 
 #### Batch 2.5P — Test Folder Consolidation (Queued before Stage 3 — Task 1)
 - [ ] Consolidate and organize unit, backend integration, and Playwright E2E test suites cleanly before Stage 3 containerization & CI (`Task 15`).

@@ -27,6 +27,7 @@ import {
   TABLE_CODE_REGEX,
   USERNAME_REGEX,
   validateAndNormalizeQrTargetUrl,
+  getPasswordStrengthSignal,
   validatePasswordStrength,
 } from '../../shared/contracts/validation.ts';
 import {
@@ -40,6 +41,12 @@ import {
   createDefaultOrdersFilter,
   validateOrdersFilter,
 } from '../../frontend/src/surfaces/admin/ordersFilterState.ts';
+import {
+  countActiveAuditFilters,
+  createDefaultAuditFilter,
+  validateAuditFilter,
+} from '../../frontend/src/surfaces/admin/auditFilterState.ts';
+import { resolveErrorGuidance } from '../../frontend/src/shared/errorGuidance.ts';
 import {
   createOrderRequestSchema,
   createStaffRequestSchema,
@@ -229,7 +236,14 @@ test('password complexity and identifier regexes match PRD FR-06 and FR-07', () 
   assert.equal(validatePasswordStrength('StarsGlu2026').valid, false);
   assert.equal(validatePasswordStrength('starsglu#2026').valid, false);
   assert.equal(validatePasswordStrength('Stars#2').valid, false);
+  assert.equal(validatePasswordStrength('Stars#202').valid, false);
+  assert.equal(validatePasswordStrength('Stars#2026').valid, true);
   assert.equal(validatePasswordStrength('StarsGlu#2026').valid, true);
+
+  assert.equal(getPasswordStrengthSignal('').level, 'low');
+  assert.equal(getPasswordStrengthSignal('abc').label, 'Low');
+  assert.equal(getPasswordStrengthSignal('Abcdef12').label, 'Medium');
+  assert.equal(getPasswordStrengthSignal('Stars#2026').label, 'Strong');
 
   assert.equal(SGC_CODE_REGEX.test('SGC-8K4M9P'), true);
   assert.equal(SGC_CODE_REGEX.test('SGC-8K4M9P2X'), true);
@@ -570,4 +584,56 @@ test('formatWibCalendarDate formats ISO YYYY-MM-DD dates as DD MMM YYYY in WIB (
   assert.equal(formatWibCalendarDate('2026-12-10'), '10 Dec 2026');
   assert.equal(formatWibCalendarDate('2026-01-05'), '05 Jan 2026');
   assert.throws(() => formatWibCalendarDate('10-12-2026'), RangeError);
+});
+
+test('audit filter helpers count non-default facets and validate WIB date bounds (Batch 2.5O #3)', () => {
+  const def = createDefaultAuditFilter();
+  assert.equal(countActiveAuditFilters(def), 0);
+  assert.equal(validateAuditFilter(def), null);
+
+  assert.equal(
+    countActiveAuditFilters({
+      ...def,
+      actor: 'developer',
+      fullName: 'Raka',
+      select: 'XLSX',
+      dateMode: 'DATE_RANGE',
+    }),
+    4,
+  );
+  assert.equal(
+    validateAuditFilter({
+      ...def,
+      dateMode: 'DATE_RANGE',
+      dateFrom: '2026-12-12',
+      dateTo: '2026-12-10',
+    }),
+    'From Date must be on or before To Date.',
+  );
+});
+
+test('resolveErrorGuidance produces headline, explanation, and recovery steps across error classes (Batch 2.5O #12)', () => {
+  const network = resolveErrorGuidance({ error: new TypeError('Failed to fetch') });
+  assert.equal(network.headline, 'Connection interrupted');
+  assert.ok(!network.explanation.includes('Failed to fetch'));
+  assert.ok(network.steps.length >= 2);
+
+  const totp = resolveErrorGuidance({
+    code: 'INVALID_TOTP_CODE',
+    message: 'Incorrect 6-digit Google Authenticator code.',
+  });
+  assert.equal(totp.headline, 'Authenticator code not accepted');
+  assert.match(totp.explanation, /Incorrect 6-digit Google Authenticator code/);
+  assert.ok(totp.steps.some((s) => /Google Authenticator|backup/i.test(s)));
+
+  const coupon = resolveErrorGuidance({
+    message: 'Coupon STARS20 detached: minimum subtotal Rp 50.000 not met.',
+  });
+  assert.equal(coupon.headline, 'Coupon detached after order update');
+  assert.equal(coupon.tone, 'warning');
+  assert.ok(coupon.steps.length >= 2);
+
+  const lookup = resolveErrorGuidance({ code: 'ORDER_NOT_FOUND', message: 'Order ID not found' });
+  assert.equal(lookup.headline, 'Order ID not found');
+  assert.ok(lookup.steps.some((s) => /SGC-/i.test(s)));
 });

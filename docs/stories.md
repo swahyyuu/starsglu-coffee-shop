@@ -302,8 +302,13 @@
 - [x] **Item #8 (Admin Dashboard Informational Tooltips):** Add accessible hover & keyboard-focus informational tooltips (`role="tooltip"`, `aria-describedby`, info button trigger) to every KPI card, chart, and table in `AdminDashboardPage.tsx`.
 - [x] **Item #13 (Persistent Minimized Admin Sidebar):** Persist collapsed/minimized left sidebar state in `localStorage` (`starsglu_admin_sidebar_collapsed`) across `/admin/*` route changes and reloads in `AdminShell.tsx`. *(Verified Batch 2.5N: `25/25` unit tests, `8/8` backend Vitest files / `49/49` tests, `typecheck`/`lint` (`0` warnings)/`build` across `shared/`, `backend/`, `frontend/`, `54/54` Playwright `@mock`, `8/8` Playwright `@live` (`USE_MOCKS=false`), and scoped `/graphify` (`121` files, `999` nodes, `2858` edges, `33` communities, `0` directed cycles, `0` boundary violations).)*
 
-### Batch 2.5O — Queued V1.5 Wave-2 Backlog (`#3, #4, #9, #10, #11, #12`)
-- [ ] **Items #3, #4, #9, #10, #11, #12:** Queued V1.5 Wave-2 enhancement backlog pending after Batch 2.5N.
+### Batch 2.5O — V1.5 Wave-2: Audit Filter Popover, Admin Staff Onboarding & Actionable Error Recovery (`#3, #4, #9, #10, #11, #12`)
+- [x] **Item #3 (Unified `"Filter"` Popover for Staff & Sales History Audits):** Replace `AuditFilterBar` in `AdminStaffPage.tsx` and `AdminSalesPage.tsx` with `AuditFilterPopover.tsx` (`"Filter"` button + badge, accessible portal popover, Escape/outside-click close, `Apply` / `Reset Filters`).
+- [x] **Item #4 (Admin Staff RBAC Copy Cleanup):** Remove the `"DEVELOPER, ... sessions immediately"` notice copy from `AdminStaffPage.tsx`.
+- [x] **Item #9 (Consistent Add Staff Input Icons):** Add matching semantic icons on `Email`, `Phone Number`, `Username`, and `Full Name` inputs in `StaffOnboardingModal.tsx`.
+- [x] **Item #10 (Email Verification Explanation Under Email):** Remove `"New staff ... SMTP OTP"` copy and place a concise email verification note directly under `Email` in `StaffOnboardingModal.tsx`.
+- [x] **Item #11 (Live Password Strength Signal):** Add a live `Low` / `Medium` / `Strong` meter + status label and `10`-character complexity guidance across `shared/contracts/validation.ts`, `StaffOnboardingModal.tsx`, and `AdminStaffPage.tsx`.
+- [x] **Item #12 (Actionable Error Recovery Guidelines):** Create `errorGuidance.ts` and `ActionableErrorBanner.tsx` (integrated with `ErrorBanner.tsx`) displaying headline, explanation, recovery steps, and Retry/Reset actions across Customer, Cashier, and Admin views. *(Verified Batch 2.5O: `27/27` unit tests, `8/8` backend Vitest files / `49/49` tests, `typecheck`/`lint` (`0` warnings)/`build` across `shared/`, `backend/`, `frontend/`, `54/54` Playwright `@mock`, `8/8` Playwright `@live` (`USE_MOCKS=false`), and incremental `/graphify` (`123` files, `1028` nodes, `2804` edges, `29` communities, `0` directed cycles, `0` boundary violations).)*
 
 ### Batch 2.5P — Test Folder Consolidation *(Queued before Stage 3 — Task 1)*
 - [ ] **Test Folder Consolidation:** Consolidate test directory structure and runner wiring cleanly before Stage 3 (`US-15` / Task 15).

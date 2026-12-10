@@ -125,9 +125,18 @@ test.describe('Customer Checkout, Coupon Picker, Slip Modal & /check-order (@moc
     await checkOrder.lookupCode('123');
     await expect(page.locator('#receipt-format-error')).toContainText('SGC-');
 
-    // 2) Valid unknown code SGC-ZZZZZZ -> "Order ID not found"
+    // 2) Valid unknown code SGC-ZZZZZZ -> ActionableErrorBanner with headline, explanation, recovery steps, and Clear Code action (Batch 2.5O #12)
     await checkOrder.lookupCode('SGC-ZZZZZZ');
     await checkOrder.expectNotFound();
+    const lookupBanner = page.getByTestId('actionable-error-banner');
+    await expect(lookupBanner).toHaveAttribute('aria-live', 'polite');
+    await expect(lookupBanner.getByTestId('error-guidance-headline')).toHaveText('Order ID not found');
+    expect(
+      await lookupBanner.getByTestId('error-recovery-steps').locator('li').count(),
+    ).toBeGreaterThanOrEqual(2);
+    await lookupBanner.getByRole('button', { name: 'Clear Code', exact: true }).click();
+    await expect(lookupBanner).toHaveCount(0);
+    await expect(page.getByLabel('Order Code', { exact: true })).toHaveValue('');
 
     // 3) Paid mock code SGC-8K4M9P -> 4-step status stepper + itemized IDR bill
     await checkOrder.lookupCode('sgc-8k4m9p');

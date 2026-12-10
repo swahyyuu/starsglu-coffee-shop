@@ -1205,8 +1205,15 @@ Locked V1.1 business rules shared across all Stage 2.5 batches:
 
 *(Verified Batch 2.5N: `shared`/`backend`/`frontend` typecheck + lint (`0` warnings) + build, unit (`25/25`), backend Vitest (`8/8` files, `49/49` tests), Playwright `@mock` (`54/54`), Playwright `@live` (`8/8`, `USE_MOCKS=false`), and scoped `/graphify` (`121` files, `999` nodes, `2858` edges, `33` communities, `0` directed cycles, `0` boundary violations). Stopped cleanly before Batch 2.5O.)*
 
-### Batch 2.5O — Queued V1.5 Wave-2 Backlog (`#3, #4, #9, #10, #11, #12`)
-- [ ] **#3, #4, #9, #10, #11, #12.** Queued V1.5 Wave-2 enhancement backlog pending execution after Batch 2.5N.
+### Batch 2.5O — Audit Filter Popover, Admin Staff Onboarding & Actionable Error Recovery (`#3, #4, #9, #10, #11, #12`)
+- [x] **#3.** Replace the inline `AuditFilterBar` strip on both **Staff History Audit** (`AdminStaffPage.tsx`) and **Sales History Audit** (`AdminSalesPage.tsx`) with unified portal-anchored `AuditFilterPopover.tsx` (`"Filter"` button + active count badge, `role="dialog"`, Escape & outside-click dismissal, responsive positioning, `Actor`/`Full Name`/`Action` or `Format`/WIB Date Mode, **`Apply`** and **`Reset Filters`**).
+- [x] **#4.** Remove the `"DEVELOPER, ... sessions immediately"` notice banner/copy from `AdminStaffPage.tsx`.
+- [x] **#9.** Add matching leading icons inside **`Email`**, **`Phone Number`**, **`Username`**, and **`Full Name`** inputs in `StaffOnboardingModal.tsx` (`Add Staff`).
+- [x] **#10.** Remove `"New staff ... SMTP OTP"` copy from `StaffOnboardingModal.tsx` and place a clear email-verification explanation directly under the **`Email`** input (`before first sign-in and optional 2FA setup`).
+- [x] **#11.** Add a live **Password Strength Signal** indicator (`Low`, `Medium`, `Strong` 3-segment meter + `aria-live="polite"` status label via `getPasswordStrengthSignal`) paired with minimum `10`-character complexity guidance across `shared/contracts/validation.ts`, `schemas.ts`, `staff.service.ts`, `StaffOnboardingModal.tsx`, and `AdminStaffPage.tsx`.
+- [x] **#12.** Create `errorGuidance.ts` and `ActionableErrorBanner.tsx` (wrapping `ErrorBanner.tsx`) so API, network, validation, auth/2FA, coupon, and order errors across Customer, Cashier, and Admin views render a plain-language headline, explanation, step-by-step recovery guidelines, and Retry/Reset/Dismiss actions while keeping `role="alert"` and `aria-live="polite"` intact.
+
+*(Verified Batch 2.5O: `shared`/`backend`/`frontend` typecheck + lint (`0` errors, `0` warnings) + build, unit (`27/27`), backend Vitest (`8/8` files, `49/49` tests), Playwright `@mock` (`54/54`), Playwright `@live` (`8/8`, `USE_MOCKS=false`), and incremental `/graphify` (`123` files, `1028` nodes, `2804` edges, `29` communities, `0` directed cycles, `0` boundary violations). Stopped cleanly before Batch 2.5P and Stage 3 DevOps.)*
 
 ### Batch 2.5P — Test Folder Consolidation *(Queued before Stage 3 — Task 1)*
 - [ ] Consolidate unit, backend integration, and E2E test directories cleanly before Stage 3 (`Task 15`).

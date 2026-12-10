@@ -29,7 +29,39 @@ export function createDefaultAuditFilter(): AuditFilterState {
   };
 }
 
-/** Serialises the filter bar into the audit history query string. */
+/** Counts non-default facets shown on the unified Filter button badge. */
+export function countActiveAuditFilters(filter: AuditFilterState): number {
+  return (
+    (filter.actor.trim() ? 1 : 0) +
+    (filter.fullName.trim() ? 1 : 0) +
+    (filter.select !== 'ALL' ? 1 : 0) +
+    (filter.dateMode !== 'ALL' ? 1 : 0)
+  );
+}
+
+/** Shared WIB date-mode validation used by both audit and order filter popovers. */
+export function validateWibDateMode(
+  dateMode: AuditDateMode,
+  specificDate: string,
+  dateFrom: string,
+  dateTo: string,
+): string | null {
+  if (dateMode === 'SPECIFIC_DATE' && !specificDate) {
+    return 'Choose a date (WIB).';
+  }
+  if (dateMode === 'DATE_RANGE') {
+    if (!dateFrom || !dateTo) return 'Choose both From Date and To Date (WIB).';
+    if (dateFrom > dateTo) return 'From Date must be on or before To Date.';
+  }
+  return null;
+}
+
+/** Returns an error message when the draft audit filter cannot be applied, else `null`. */
+export function validateAuditFilter(filter: AuditFilterState): string | null {
+  return validateWibDateMode(filter.dateMode, filter.specificDate, filter.dateFrom, filter.dateTo);
+}
+
+/** Serialises the filter state into the audit history query string. */
 export function buildAuditQueryParams(
   filter: AuditFilterState,
   selectParam: 'action' | 'format',

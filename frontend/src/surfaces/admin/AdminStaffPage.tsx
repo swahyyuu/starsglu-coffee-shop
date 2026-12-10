@@ -47,7 +47,7 @@ import {
 import { AdminShell } from '../../shared/shells';
 import { useAuth } from '../auth/useAuth';
 import { StaffOnboardingModal } from './StaffOnboardingModal';
-import { AuditFilterBar } from './AuditFilterBar';
+import { AuditFilterPopover } from './AuditFilterPopover';
 import {
   buildAuditQueryParams,
   createDefaultAuditFilter,
@@ -597,9 +597,6 @@ export function AdminStaffPage() {
               <h2 className="font-display text-base font-semibold text-text-primary">
                 Staff Accounts (3-Tier RBAC)
               </h2>
-              <p className="text-xs text-text-secondary">
-                DEVELOPER, ADMIN, and CASHIER roles. Google Authenticator 2FA can be enabled opt-in via the row Actions (⋮) menu; deactivation revokes Redis sessions immediately.
-              </p>
             </div>
             <UserPlus className="w-4 h-4 text-text-muted" aria-hidden="true" />
           </div>
@@ -728,7 +725,7 @@ export function AdminStaffPage() {
             data-testid="staff-audit-log"
             className="rounded-lg bg-surface border border-border-subtle overflow-hidden"
           >
-            <div className="px-5 py-4 border-b border-border-subtle flex items-center justify-between gap-2">
+            <div className="px-5 py-4 border-b border-border-subtle flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-display text-base font-semibold text-text-primary">
                   Staff History Audit
@@ -737,20 +734,19 @@ export function AdminStaffPage() {
                   Developer-only immutable ledger tracking onboarding, OTP, 2FA, password resets, role changes, and revocations
                 </p>
               </div>
-              <ShieldCheck className="w-4 h-4 text-accent-text" aria-hidden="true" />
+              <AuditFilterPopover
+                prefix="staff-audit"
+                dialogLabel="Filter staff history audit"
+                value={auditFilter}
+                onApply={handleAuditFilterChange}
+                textOrder="actor-first"
+                selectLabel="Action"
+                selectOptions={STAFF_AUDIT_ACTION_FILTERS.map((value) => ({
+                  value,
+                  label: STAFF_AUDIT_ACTION_FILTER_LABELS[value],
+                }))}
+              />
             </div>
-
-            <AuditFilterBar
-              prefix="staff-audit"
-              value={auditFilter}
-              onChange={handleAuditFilterChange}
-              textOrder="actor-first"
-              selectLabel="Action"
-              selectOptions={STAFF_AUDIT_ACTION_FILTERS.map((value) => ({
-                value,
-                label: STAFF_AUDIT_ACTION_FILTER_LABELS[value],
-              }))}
-            />
 
             {auditLoading ? (
               <div className="p-4">
@@ -1443,7 +1439,7 @@ export function AdminStaffPage() {
         open={Boolean(resetTarget)}
         onClose={handleCloseResetModal}
         title={resetTarget ? `Reset Password — @${resetTarget.username}` : 'Reset Password'}
-        description="Enforces 8+ chars with uppercase, lowercase, digit, and symbol."
+        description="Enforces 10+ chars with uppercase, lowercase, digit, and symbol."
         footer={
           <>
             <Button variant="secondary" onClick={handleCloseResetModal} disabled={resetting}>
@@ -1454,7 +1450,7 @@ export function AdminStaffPage() {
               reasons={[
                 ...(!resetStrength.valid
                   ? [
-                      'Password must be at least 8 characters and include uppercase, lowercase, number, and symbol',
+                      'Password must be at least 10 characters and include uppercase, lowercase, number, and symbol',
                     ]
                   : []),
                 ...(!resetMatches ? ['Retype New Password must match New Password'] : []),
@@ -1516,7 +1512,7 @@ export function AdminStaffPage() {
 
           <ul className="rounded-md bg-surface-subtle/60 border border-border-subtle p-3 space-y-1 text-xs">
             {[
-              { label: 'At least 8 characters', ok: resetStrength.checks.minLength },
+              { label: 'At least 10 characters', ok: resetStrength.checks.minLength },
               {
                 label: 'Uppercase + lowercase letters',
                 ok: resetStrength.checks.hasUpper && resetStrength.checks.hasLower,

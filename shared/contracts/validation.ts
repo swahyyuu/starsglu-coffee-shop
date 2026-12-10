@@ -21,13 +21,21 @@ export interface PasswordStrengthResult {
   checks: PasswordStrengthChecks;
 }
 
+export type PasswordStrengthLevel = 'low' | 'medium' | 'strong';
+
+export interface PasswordStrengthSignal extends PasswordStrengthResult {
+  level: PasswordStrengthLevel;
+  label: 'Low' | 'Medium' | 'Strong';
+  metCount: number;
+}
+
 /**
- * Enforces PRD FR-07 staff password policy:
- * >= 8 characters, at least 1 uppercase, 1 lowercase, 1 digit, and 1 symbol.
+ * Enforces staff password policy:
+ * >= 10 characters, at least 1 uppercase, 1 lowercase, 1 digit, and 1 symbol.
  */
 export function validatePasswordStrength(password: string): PasswordStrengthResult {
   const checks: PasswordStrengthChecks = {
-    minLength: password.length >= 8,
+    minLength: password.length >= 10,
     hasUpper: /[A-Z]/.test(password),
     hasLower: /[a-z]/.test(password),
     hasDigit: /[0-9]/.test(password),
@@ -43,6 +51,19 @@ export function validatePasswordStrength(password: string): PasswordStrengthResu
       checks.hasSymbol,
     checks,
   };
+}
+
+/** Computes a live Low / Medium / Strong signal from the 5 complexity checks. */
+export function getPasswordStrengthSignal(password: string): PasswordStrengthSignal {
+  const result = validatePasswordStrength(password);
+  const metCount = Object.values(result.checks).filter(Boolean).length;
+  if (result.valid) {
+    return { ...result, level: 'strong', label: 'Strong', metCount };
+  }
+  if (metCount >= 3) {
+    return { ...result, level: 'medium', label: 'Medium', metCount };
+  }
+  return { ...result, level: 'low', label: 'Low', metCount };
 }
 
 export type QrTargetValidationResult =

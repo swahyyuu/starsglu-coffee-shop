@@ -528,6 +528,12 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await admin.navigateSidebar('Staff');
     await expect(page).toHaveURL(/\/admin\/staff/);
 
+    // Batch 2.5O #4: Remove "DEVELOPER, ... sessions immediately" notice copy from Admin Staff
+    await expect(page.locator('main#admin-main')).not.toContainText(/sessions immediately/i);
+    await expect(page.locator('main#admin-main')).not.toContainText(
+      'DEVELOPER, ADMIN, and CASHIER roles.',
+    );
+
     // Self-deactivation/self-delete for current admin and DEVELOPER controls are protected; Staff History Audit is DEVELOPER-only (#8)
     await expect(page.getByTestId('staff-audit-log')).toHaveCount(0);
     const adminStaffAuditProbe = await page.evaluate(async () => {
@@ -555,6 +561,30 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await page.keyboard.press('Escape');
 
     await admin.openAddStaffModal();
+    // Batch 2.5O #9, #10, #11: Matching input icons, Email verification copy (no "New staff ... SMTP OTP"), and live Low/Medium/Strong password signal
+    const staffModal = page.getByRole('dialog');
+    await expect(staffModal.getByTestId('staff-email-icon')).toBeVisible();
+    await expect(staffModal.getByTestId('staff-phone-icon')).toBeVisible();
+    await expect(staffModal.getByTestId('staff-username-icon')).toBeVisible();
+    await expect(staffModal.getByTestId('staff-fullname-icon')).toBeVisible();
+    await expect(staffModal).not.toContainText(/New staff.*SMTP OTP|PENDING_EMAIL_VERIFICATION/i);
+    await expect(staffModal.getByTestId('staff-email-verification-hint')).toContainText(
+      /6-digit verification code.*first sign-in.*2FA/i,
+    );
+    await expect(staffModal).toContainText(/at least 10 characters/i);
+
+    const pwdField = staffModal.getByLabel('Password', { exact: true });
+    await pwdField.fill('abc');
+    await expect(staffModal.getByTestId('password-strength-label')).toHaveText('Low');
+    await pwdField.fill('Abcdef12');
+    await expect(staffModal.getByTestId('password-strength-label')).toHaveText('Medium');
+    await pwdField.fill('StarsGlu#2026');
+    await expect(staffModal.getByTestId('password-strength-label')).toHaveText('Strong');
+    await expect(staffModal.getByTestId('password-strength-meter')).toHaveAttribute(
+      'aria-valuenow',
+      '3',
+    );
+
     // Require Full Name + strong password before enabling Step 1 submit
     await admin.fillStaffStep1({
       email: 'bima.cashier@starsglu.id',
@@ -599,9 +629,18 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await expect(page.getByTestId('otp-expiry-countdown')).toBeVisible();
     await expect(page.getByTestId('otp-resend-button')).toBeDisabled();
 
-    // Wrong OTP shows inline error
+    // Wrong OTP shows actionable error banner with headline, explanation, and recovery steps (Batch 2.5O #12)
     await admin.submitOtpCode('999999');
-    await expect(page.getByRole('dialog')).toContainText('Incorrect 6-digit verification code.');
+    const otpAlert = page.getByRole('dialog').getByTestId('actionable-error-banner');
+    await expect(otpAlert).toBeVisible();
+    await expect(otpAlert).toHaveAttribute('aria-live', 'polite');
+    await expect(otpAlert.getByTestId('error-guidance-headline')).toHaveText(
+      'Verification code did not match',
+    );
+    await expect(otpAlert.getByTestId('error-guidance-explanation')).toContainText(
+      'Incorrect 6-digit verification code.',
+    );
+    expect(await otpAlert.getByTestId('error-recovery-steps').locator('li').count()).toBeGreaterThanOrEqual(2);
 
     // Valid OTP 123456 activates user with Full Name shown
     await admin.submitOtpCode('123456');
@@ -810,33 +849,57 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await expect(salesAuditSection).toBeVisible();
     await expect(salesAuditSection).toContainText('Full Name');
     await expect(salesAuditSection).toContainText('Raka Pratama');
+    await expect(page.getByTestId('sales-audit-pagination')).toContainText(/Page 1 of \d+/);
+
+    // Batch 2.5O #3: Unified "Filter" button + popover on Sales History Audit (Apply, Reset Filters, Escape, outside-click, badge)
+    await expect(page.getByTestId('sales-audit-filter-panel')).toHaveCount(0);
+    await page.getByTestId('sales-audit-filter-button').click();
+    await expect(page.getByTestId('sales-audit-filter-panel')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('sales-audit-filter-panel')).toHaveCount(0);
+
+    await page.getByTestId('sales-audit-filter-button').click();
     await expect(page.getByTestId('sales-audit-mode-ALL')).toBeVisible();
     await expect(page.getByTestId('sales-audit-mode-SPECIFIC_DATE')).toBeVisible();
     await expect(page.getByTestId('sales-audit-mode-DATE_RANGE')).toBeVisible();
-    await expect(page.getByTestId('sales-audit-pagination')).toContainText(/Page 1 of \d+/);
-
-    // Batch 2.5K #4: Sales History Audit multi-criteria filtering (Full Name, Actor, Format, Date Modes, Reset Filters)
     await expect(page.getByTestId('sales-audit-filter-full-name')).toBeVisible();
     await expect(page.getByTestId('sales-audit-filter-actor')).toBeVisible();
     await expect(page.getByTestId('sales-audit-filter-select')).toBeVisible();
     await page.getByTestId('sales-audit-filter-select').selectOption('XLSX');
+    await page.getByTestId('sales-audit-filter-apply').click();
+    await expect(page.getByTestId('sales-audit-filter-badge')).toHaveText('1');
     await expect(salesAuditSection).toContainText('Sari Wulandari');
     await expect(salesAuditSection).not.toContainText('Raka Pratama');
+
+    await page.getByTestId('sales-audit-filter-button').click();
     await page.getByTestId('sales-audit-filter-actor').fill('developer');
+    await page.getByTestId('sales-audit-filter-apply').click();
+    await expect(page.getByTestId('sales-audit-filter-badge')).toHaveText('2');
     await expect(salesAuditSection).toContainText('No matching sales export records');
+
+    await page.getByTestId('sales-audit-filter-button').click();
     await page.getByTestId('sales-audit-filter-reset').click();
+    await expect(page.getByTestId('sales-audit-filter-badge')).toHaveCount(0);
     await expect(salesAuditSection).toContainText('Raka Pratama');
     await expect(salesAuditSection).toContainText('Sari Wulandari');
+
+    await page.getByTestId('sales-audit-filter-button').click();
     await page.getByTestId('sales-audit-filter-full-name').fill('Raka');
+    await page.getByTestId('sales-audit-filter-apply').click();
     await expect(salesAuditSection).toContainText('Raka Pratama');
     await expect(salesAuditSection).not.toContainText('Sari Wulandari');
+    await page.getByTestId('sales-audit-filter-button').click();
     await page.getByTestId('sales-audit-filter-reset').click();
 
-    // Date range filter with future dates shows empty state cleanly, All restores entries
+    // Date range filter with future dates shows empty state cleanly, Reset restores entries
+    await page.getByTestId('sales-audit-filter-button').click();
     await page.getByTestId('sales-audit-mode-SPECIFIC_DATE').click();
     await page.getByTestId('sales-audit-specific-date').fill('2099-01-01');
+    await page.getByTestId('sales-audit-filter-apply').click();
     await expect(salesAuditSection).toContainText('No matching sales export records');
+    await page.getByTestId('sales-audit-filter-button').click();
     await page.getByTestId('sales-audit-mode-ALL').click();
+    await page.getByTestId('sales-audit-filter-apply').click();
     await expect(salesAuditSection).toContainText('Raka Pratama');
 
     await admin.navigateSidebar('Staff');
@@ -857,31 +920,51 @@ test.describe('Admin Back-Office 7 Surfaces & Email-OTP Onboarding (@mock)', () 
     await expect(staffAuditSection).toContainText('TOTP_ENROLLED');
     await expect(staffAuditSection).toContainText('TOTP_RESET_BY_ADMIN');
     await expect(staffAuditSection).toContainText('Raka Pratama');
+    await expect(page.getByTestId('staff-audit-pagination')).toContainText(/Page 1 of \d+/);
+
+    // Batch 2.5O #3: Unified "Filter" button + popover on Staff History Audit (outside-click close, Actor, Full Name, Action, Date Modes, Apply & Reset Filters)
+    await expect(page.getByTestId('staff-audit-filter-panel')).toHaveCount(0);
+    await page.getByTestId('staff-audit-filter-button').click();
+    await expect(page.getByTestId('staff-audit-filter-panel')).toBeVisible();
+    // Outside click dismisses popover
+    await staffAuditSection.getByRole('heading', { name: 'Staff History Audit' }).click();
+    await expect(page.getByTestId('staff-audit-filter-panel')).toHaveCount(0);
+
+    await page.getByTestId('staff-audit-filter-button').click();
     await expect(page.getByTestId('staff-audit-mode-ALL')).toBeVisible();
     await expect(page.getByTestId('staff-audit-mode-SPECIFIC_DATE')).toBeVisible();
     await expect(page.getByTestId('staff-audit-mode-DATE_RANGE')).toBeVisible();
-    await expect(page.getByTestId('staff-audit-pagination')).toContainText(/Page 1 of \d+/);
-
-    // Batch 2.5K #3: Staff History Audit multi-criteria filtering (Actor, Full Name, Action, Date Modes, Reset Filters)
     await expect(page.getByTestId('staff-audit-filter-actor')).toBeVisible();
     await expect(page.getByTestId('staff-audit-filter-full-name')).toBeVisible();
     await expect(page.getByTestId('staff-audit-filter-select')).toBeVisible();
     await page.getByTestId('staff-audit-filter-select').selectOption('DEACTIVATED');
+    await page.getByTestId('staff-audit-filter-apply').click();
+    await expect(page.getByTestId('staff-audit-filter-badge')).toHaveText('1');
     await expect(staffAuditSection).toContainText('Updated cashier status from ACTIVE to DEACTIVATED.');
     await expect(staffAuditSection).not.toContainText('TOTP_RESET_BY_ADMIN');
+
+    await page.getByTestId('staff-audit-filter-button').click();
     await page.getByTestId('staff-audit-filter-reset').click();
+    await page.getByTestId('staff-audit-filter-button').click();
     await page.getByTestId('staff-audit-filter-actor').fill('developer');
     await page.getByTestId('staff-audit-filter-full-name').fill('Raka');
     await page.getByTestId('staff-audit-filter-select').selectOption('PASSWORD_RESET');
+    await page.getByTestId('staff-audit-filter-apply').click();
+    await expect(page.getByTestId('staff-audit-filter-badge')).toHaveText('3');
     await expect(staffAuditSection).toContainText('STAFF_PASSWORD_RESET');
     await expect(staffAuditSection).not.toContainText('Sari Wulandari');
+    await page.getByTestId('staff-audit-filter-button').click();
     await page.getByTestId('staff-audit-filter-reset').click();
 
+    await page.getByTestId('staff-audit-filter-button').click();
     await page.getByTestId('staff-audit-mode-DATE_RANGE').click();
     await page.getByTestId('staff-audit-from-date').fill('2099-01-01');
     await page.getByTestId('staff-audit-to-date').fill('2099-01-02');
+    await page.getByTestId('staff-audit-filter-apply').click();
     await expect(staffAuditSection).toContainText('No matching staff audit records');
+    await page.getByTestId('staff-audit-filter-button').click();
     await page.getByTestId('staff-audit-mode-ALL').click();
+    await page.getByTestId('staff-audit-filter-apply').click();
 
     // Compact < / > arrow pagination inside Admin Order Details Inspect (#9)
     await admin.navigateSidebar('Orders');

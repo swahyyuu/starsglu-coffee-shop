@@ -19,7 +19,7 @@ import {
   type OrderStatus,
 } from '@starsglu/contracts';
 import { ApiClientError, apiFetch } from '../../shared/apiClient';
-import { Button, ErrorBanner, PayableIdrAmount, StatusPill } from '../../shared/components';
+import { ActionableErrorBanner, Button, PayableIdrAmount, StatusPill } from '../../shared/components';
 import { formatDestination, isTableDestination } from '../../shared/destination';
 import { CustomerShell } from '../../shared/shells';
 
@@ -246,8 +246,15 @@ export function CheckOrderPage() {
 
         {/* 404 / 429 / Generic Lookup Errors */}
         {lookupError ? (
-          <ErrorBanner
+          <ActionableErrorBanner
             tone={lookupError.kind === 'rate_limited' ? 'warning' : 'danger'}
+            code={
+              lookupError.kind === 'rate_limited'
+                ? 'LOOKUP_RATE_LIMITED'
+                : lookupError.kind === 'not_found'
+                  ? 'ORDER_NOT_FOUND'
+                  : undefined
+            }
             title={
               lookupError.kind === 'rate_limited'
                 ? 'Lookup cooldown active'
@@ -265,6 +272,16 @@ export function CheckOrderPage() {
                 ? () => void fetchOrderStatus(codeInput, false)
                 : undefined
             }
+            onReset={
+              lookupError.kind !== 'rate_limited'
+                ? () => {
+                    setCodeInput('');
+                    setLookupError(null);
+                    setFormatError(null);
+                  }
+                : undefined
+            }
+            resetLabel="Clear Code"
           />
         ) : null}
 

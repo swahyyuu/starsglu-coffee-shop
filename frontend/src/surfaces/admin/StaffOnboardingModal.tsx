@@ -1,10 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { CheckCircle2, Circle, Clock, MailCheck, RefreshCw } from 'lucide-react';
+import { AtSign, CheckCircle2, Circle, Clock, Mail, MailCheck, Phone, RefreshCw, User } from 'lucide-react';
 import {
+  getPasswordStrengthSignal,
   OTP_CODE_REGEX,
   PHONE_ID_REGEX,
   USERNAME_REGEX,
-  validatePasswordStrength,
   type StaffRole,
   type StaffUserDto,
 } from '@starsglu/contracts';
@@ -92,7 +92,7 @@ export function StaffOnboardingModal({
     return () => window.clearInterval(timer);
   }, [open, step]);
 
-  const strength = validatePasswordStrength(password);
+  const strength = getPasswordStrengthSignal(password);
   const passwordsMatch = password.length > 0 && password === retypePassword;
   const showMismatch = retypePassword.length > 0 && password !== retypePassword;
 
@@ -122,7 +122,7 @@ export function StaffOnboardingModal({
   }
   if (!strength.valid) {
     step1DisabledReasons.push(
-      'Password must be at least 8 characters and include uppercase, lowercase, number, and symbol',
+      'Password must be at least 10 characters and include uppercase, lowercase, number, and symbol',
     );
   }
   if (!passwordsMatch) {
@@ -236,12 +236,35 @@ export function StaffOnboardingModal({
   };
 
   const passwordRules = [
-    { key: 'minLength', label: 'At least 8 characters', ok: strength.checks.minLength },
+    { key: 'minLength', label: 'At least 10 characters', ok: strength.checks.minLength },
     { key: 'hasUpper', label: '1 uppercase letter (A–Z)', ok: strength.checks.hasUpper },
     { key: 'hasLower', label: '1 lowercase letter (a–z)', ok: strength.checks.hasLower },
     { key: 'hasDigit', label: '1 number (0–9)', ok: strength.checks.hasDigit },
     { key: 'hasSymbol', label: '1 symbol (!@#$%^&*...)', ok: strength.checks.hasSymbol },
   ];
+
+  const strengthLabelColor =
+    strength.level === 'strong'
+      ? 'text-status-success-text'
+      : strength.level === 'medium'
+        ? 'text-status-warning-text'
+        : 'text-status-danger-text';
+
+  const strengthSegmentCount =
+    password.length === 0
+      ? 0
+      : strength.level === 'strong'
+        ? 3
+        : strength.level === 'medium'
+          ? 2
+          : 1;
+
+  const strengthActiveBarClass =
+    strength.level === 'strong'
+      ? 'bg-status-success-text'
+      : strength.level === 'medium'
+        ? 'bg-status-warning-text'
+        : 'bg-status-danger-text';
 
   return (
     <Modal
@@ -250,7 +273,7 @@ export function StaffOnboardingModal({
       title={step === 'form' ? 'Add Staff Account' : 'Verify Staff Email OTP'}
       description={
         step === 'form'
-          ? 'New staff start as PENDING_EMAIL_VERIFICATION until verified with a 6-digit SMTP OTP.'
+          ? 'Create a staff account and verify their email address before first sign-in.'
           : `Enter the 6-digit verification code sent to ${activeStaff?.email ?? 'staff email'}.`
       }
       maxWidthClass="max-w-[520px]"
@@ -302,16 +325,32 @@ export function StaffOnboardingModal({
               <label htmlFor="staff-email" className="block text-xs font-semibold text-text-primary mb-1">
                 Email
               </label>
-              <input
-                id="staff-email"
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                onBlur={() => setTouched((prev) => ({ ...prev, email: true }))}
-                placeholder="name@starsglu.id"
-                className="w-full h-[44px] px-3 rounded-sm border border-border-strong text-sm"
-              />
+              <div className="relative">
+                <Mail
+                  data-testid="staff-email-icon"
+                  className="w-4 h-4 text-text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <input
+                  id="staff-email"
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  onBlur={() => setTouched((prev) => ({ ...prev, email: true }))}
+                  placeholder="name@starsglu.id"
+                  aria-describedby="staff-email-verification-hint"
+                  className="w-full h-[44px] pl-9 pr-3 rounded-sm border border-border-strong text-sm"
+                />
+              </div>
+              <p
+                id="staff-email-verification-hint"
+                data-testid="staff-email-verification-hint"
+                className="mt-1 text-[11px] text-text-secondary"
+              >
+                We send a 6-digit verification code to confirm this email address before first sign-in and optional 2FA setup.
+              </p>
               {(touched.email || email.length > 0) && !emailValid ? (
                 <p className="mt-1 text-[11px] font-medium text-status-danger-text">
                   Enter a valid email address (e.g. name@starsglu.id).
@@ -323,16 +362,24 @@ export function StaffOnboardingModal({
               <label htmlFor="staff-phone" className="block text-xs font-semibold text-text-primary mb-1">
                 Phone Number
               </label>
-              <input
-                id="staff-phone"
-                type="tel"
-                required
-                value={phoneNumber}
-                onChange={(e) => setPhoneNumber(e.target.value)}
-                onBlur={() => setTouched((prev) => ({ ...prev, phone: true }))}
-                placeholder="081234567890"
-                className="w-full h-[44px] px-3 rounded-sm border border-border-strong text-sm tabular-nums"
-              />
+              <div className="relative">
+                <Phone
+                  data-testid="staff-phone-icon"
+                  className="w-4 h-4 text-text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <input
+                  id="staff-phone"
+                  type="tel"
+                  required
+                  value={phoneNumber}
+                  onChange={(e) => setPhoneNumber(e.target.value)}
+                  onBlur={() => setTouched((prev) => ({ ...prev, phone: true }))}
+                  placeholder="081234567890"
+                  className="w-full h-[44px] pl-9 pr-3 rounded-sm border border-border-strong text-sm tabular-nums"
+                />
+              </div>
               {(touched.phone || phoneNumber.length > 0) && !phoneValid ? (
                 <p className="mt-1 text-[11px] font-medium text-status-danger-text">
                   Use Indonesian format: 08..., +62..., or 62... (10–15 digits).
@@ -344,16 +391,24 @@ export function StaffOnboardingModal({
               <label htmlFor="staff-username" className="block text-xs font-semibold text-text-primary mb-1">
                 Username
               </label>
-              <input
-                id="staff-username"
-                type="text"
-                required
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                onBlur={() => setTouched((prev) => ({ ...prev, username: true }))}
-                placeholder="bima_pos"
-                className="w-full h-[44px] px-3 rounded-sm border border-border-strong text-sm"
-              />
+              <div className="relative">
+                <AtSign
+                  data-testid="staff-username-icon"
+                  className="w-4 h-4 text-text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <input
+                  id="staff-username"
+                  type="text"
+                  required
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  onBlur={() => setTouched((prev) => ({ ...prev, username: true }))}
+                  placeholder="bima_pos"
+                  className="w-full h-[44px] pl-9 pr-3 rounded-sm border border-border-strong text-sm"
+                />
+              </div>
               {(touched.username || username.length > 0) && !usernameValid ? (
                 <p className="mt-1 text-[11px] font-medium text-status-danger-text">
                   3–50 characters using letters, numbers, or underscores only.
@@ -365,17 +420,25 @@ export function StaffOnboardingModal({
               <label htmlFor="staff-fullname" className="block text-xs font-semibold text-text-primary mb-1">
                 Full Name <span className="text-status-danger-text">*</span>
               </label>
-              <input
-                id="staff-fullname"
-                data-testid="staff-fullname-input"
-                type="text"
-                required
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                onBlur={() => setTouched((prev) => ({ ...prev, fullName: true }))}
-                placeholder="Bima Pratama"
-                className="w-full h-[44px] px-3 rounded-sm border border-border-strong text-sm"
-              />
+              <div className="relative">
+                <User
+                  data-testid="staff-fullname-icon"
+                  className="w-4 h-4 text-text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <input
+                  id="staff-fullname"
+                  data-testid="staff-fullname-input"
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  onBlur={() => setTouched((prev) => ({ ...prev, fullName: true }))}
+                  placeholder="Bima Pratama"
+                  className="w-full h-[44px] pl-9 pr-3 rounded-sm border border-border-strong text-sm"
+                />
+              </div>
               {touched.fullName && !fullNameValid ? (
                 <p className="mt-1 text-[11px] font-medium text-status-danger-text">
                   Full name is required.
@@ -435,10 +498,41 @@ export function StaffOnboardingModal({
             </div>
           </div>
 
-          {/* Live 5-Rule Complexity Checklist */}
-          <div className="rounded-md bg-surface-subtle/60 border border-border-subtle p-3 space-y-1.5">
-            <p className="text-xs font-semibold text-text-primary">Password Security Checklist</p>
-            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-xs">
+          {/* Live Password Strength Signal & 5-Rule Complexity Checklist */}
+          <div className="rounded-md bg-surface-subtle/60 border border-border-subtle p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-text-primary">Password Strength</p>
+              <span
+                data-testid="password-strength-label"
+                aria-live="polite"
+                className={`text-xs font-bold ${password.length === 0 ? 'text-text-muted' : strengthLabelColor}`}
+              >
+                {strength.label}
+              </span>
+            </div>
+            <div
+              data-testid="password-strength-meter"
+              role="meter"
+              aria-label="Password strength"
+              aria-valuemin={0}
+              aria-valuemax={3}
+              aria-valuenow={strengthSegmentCount}
+              aria-valuetext={strength.label}
+              className="grid grid-cols-3 gap-1.5"
+            >
+              {[1, 2, 3].map((segment) => (
+                <div
+                  key={segment}
+                  className={`h-1.5 rounded-full transition-colors duration-150 ${
+                    segment <= strengthSegmentCount ? strengthActiveBarClass : 'bg-border-subtle'
+                  }`}
+                />
+              ))}
+            </div>
+            <p className="text-[11px] text-text-secondary">
+              Use at least 10 characters with uppercase, lowercase, number, and symbol.
+            </p>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-xs pt-0.5">
               {passwordRules.map((rule) => (
                 <li
                   key={rule.key}
