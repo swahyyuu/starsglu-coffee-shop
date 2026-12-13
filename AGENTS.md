@@ -8,7 +8,7 @@
   - `@docs/PRD.md` — Functional requirements (`FR-01`–`FR-15` + Stage 2.5 deltas `A1`–`E1`), RBAC matrix, user journeys, NFRs
   - `@docs/DESIGN.md` — Global color palette, typography, `4px` spacing, component anatomy, visual guardrails
   - `@docs/Architecture.md` — Monorepo layout, PostgreSQL schema, REST/SSE contracts, workers, K8s/Helm runtime
-  - `@docs/stories.md` — Ordered delivery backlog (`US-01`–`US-17` + Stage 2.5 Batches `2.5A`–`2.5D`) across Stages 0B–4
+  - `@docs/stories.md` — Ordered delivery backlog (`US-01`–`US-17` + Stage 2.5 Batches `2.5A`–`2.5Q`) across Stages 0B–4
 
 ## 2. Hard Invariants (NEVER Violate)
 1. **Zero Incremental Public IDs & Unified 6-Char Tracking Code:** Never expose auto-increment integer IDs in URLs, API payloads, or receipts. Use **UUID v4** for entity IDs, **6-char crypto-random `SGC-XXXXXX`** (unambiguous alphabet excluding `0/O/1/I`, minted at order creation for immediate `/check-order` tracking from `WAITING_PAYMENT` through `COMPLETED`, with legacy 8-char lookup compatibility), and **`INV-YYYYMMDD-XXXXXX`** (WIB date + 6 random unambiguous chars) for invoices.
@@ -36,7 +36,7 @@
 - **Stage 0B:** Initialize monorepo, `devops/compose.local.yaml`, and `frontend/src/styles/tokens.css` from `docs/DESIGN.md`.
 - **Stage 1:** Build all 3 UI surfaces with MSW mocks and pass Playwright `@mock` + `axe-core` WCAG 2.1 AA (`0` critical/serious issues).
 - **Stage 2:** Build Fastify API, PostgreSQL migrations, MinIO, Mailpit OTP, and 30-min auto-cancel worker; pass Playwright `@live` against `compose.local.yaml` + `/graphify` zero-cycle check.
-- **Stage 2.5:** Complete V1.1 stabilization & delta (`A1`–`E1`, Batches `2.5A`–`2.5D`), `0` ESLint warnings, `0` console 404s, incremental `/graphify`, and `/ponytail-audit` gate.
+- **Stage 2.5:** Complete V1.1–V1.6 stabilization & deltas (`Batches 2.5A`–`2.5Q`), unified test folders (`backend/tests/unit/`, `backend/tests/integration/`, `frontend/tests/e2e/`), `0` ESLint warnings, `0` console 404s, incremental `/graphify`, and `/ponytail-audit` gate.
 - **Stage 3:** Pass non-root Docker builds, Trivy scan (`0 CRITICAL` CVEs), capsulated `/playwright-ci` (`compose.ci.yaml`), and `helm lint`.
 - **Stage 4:** Production cutover, OpenTelemetry/Prometheus/Grafana/Loki/Alertmanager dashboards, and verified `pg_dump` restore drill.
 

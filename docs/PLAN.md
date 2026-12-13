@@ -55,9 +55,6 @@ Five implied failure modes most likely to bite real users—each pinned to a con
 │       ├── index.ts                            # All shared DTOs, enums, error codes, SSE payloads
 │       ├── pricing.ts                          # Pure integer IDR tax, coupon, Dibuletin, Rupiah denominations, WIB date math
 │       └── validation.ts                       # Password complexity, SGC/table/phone regexes
-├── tests/unit/
-│   ├── idr.test.ts                             # Existing (US-02)
-│   └── pricing.test.ts                         # Unit tests for shared/contracts/pricing.ts & validation.ts
 ├── frontend/
 │   ├── playwright.config.ts                    # @mock, @live, @a11y, @smoke projects; USE_MOCKS switch
 │   ├── nginx.conf                              # Non-root :8080 SPA + SSE proxy config
@@ -72,23 +69,27 @@ Five implied failure modes most likely to bite real users—each pinned to a con
 │   │       ├── cashier/                        # useOrderStream.ts, CashierOrdersPage.tsx, OrderQueuePane.tsx, PosCatalogPane.tsx, ReceiptPaymentPanel.tsx, ThermalReceiptPrintView.tsx
 │   │       └── admin/                          # AdminDashboardPage.tsx, AdminProductsPage.tsx, ProductFormModal.tsx, AuditDrawer.tsx, AdminCouponsPage.tsx, AdminOrdersPage.tsx, AdminSalesPage.tsx, AdminTablesPage.tsx, AdminStaffPage.tsx, StaffOnboardingModal.tsx
 │   └── tests/e2e/
-│       ├── helpers/mailpit.ts                  # Stage 2/3 live Mailpit OTP fetcher
+│       ├── helpers/                            # mailpit.ts, totp.ts
 │       ├── poms/                               # LandingPage.pom.ts, MenuPage.pom.ts, CheckoutPage.pom.ts, CheckOrderPage.pom.ts, StaffLoginPage.pom.ts, CashierOrdersPage.pom.ts, AdminPages.pom.ts
 │       └── specs/                              # customer-menu.spec.ts, customer-checkout.spec.ts, cashier-pos.spec.ts, admin-backoffice.spec.ts, a11y-and-vitals.spec.ts, live-journeys.spec.ts, live-concurrency.spec.ts, smoke.spec.ts
 ├── backend/
 │   ├── Dockerfile                              # Multi-stage Node 22 -> node:22-alpine (UID 1001)
-│   ├── migrations/001_init.sql                 # All 13 tables, ENUMs, CHECKs, indexes
+│   ├── migrations/001_init.sql                 # Core + Stage 2.5 migrations (001–009)
+│   ├── tests/
+│   │   ├── unit/                               # idr.test.ts, pricing.test.ts, cartStore.test.ts, totp.test.ts
+│   │   └── integration/                        # app.test.ts, migrate.test.ts, auth.test.ts, catalog.test.ts, coupons.test.ts, cashierOrders.test.ts, customerOrders.test.ts, sales.test.ts, authTestHelper.ts
 │   └── src/
 │       ├── app.ts, server.ts                   # Fastify registration, worker lifecycle, 15s SIGTERM drain
 │       ├── infra/                              # db.ts, redis.ts, minio.ts, mailer.ts, errors.ts, readiness.ts, migrate.ts, seed.ts, telemetry.ts, metrics.ts
 │       ├── workers/unpaidAutoCancel.ts         # 30-min Redis-locked auto-cancel job
 │       └── modules/
-│           ├── auth/                           # auth.guard.ts, auth.service.ts, auth.routes.ts, staff.service.ts, staff.routes.ts, auth.test.ts
-│           ├── catalog/                        # catalog.service.ts, catalog.routes.ts, catalog.test.ts
-│           ├── tables/                         # tables.routes.ts
+│           ├── auth/                           # auth.guard.ts, auth.service.ts, auth.routes.ts, staff.service.ts, staff.routes.ts
+│           ├── catalog/                        # catalog.service.ts, catalog.routes.ts
+│           ├── tables/                         # tables.routes.ts, tables.service.ts
 │           ├── coupons/                        # coupons.service.ts, coupons.routes.ts
-│           ├── orders/                         # identifiers.ts, orderEvents.ts, orders.service.ts, customerOrders.routes.ts, cashierOrders.service.ts, cashierOrders.routes.ts, adminOrders.routes.ts, customerOrders.test.ts, cashierOrders.test.ts
-│           └── sales/                          # sales.service.ts, salesPdf.ts, sales.routes.ts, sales.test.ts
+│           ├── orders/                         # identifiers.ts, orderEvents.ts, orders.service.ts, customerOrders.routes.ts, cashierOrders.service.ts, cashierOrders.routes.ts, adminOrders.routes.ts
+│           ├── settings/                       # settings.service.ts, settings.routes.ts
+│           └── sales/                          # sales.service.ts, salesPdf.ts, salesExcel.ts, sales.routes.ts
 ├── devops/
 │   ├── compose.local.yaml                      # Local stack (+ api/web optional profiles)
 │   ├── compose.ci.yaml                         # Stage 3 CI-capsulated /playwright-ci stack
@@ -1225,5 +1226,8 @@ Locked V1.1 business rules shared across all Stage 2.5 batches:
 
 *(Verified Batch 2.5P: `shared`/`backend`/`frontend` typecheck + lint (`0` errors, `0` warnings) + build, unit (`27/27`), backend Vitest (`8/8` files, `49/49` tests), Playwright `@mock` (`54/54`), Playwright `@live` (`8/8`, `USE_MOCKS=false`), and incremental `/graphify` (`125` files, `1042` nodes, `2804` edges, `28` communities, `0` directed cycles, `0` boundary violations). Stopped cleanly before Batch 2.5Q and Stage 3 DevOps.)*
 
-### Batch 2.5Q — Test Folder Consolidation & Doc Separation *(Queued before Stage 3 — Task 1)*
-- [ ] Consolidate unit, backend integration, and E2E test directories and separate enhancement backlog notes into `stories-updates.md` cleanly before Stage 3 (`Task 15`).
+### Batch 2.5Q — Unified Test Folders *(Complete before Stage 3 — Task 1)*
+- [x] **1.** Consolidated all unit tests (`idr.test.ts`, `pricing.test.ts`, `cartStore.test.ts`, `totp.test.ts`) into `backend/tests/unit/`, all Vitest integration tests (`app.test.ts`, `migrate.test.ts`, `auth.test.ts`, `catalog.test.ts`, `coupons.test.ts`, `cashierOrders.test.ts`, `customerOrders.test.ts`, `sales.test.ts`, plus `authTestHelper.ts`) into `backend/tests/integration/`, removed the root `tests/` folder, confirmed 100% of frontend specs live in `frontend/tests/e2e/specs/`, and updated `backend/package.json`, `backend/tsconfig.json`, `backend/tsconfig.build.json`, `backend/vitest.config.ts`, `frontend/tsconfig.json`, and `Makefile`.
+- [x] **2.** Synced `docs/Architecture.md`, `docs/PLAN.md`, and `AGENTS.md` with the unified test folder layout.
+
+*(Verified Batch 2.5Q: `shared`/`backend`/`frontend` typecheck + lint (`0` errors, `0` warnings) + build, unit (`27/27`), backend Vitest integration (`8/8` files, `49/49` tests), Playwright `@mock` (`54/54`), Playwright `@live` (`8/8`, `USE_MOCKS=false`), and incremental `/graphify` (`116` files, `1022` nodes, `2671` edges, `32` communities, `0` import cycles, `0` boundary violations). Stopped cleanly before Stage 3 — Task 1.)*

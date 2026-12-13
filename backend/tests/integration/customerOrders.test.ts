@@ -9,15 +9,15 @@ import {
   type SseOrderEvent,
   type StockValidationResponse,
 } from '@starsglu/contracts';
-import { buildApp } from '../../app.js';
-import { createPgPool } from '../../infra/db.js';
-import { runMigrations } from '../../infra/migrate.js';
-import { createRedisClients } from '../../infra/redis.js';
-import { seedDatabase } from '../../infra/seed.js';
-import { loginStaffWithTotp, TEST_TOTP_SECRETS } from '../auth/authTestHelper.js';
-import { generateInvoiceNumber, generateOrderCode } from './identifiers.js';
-import { ORDERS_EVENTS_CHANNEL } from './orderEvents.js';
-import { runUnpaidAutoCancelOnce } from '../../workers/unpaidAutoCancel.js';
+import { buildApp } from '../../src/app.js';
+import { createPgPool } from '../../src/infra/db.js';
+import { runMigrations } from '../../src/infra/migrate.js';
+import { createRedisClients } from '../../src/infra/redis.js';
+import { seedDatabase } from '../../src/infra/seed.js';
+import { loginStaffWithTotp, TEST_TOTP_SECRETS } from './authTestHelper.js';
+import { generateInvoiceNumber, generateOrderCode } from '../../src/modules/orders/identifiers.js';
+import { ORDERS_EVENTS_CHANNEL } from '../../src/modules/orders/orderEvents.js';
+import { runUnpaidAutoCancelOnce } from '../../src/workers/unpaidAutoCancel.js';
 
 describe('Coupons, Customer Ordering, Stock Check, /check-order & 30m Auto-Cancel (US-11)', () => {
   const pool = createPgPool();

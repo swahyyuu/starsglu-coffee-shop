@@ -1,8 +1,8 @@
 import argon2 from 'argon2';
 import { afterAll, describe, expect, it } from 'vitest';
-import { createPgPool } from './db.js';
-import { runMigrations } from './migrate.js';
-import { seedDatabase } from './seed.js';
+import { createPgPool } from '../../src/infra/db.js';
+import { runMigrations } from '../../src/infra/migrate.js';
+import { seedDatabase } from '../../src/infra/seed.js';
 
 const EXPECTED_TABLES = [
   'staff_users',

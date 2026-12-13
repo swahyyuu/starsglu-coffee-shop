@@ -5,11 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "build": "tsc",
+    "build": "tsc -p tsconfig.build.json",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "vitest run",
+    "test:unit": "tsx --test tests/unit/idr.test.ts tests/unit/pricing.test.ts tests/unit/cartStore.test.ts tests/unit/totp.test.ts",
+    "test:integration": "vitest run",
+    "test": "npm run test:unit && npm run test:integration",
     "migrate": "tsx src/infra/migrate.ts",
     "seed": "tsx src/infra/seed.ts"
   },

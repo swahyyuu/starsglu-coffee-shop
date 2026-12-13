@@ -16,7 +16,7 @@ import {
   formatWibDateTime,
   formatWibTime,
   RUPIAH_DENOMINATIONS,
-} from '../../shared/contracts/pricing.ts';
+} from '../../../shared/contracts/pricing.ts';
 import {
   buildPerTableQrUrl,
   COUPON_CODE_REGEX,
@@ -29,36 +29,36 @@ import {
   validateAndNormalizeQrTargetUrl,
   getPasswordStrengthSignal,
   validatePasswordStrength,
-} from '../../shared/contracts/validation.ts';
+} from '../../../shared/contracts/validation.ts';
 import {
   formatProductAuditHuman,
   matchesStaffAuditAction,
   textIncludes,
-} from '../../shared/contracts/auditHistory.ts';
-import { paginate } from '../../frontend/src/shared/pagination.ts';
+} from '../../../shared/contracts/auditHistory.ts';
+import { paginate } from '../../../frontend/src/shared/pagination.ts';
 import {
   applyOrdersFilterParams,
   countActiveOrdersFilters,
   createDefaultOrdersFilter,
   validateOrdersFilter,
-} from '../../frontend/src/surfaces/admin/ordersFilterState.ts';
+} from '../../../frontend/src/surfaces/admin/ordersFilterState.ts';
 import {
   countActiveProductsFilters,
   createDefaultProductsFilter,
-} from '../../frontend/src/surfaces/admin/productsFilterState.ts';
+} from '../../../frontend/src/surfaces/admin/productsFilterState.ts';
 import {
   countActiveAuditFilters,
   createDefaultAuditFilter,
   validateAuditFilter,
-} from '../../frontend/src/surfaces/admin/auditFilterState.ts';
-import { resolveErrorGuidance } from '../../frontend/src/shared/errorGuidance.ts';
+} from '../../../frontend/src/surfaces/admin/auditFilterState.ts';
+import { resolveErrorGuidance } from '../../../frontend/src/shared/errorGuidance.ts';
 import {
   createOrderRequestSchema,
   createStaffRequestSchema,
   dashboardResponseSchema,
   salesSummaryResponseSchema,
   verifyPaymentRequestSchema,
-} from '../../shared/contracts/schemas.ts';
+} from '../../../shared/contracts/schemas.ts';
 
 test('calculateCouponDiscountIdr handles PERCENT, max cap, min subtotal, FIXED, and null coupon', () => {
   assert.equal(calculateCouponDiscountIdr(100_000, null), 0);

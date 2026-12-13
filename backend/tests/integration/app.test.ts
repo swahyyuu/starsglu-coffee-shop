@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildApp } from './app.js';
-import type { ReadinessProbes } from './infra/readiness.js';
+import { buildApp } from '../../src/app.js';
+import type { ReadinessProbes } from '../../src/infra/readiness.js';
 
 async function requestRoute(
   path: '/healthz' | '/readyz',

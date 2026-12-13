@@ -6,12 +6,12 @@ import {
   type SseOrderEvent,
   type VerifyPaymentResponse,
 } from '@starsglu/contracts';
-import { buildApp } from '../../app.js';
-import { createPgPool } from '../../infra/db.js';
-import { runMigrations } from '../../infra/migrate.js';
-import { createRedisClients } from '../../infra/redis.js';
-import { seedDatabase } from '../../infra/seed.js';
-import { loginStaffWithTotp, TEST_TOTP_SECRETS } from '../auth/authTestHelper.js';
+import { buildApp } from '../../src/app.js';
+import { createPgPool } from '../../src/infra/db.js';
+import { runMigrations } from '../../src/infra/migrate.js';
+import { createRedisClients } from '../../src/infra/redis.js';
+import { seedDatabase } from '../../src/infra/seed.js';
+import { loginStaffWithTotp, TEST_TOTP_SECRETS } from './authTestHelper.js';
 
 describe('Cashier POS SSE Stream, Unpaid Edit, Availability Guard, Dibuletin & Invoicing (US-12)', () => {
   const pool = createPgPool();

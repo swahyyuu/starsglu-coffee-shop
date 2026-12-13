@@ -56,21 +56,26 @@ starsglu-cafe/
 │   │   │   └── admin/            # /admin/dashboard, products, coupons, orders, sales, tables, staff
 │   │   ├── shared/               # API client, IDR formatters, Rupiah denomination recommender
 │   │   └── mocks/                # MSW handlers for Stage 1 @mock Playwright suite
-│   ├── tests/e2e/                # Playwright POMs & specs (@mock and @live)
+│   ├── tests/
+│   │   └── e2e/                  # Playwright POMs, helpers & specs (@mock, @live, @a11y)
 │   └── Dockerfile                # Multi-stage Node build -> Nginx Alpine
-├── backend/                      # Node.js 22 + Fastify 5 + TypeScript + Drizzle/Prisma or pg
+├── backend/                      # Node.js 22 + Fastify 5 + TypeScript + pg
 │   ├── src/
 │   │   ├── modules/
-│   │   │   ├── auth/             # Login, Redis sessions, RBAC guards, Email-OTP staff onboarding
+│   │   │   ├── auth/             # Login, Redis sessions, RBAC guards, Email-OTP & TOTP 2FA
 │   │   │   ├── catalog/          # Categories, Products, Options, MinIO upload, Product Audit
 │   │   │   ├── coupons/          # Active coupons, atomic quota consume/restore
 │   │   │   ├── orders/           # Stock check, order submit, /check-order, Cashier edit/verify
-│   │   │   ├── sales/            # Dashboard KPIs, Rounding Nominal category, PDF export + logs
+│   │   │   ├── sales/            # Dashboard KPIs, Rounding Nominal category, PDF/XLSX export + logs
+│   │   │   ├── settings/         # Store settings (service charge, universal QR base URL)
 │   │   │   └── tables/           # Table registry (T01-T20) & universal /menu QR metadata
 │   │   ├── workers/
 │   │   │   └── unpaidAutoCancel.ts  # 30-min unpaid expiry worker (Redis distributed lock)
 │   │   ├── infra/                # pg pool, redis client, minio/s3 client, smtp mailer, otel
 │   │   └── server.ts             # /healthz, /readyz, /metrics, SIGTERM 15s drain
+│   ├── tests/
+│   │   ├── unit/                 # Node tsx unit tests (idr, pricing, cartStore, totp)
+│   │   └── integration/          # Vitest live integration tests (app, migrate, modules/*)
 │   ├── migrations/               # Versioned SQL migrations
 │   └── Dockerfile                # Multi-stage TypeScript build -> Distroless/Node Alpine
 ├── devops/

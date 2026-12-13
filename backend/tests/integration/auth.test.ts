@@ -7,13 +7,13 @@ import {
   type PaginatedStaffAuditResponse,
   type TotpSetupVerifyResponse,
 } from '@starsglu/contracts';
-import { buildApp } from '../../app.js';
-import { createPgPool } from '../../infra/db.js';
-import { runMigrations } from '../../infra/migrate.js';
-import { createRedisClients } from '../../infra/redis.js';
-import { seedDatabase } from '../../infra/seed.js';
-import { validateImageMagicBytes } from '../../infra/minio.js';
-import { createSmtpMailer, type Mailer } from '../../infra/mailer.js';
+import { buildApp } from '../../src/app.js';
+import { createPgPool } from '../../src/infra/db.js';
+import { runMigrations } from '../../src/infra/migrate.js';
+import { createRedisClients } from '../../src/infra/redis.js';
+import { seedDatabase } from '../../src/infra/seed.js';
+import { validateImageMagicBytes } from '../../src/infra/minio.js';
+import { createSmtpMailer, type Mailer } from '../../src/infra/mailer.js';
 import { loginStaffWithTotp, TEST_TOTP_SECRETS } from './authTestHelper.js';
 
 interface SentOtpMail {

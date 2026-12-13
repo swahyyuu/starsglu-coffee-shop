@@ -13,7 +13,7 @@ import {
   updateCartItem,
   type GuestCartState,
   type StorageLike,
-} from '../../frontend/src/surfaces/customer/cartStore.ts';
+} from '../../../frontend/src/surfaces/customer/cartStore.ts';
 
 function createMemoryStorage(initial: Record<string, string> = {}): StorageLike {
   const store = new Map<string, string>(Object.entries(initial));

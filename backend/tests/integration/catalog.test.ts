@@ -7,12 +7,12 @@ import type {
   ProductDto,
   TableDto,
 } from '@starsglu/contracts';
-import { buildApp } from '../../app.js';
-import { createPgPool } from '../../infra/db.js';
-import { runMigrations } from '../../infra/migrate.js';
-import { createRedisClients } from '../../infra/redis.js';
-import { seedDatabase } from '../../infra/seed.js';
-import { loginStaffWithTotp, TEST_TOTP_SECRETS } from '../auth/authTestHelper.js';
+import { buildApp } from '../../src/app.js';
+import { createPgPool } from '../../src/infra/db.js';
+import { runMigrations } from '../../src/infra/migrate.js';
+import { createRedisClients } from '../../src/infra/redis.js';
+import { seedDatabase } from '../../src/infra/seed.js';
+import { loginStaffWithTotp, TEST_TOTP_SECRETS } from './authTestHelper.js';
 
 function extractCookieValue(res: Response, name: string): string {
   const setCookie = res.headers.get('set-cookie');

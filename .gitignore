@@ -10,3 +10,4 @@ test-results/
 coverage/
 *.log
 graphify-out/
+docs/THREAT_MODEL.md

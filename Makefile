@@ -37,7 +37,6 @@ lint:
 	npm --prefix backend run lint
 
 test:
-	.\backend\node_modules\.bin\tsx.cmd --test tests/unit/idr.test.ts tests/unit/pricing.test.ts tests/unit/cartStore.test.ts
 	npm --prefix backend test
 
 e2e-mock:

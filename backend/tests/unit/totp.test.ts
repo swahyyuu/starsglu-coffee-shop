@@ -7,15 +7,15 @@ import {
   generateTotpCode,
   normalizeBackupCode,
   verifyTotpCode,
-} from '../../shared/contracts/totp.ts';
+} from '../../../shared/contracts/totp.ts';
 import {
   generateQrSvg,
   generateQrSvgDataUrl,
-} from '../../shared/contracts/qrSvg.ts';
+} from '../../../shared/contracts/qrSvg.ts';
 import {
   decodeQrPayloadFromDataUrl,
   decodeTotpSecretFromQrDataUrl,
-} from '../../frontend/tests/e2e/helpers/totp.ts';
+} from '../../../frontend/tests/e2e/helpers/totp.ts';
 
 // RFC 6238 Appendix B test secret: ASCII "12345678901234567890" -> Base32 "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
 const RFC6238_SHA1_SECRET = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';

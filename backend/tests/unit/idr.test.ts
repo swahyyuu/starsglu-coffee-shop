@@ -4,7 +4,7 @@ import {
   calculateCashChangeDenominations,
   formatIdr,
   RUPIAH_DENOMINATIONS,
-} from '../../frontend/src/shared/idr.ts';
+} from '../../../frontend/src/shared/idr.ts';
 
 test('formatIdr formats integer IDR without floating-point drift', () => {
   assert.equal(formatIdr(0), 'Rp 0');
