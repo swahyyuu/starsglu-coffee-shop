@@ -22,6 +22,7 @@ spec:
             app.kubernetes.io/name: starsglu-pg-backup
             app.kubernetes.io/component: backup
         spec:
+          automountServiceAccountToken: false
           restartPolicy: OnFailure
           securityContext:
             runAsNonRoot: true
@@ -44,6 +45,8 @@ spec:
                   drop:
                     - ALL
               env:
+                - name: HOME
+                  value: /tmp
                 - name: TZ
                   value: {{ .Values.config.tz | quote }}
                 - name: BACKUP_S3_ENDPOINT
@@ -55,33 +58,40 @@ spec:
                     secretKeyRef:
                       name: {{ include "starsglu-cafe.secretName" . }}
                       key: DATABASE_URL
-                - name: MINIO_ROOT_USER
+                - name: BACKUP_S3_ACCESS_KEY
                   valueFrom:
                     secretKeyRef:
-                      name: {{ include "starsglu-cafe.secretName" . }}
-                      key: MINIO_ROOT_USER
-                - name: MINIO_ROOT_PASSWORD
+                      name: {{ include "starsglu-cafe.backupSecretName" . }}
+                      key: BACKUP_S3_ACCESS_KEY
+                - name: BACKUP_S3_SECRET_KEY
                   valueFrom:
                     secretKeyRef:
-                      name: {{ include "starsglu-cafe.secretName" . }}
-                      key: MINIO_ROOT_PASSWORD
+                      name: {{ include "starsglu-cafe.backupSecretName" . }}
+                      key: BACKUP_S3_SECRET_KEY
                 - name: BACKUP_ENCRYPTION_PASSPHRASE
                   valueFrom:
                     secretKeyRef:
-                      name: {{ include "starsglu-cafe.secretName" . }}
+                      name: {{ include "starsglu-cafe.backupSecretName" . }}
                       key: BACKUP_ENCRYPTION_PASSPHRASE
               command:
                 - /bin/sh
-                - -euo
-                - pipefail
+                - -eu
                 - -c
                 - |
                   STAMP=$(date -u +"%Y%m%dT%H%M%SZ")
+                  SQL_FILE="/tmp/starsglu-${STAMP}.sql"
+                  GZ_FILE="${SQL_FILE}.gz"
                   OUT_FILE="/tmp/starsglu-${STAMP}.sql.gz.enc"
-                  pg_dump "$DATABASE_URL" --no-owner --no-acl | gzip -c | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:BACKUP_ENCRYPTION_PASSPHRASE -out "$OUT_FILE"
-                  mc alias set backup "$BACKUP_S3_ENDPOINT" "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"
-                  mc cp "$OUT_FILE" "backup/${BACKUP_S3_BUCKET}/postgres/starsglu-${STAMP}.sql.gz.enc"
-                  rm -f "$OUT_FILE"
+                  SHA_FILE="${OUT_FILE}.sha256"
+                  trap 'rm -f "$SQL_FILE" "$GZ_FILE" "$OUT_FILE" "$SHA_FILE"' EXIT
+                  pg_dump "$DATABASE_URL" --no-owner --no-acl -f "$SQL_FILE"
+                  gzip -f "$SQL_FILE"
+                  openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in "$GZ_FILE" -out "$OUT_FILE" -pass env:BACKUP_ENCRYPTION_PASSPHRASE
+                  rm -f "$GZ_FILE"
+                  sha256sum "$OUT_FILE" > "$SHA_FILE"
+                  mc --config-dir /tmp/.mc alias set backup "$BACKUP_S3_ENDPOINT" "$BACKUP_S3_ACCESS_KEY" "$BACKUP_S3_SECRET_KEY"
+                  mc --config-dir /tmp/.mc cp "$OUT_FILE" "backup/${BACKUP_S3_BUCKET}/postgres/starsglu-${STAMP}.sql.gz.enc"
+                  mc --config-dir /tmp/.mc cp "$SHA_FILE" "backup/${BACKUP_S3_BUCKET}/postgres/starsglu-${STAMP}.sql.gz.enc.sha256"
               resources:
                 {{- toYaml .Values.backup.resources | nindent 16 }}
               volumeMounts:

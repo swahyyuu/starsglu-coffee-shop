@@ -20,6 +20,7 @@ spec:
         app.kubernetes.io/name: starsglu-migrate
         app.kubernetes.io/component: migration
     spec:
+      automountServiceAccountToken: false
       restartPolicy: Never
       securityContext:
         runAsNonRoot: true
@@ -42,11 +43,14 @@ spec:
             capabilities:
               drop:
                 - ALL
-          envFrom:
-            - configMapRef:
-                name: {{ include "starsglu-cafe.fullname" . }}-config
-            - secretRef:
-                name: {{ include "starsglu-cafe.secretName" . }}
+          env:
+            - name: NODE_ENV
+              value: {{ .Values.config.nodeEnv | quote }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "starsglu-cafe.secretName" . }}
+                  key: DATABASE_URL
           resources:
             {{- toYaml .Values.migration.resources | nindent 12 }}
           volumeMounts:

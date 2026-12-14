@@ -45,7 +45,11 @@ spec:
       ports:
         - protocol: TCP
           port: 3000
-    - ports:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.dnsNamespace }}
+      ports:
         - protocol: UDP
           port: 53
         - protocol: TCP
@@ -81,17 +85,34 @@ spec:
         - protocol: TCP
           port: 3000
   egress:
-    - ports:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.dnsNamespace }}
+      ports:
         - protocol: UDP
           port: 53
         - protocol: TCP
           port: 53
+    - to:
+        {{- include "starsglu-cafe.dataStorePeer" .Values.dataStores.postgres | nindent 8 }}
+      ports:
         - protocol: TCP
           port: 5432
+    - to:
+        {{- include "starsglu-cafe.dataStorePeer" .Values.dataStores.redis | nindent 8 }}
+      ports:
         - protocol: TCP
           port: 6379
+    - to:
+        {{- include "starsglu-cafe.dataStorePeer" .Values.dataStores.minio | nindent 8 }}
+      ports:
         - protocol: TCP
           port: 9000
+    - to:
+        - ipBlock:
+            cidr: {{ .Values.networkPolicy.smtpEgressCidr }}
+      ports:
         - protocol: TCP
           port: 587
         - protocol: TCP
@@ -100,29 +121,66 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ $fullName }}-migration-and-backup
+  name: {{ $fullName }}-migration
   labels:
     {{- include "starsglu-cafe.labels" . | nindent 4 }}
 spec:
   podSelector:
-    matchExpressions:
-      - key: app.kubernetes.io/component
-        operator: In
-        values:
-          - migration
-          - backup
+    matchLabels:
+      app.kubernetes.io/name: starsglu-migrate
+      app.kubernetes.io/component: migration
   policyTypes:
     - Egress
   egress:
-    - ports:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.dnsNamespace }}
+      ports:
         - protocol: UDP
           port: 53
         - protocol: TCP
           port: 53
+    - to:
+        {{- include "starsglu-cafe.dataStorePeer" .Values.dataStores.postgres | nindent 8 }}
+      ports:
         - protocol: TCP
           port: 5432
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullName }}-backup
+  labels:
+    {{- include "starsglu-cafe.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: starsglu-pg-backup
+      app.kubernetes.io/component: backup
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.dnsNamespace }}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        {{- include "starsglu-cafe.dataStorePeer" .Values.dataStores.postgres | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        {{- include "starsglu-cafe.dataStorePeer" .Values.dataStores.minio | nindent 8 }}
+      ports:
         - protocol: TCP
           port: 9000
+{{- if and (not .Values.dataStores.postgres.cidr) (not .Values.dataStores.postgres.namespace) .Values.dataStores.postgres.podLabels }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -133,8 +191,7 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/part-of: starsglu-cafe
-      app.kubernetes.io/component: postgres
+      {{- toYaml .Values.dataStores.postgres.podLabels | nindent 6 }}
   policyTypes:
     - Ingress
   ingress:
@@ -154,6 +211,8 @@ spec:
       ports:
         - protocol: TCP
           port: 5432
+{{- end }}
+{{- if and (not .Values.dataStores.redis.cidr) (not .Values.dataStores.redis.namespace) .Values.dataStores.redis.podLabels }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -164,8 +223,7 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/part-of: starsglu-cafe
-      app.kubernetes.io/component: redis
+      {{- toYaml .Values.dataStores.redis.podLabels | nindent 6 }}
   policyTypes:
     - Ingress
   ingress:
@@ -177,6 +235,8 @@ spec:
       ports:
         - protocol: TCP
           port: 6379
+{{- end }}
+{{- if and (not .Values.dataStores.minio.cidr) (not .Values.dataStores.minio.namespace) .Values.dataStores.minio.podLabels }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -187,8 +247,7 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/part-of: starsglu-cafe
-      app.kubernetes.io/component: minio
+      {{- toYaml .Values.dataStores.minio.podLabels | nindent 6 }}
   policyTypes:
     - Ingress
   ingress:
@@ -199,13 +258,13 @@ spec:
               app.kubernetes.io/component: backend
         - podSelector:
             matchLabels:
-              app.kubernetes.io/name: starsglu-migrate
-              app.kubernetes.io/component: migration
-        - podSelector:
-            matchLabels:
               app.kubernetes.io/name: starsglu-pg-backup
               app.kubernetes.io/component: backup
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.ingressNamespace }}
       ports:
         - protocol: TCP
           port: 9000
+{{- end }}
 {{- end }}

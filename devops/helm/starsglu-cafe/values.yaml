@@ -79,7 +79,6 @@ secrets:
   minioRootPassword: ""
   smtpUser: ""
   smtpPass: ""
-  backupEncryptionPassphrase: ""
 
 ingress:
   enabled: true
@@ -88,7 +87,24 @@ ingress:
   tlsSecretName: starsglu-cafe-tls
   clusterIssuer: letsencrypt-prod
   rateLimitRps: "25"
+  staticRateLimitRps: "100"
   rateLimitBurstMultiplier: "4"
+  minioServiceName: starsglu-minio
+  minioServicePort: 9000
+
+# Cluster-level ingress-nginx controller ConfigMap guidance (M-01 / S3-M-01).
+# Keep create: false when the cluster operator manages ingress-nginx-controller centrally.
+ingressControllerConfig:
+  create: false
+  name: ingress-nginx-controller
+  namespace: ingress-nginx
+  # Set "true" behind a trusted Cloud LB/CDN listed in proxyRealIpCidr; set "false" if directly internet-facing.
+  useForwardedHeaders: "true"
+  proxyRealIpCidr: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+  allowSnippetAnnotations: "false"
+  hsts: "true"
+  hstsMaxAge: "31536000"
+  hstsIncludeSubdomains: "true"
 
 migration:
   enabled: true
@@ -110,6 +126,10 @@ backup:
     pullPolicy: IfNotPresent
   s3Endpoint: "http://starsglu-minio:9000"
   s3Bucket: "starsglu-pg-backups"
+  existingSecret: ""
+  s3AccessKey: ""
+  s3SecretKey: ""
+  encryptionPassphrase: ""
   resources:
     requests:
       cpu: 100m
@@ -118,7 +138,32 @@ backup:
       cpu: 500m
       memory: 512Mi
 
+# Cluster-provisioned or external data-store selectors for NetworkPolicy enforcement (M-06 / S3-L-02).
+# Set cidr for external managed DB/Redis/S3, or override namespace + podLabels for in-cluster stores.
+dataStores:
+  postgres:
+    namespace: ""
+    cidr: ""
+    podLabels:
+      app.kubernetes.io/part-of: starsglu-cafe
+      app.kubernetes.io/component: postgres
+  redis:
+    namespace: ""
+    cidr: ""
+    podLabels:
+      app.kubernetes.io/part-of: starsglu-cafe
+      app.kubernetes.io/component: redis
+  minio:
+    namespace: ""
+    cidr: ""
+    podLabels:
+      app.kubernetes.io/part-of: starsglu-cafe
+      app.kubernetes.io/component: minio
+
 networkPolicy:
   enabled: true
   ingressNamespace: ingress-nginx
   monitoringNamespace: monitoring
+  dnsNamespace: kube-system
+  # Narrow to your SMTP relay CIDR/IP in production (e.g. "203.0.113.10/32").
+  smtpEgressCidr: 0.0.0.0/0

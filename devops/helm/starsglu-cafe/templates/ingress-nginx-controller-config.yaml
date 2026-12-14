@@ -1,0 +1,16 @@
+{{- if .Values.ingressControllerConfig.create }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.ingressControllerConfig.name }}
+  namespace: {{ .Values.ingressControllerConfig.namespace }}
+  labels:
+    {{- include "starsglu-cafe.labels" . | nindent 4 }}
+data:
+  use-forwarded-headers: {{ .Values.ingressControllerConfig.useForwardedHeaders | quote }}
+  proxy-real-ip-cidr: {{ .Values.ingressControllerConfig.proxyRealIpCidr | quote }}
+  allow-snippet-annotations: {{ .Values.ingressControllerConfig.allowSnippetAnnotations | quote }}
+  hsts: {{ .Values.ingressControllerConfig.hsts | quote }}
+  hsts-max-age: {{ .Values.ingressControllerConfig.hstsMaxAge | quote }}
+  hsts-include-subdomains: {{ .Values.ingressControllerConfig.hstsIncludeSubdomains | quote }}
+{{- end }}

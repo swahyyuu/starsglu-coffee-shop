@@ -81,6 +81,27 @@ test('H-02: validateRuntimeConfig fails fast in production on missing, blank, or
   const placeholderSmtp = { ...makeValidProdEnv(), SMTP_PASS: 'change-me-smtp' };
   assert.throws(() => validateRuntimeConfig(placeholderSmtp), /SMTP_PASS/);
 
+  for (const badRedisUrl of [
+    'redis://redis.internal:6379',
+    'rediss://redis.internal:6379',
+    'redis://:@redis.internal:6379',
+    'redis://default:@redis.internal:6379',
+    'redis://:starsglu_redis_dev_password@redis.internal:6379',
+    'http://:secret@redis.internal:6379',
+  ]) {
+    assert.throws(
+      () => validateRuntimeConfig({ ...makeValidProdEnv(), REDIS_URL: badRedisUrl }),
+      /REDIS_URL/,
+    );
+  }
+
+  assert.doesNotThrow(() =>
+    validateRuntimeConfig({
+      ...makeValidProdEnv(),
+      REDIS_URL: 'rediss://default:StrongRedisSecret!2026@redis.internal:6379',
+    }),
+  );
+
   const prevNodeEnv = process.env.NODE_ENV;
   const prevPepper = process.env.OTP_PEPPER;
   try {

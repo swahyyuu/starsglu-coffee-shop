@@ -34,3 +34,29 @@ app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- printf "%s-secrets" (include "starsglu-cafe.fullname" .) -}}
 {{- end -}}
 {{- end -}}
+
+{{- define "starsglu-cafe.backupSecretName" -}}
+{{- if .Values.backup.existingSecret -}}
+{{- .Values.backup.existingSecret -}}
+{{- else -}}
+{{- printf "%s-backup-secret" (include "starsglu-cafe.fullname" .) -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "starsglu-cafe.dataStorePeer" -}}
+{{- if .cidr -}}
+- ipBlock:
+    cidr: {{ .cidr }}
+{{- else if .namespace -}}
+- namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: {{ .namespace }}
+  podSelector:
+    matchLabels:
+      {{- toYaml .podLabels | nindent 6 }}
+{{- else -}}
+- podSelector:
+    matchLabels:
+      {{- toYaml .podLabels | nindent 6 }}
+{{- end -}}
+{{- end -}}

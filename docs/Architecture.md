@@ -24,9 +24,9 @@
                   +------------------------+--------+------------------------------+
                                            v
                         [Nginx Ingress + Cert-Manager TLS]
-                          ├── /*            -> Frontend Pod (Nginx Static SPA, replicas: 2+)
-                          ├── /api/v1/*     -> Backend Pod (Fastify API + SSE, replicas: 2+)
-                          └── /media/*      -> MinIO / S3 Public Read Bucket (Product Images)
+                          ├── /*                  -> Frontend Pod (Nginx Static SPA, replicas: 2+)
+                          ├── /api/v1/*           -> Backend Pod (Fastify API + SSE, replicas: 2+)
+                          └── /media/products/*   -> MinIO / S3 Public Read Prefix (GET/HEAD Product Images)
                                                     |
                +--------------------+---------------+------------------+------------------+
                v                    v                                  v                  v
@@ -79,11 +79,12 @@ starsglu-cafe/
 ├── devops/
 │   ├── Dockerfile.backend        # Multi-stage TypeScript build -> non-root Node Alpine (node)
 │   ├── Dockerfile.frontend       # Multi-stage Vite build -> unprivileged Nginx Alpine (nginx)
-│   ├── nginx.conf                # :8080 SPA fallback, /api/ & SSE proxy, strict CSP/security headers
-│   ├── compose.local.yaml        # Stage 2 local stack (PG, Redis, MinIO, Mailpit)
+│   ├── Dockerfile.backup         # Pinned Alpine backup image (pg_dump, openssl, mc, UID 1000)
+│   ├── nginx.conf                # :8080 SPA fallback, /api/, /media/products/, & SSE proxy, strict CSP/security headers
+│   ├── compose.local.yaml        # Stage 2 local stack (PG, Redis --requirepass, MinIO products-only policy, Mailpit)
 │   ├── compose.prod-smoke.yaml   # Stage 3 Task 1 isolated production container smoke stack
 │   ├── compose.ci.yaml           # Stage 3 CI-capsulated /playwright-ci stack
-│   ├── helm/starsglu-cafe/       # Helm chart (Deployments, Services, HPA, PDB, Ingress, NetworkPolicy, Secrets, Migration Job, Backup CronJob)
+│   ├── helm/starsglu-cafe/       # Helm chart (Deployments, Services, HPA, PDB, snippet-free Ingress, NetworkPolicy, isolated Backup Secret, Migration Job, Backup CronJob)
 │   ├── terraform/                # OpenTofu/Terraform cluster & managed DB/S3 IaC
 │   ├── argocd/                   # GitOps Application manifests
 │   └── observability/            # Prometheus, Grafana dashboards, Loki, Alertmanager rules
@@ -192,13 +193,14 @@ Executed client-side for instant feedback as the Cashier manually types `cash_re
 - **Passwords:** Minimum 8 chars with at least 1 uppercase, 1 lowercase, 1 digit, and 1 symbol; hashed with `Argon2id`.
 - **OTP Storage:** 6-digit OTPs are never stored in plaintext; stored as `SHA-256(otp + server_pepper)` in Redis key `staff:otp:<userId>` (`EX 600`) with attempt counter `staff:otp:attempts:<userId>` (max `5`).
 - **SMTP:** Production injects `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` (e.g., Gmail App Password or transactional SMTP) via Kubernetes Secret. Local Stage 2 & CI Stage 3 route SMTP to **Mailpit** (`mailpit:1025`, HTTP API `:8025`) for automated E2E OTP verification.
-- **Container Hardening:** Non-root UID `1001`, read-only root filesystem, dropped Linux capabilities, and CI **Trivy** scan failing on any `CRITICAL` CVE.
+- **Container & Runtime Hardening:** Non-root UID `1000`/`101`, `automountServiceAccountToken: false` on all Pods, read-only root filesystem, dropped Linux capabilities, production `REDIS_URL` password enforcement (`validateRuntimeConfig()` + Helm `secret.yaml`), and CI **Trivy** scan failing on any `CRITICAL` or fixable `HIGH` CVE across `backend`, `frontend`, and `backup` images.
 
 ### 5.2 Kubernetes, Helm & SRE Stack
 - **Helm Chart (`devops/helm/starsglu-cafe/`):**
   - `frontend`: `replicas: 2`, HPA (`min: 2, max: 6`, CPU `70%`), `PodDisruptionBudget (minAvailable: 1)`.
   - `backend`: `replicas: 2`, HPA (`min: 2, max: 8`, CPU `70%`), `PodDisruptionBudget (minAvailable: 1)`, liveness `/healthz`, readiness `/readyz` (verifies PG + Redis + MinIO), `SIGTERM` `15s` graceful drain.
-  - `Ingress`: Nginx Ingress Controller with **Cert-Manager** TLS (`Let's Encrypt`), SSE proxy buffering disabled (`proxy-buffering: "off"`, `proxy-read-timeout: "3600"` for `/api/v1/cashier/orders/stream`).
+  - `Ingress`: Nginx Ingress Controller with **Cert-Manager** TLS (`Let's Encrypt`), snippet-free `upstream-vhost` locking, optional cluster controller `ConfigMap` (`ingressControllerConfig.create: false` by default), split edge rate limits (`25` RPS on `/api`, `100` RPS on `/` and `/media/products`), `/media/products(/|$)(.*)` rewrite to MinIO `:9000`, and SSE proxy buffering disabled (`proxy-buffering: "off"`, `proxy-read-timeout: "3600"` for `/api/v1/cashier/orders/stream`).
+  - `NetworkPolicy` & Least-Privilege Workloads: Default-deny + parameterized `dataStores.{postgres,redis,minio}` selectors, scoped DNS (`dnsNamespace`) and SMTP (`smtpEgressCidr`) egress, `ingressNamespace` allowed to MinIO `:9000`, `migration-job` receiving only `NODE_ENV` + `DATABASE_URL`, and `backup-cronjob` (`HOME=/tmp`, `mc --config-dir /tmp/.mc`, `openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt` + `.sha256` checksum) isolated to `starsglu-cafe-backup-secret`.
 - **IaC & GitOps:** **OpenTofu / Terraform** (`devops/terraform/`) provisions cluster/DB/S3 resources; **Argo CD** (`devops/argocd/`) reconciles Helm releases declaratively.
 - **Observability & Backups:**
   - **OpenTelemetry** traces + **Prometheus** scrapes `/metrics` (HTTP latency histograms, `orders_created_total`, `orders_auto_cancelled_total`, `sse_active_connections`, `otp_emails_sent_total`).

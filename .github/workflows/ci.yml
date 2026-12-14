@@ -161,10 +161,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build backend and frontend container images
+      - name: Build backend, frontend, and backup container images
         run: |
           docker build -f devops/Dockerfile.backend -t starsglu-backend:ci .
           docker build -f devops/Dockerfile.frontend --build-arg VITE_USE_MOCKS=false -t starsglu-frontend:ci .
+          docker build -f devops/Dockerfile.backup -t starsglu-backup:ci .
 
       - name: Trivy scan starsglu-backend:ci
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
@@ -180,6 +181,16 @@ jobs:
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with:
           image-ref: starsglu-frontend:ci
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+
+      - name: Trivy scan starsglu-backup:ci
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        with:
+          image-ref: starsglu-backup:ci
           format: table
           exit-code: "1"
           ignore-unfixed: true
@@ -202,11 +213,17 @@ jobs:
             --set-string "secrets.minioRootPassword=ci_minio_secret_9876"
             --set-string "secrets.smtpUser=ci_smtp_user"
             --set-string "secrets.smtpPass=ci_smtp_secret_9876"
-            --set-string "secrets.backupEncryptionPassphrase=ci_backup_passphrase_9876"
+            --set-string "backup.s3AccessKey=ci_backup_s3_access"
+            --set-string "backup.s3SecretKey=ci_backup_s3_secret_9876"
+            --set-string "backup.encryptionPassphrase=ci_backup_passphrase_9876"
           )
 
           helm lint devops/helm/starsglu-cafe "${HELM_ARGS[@]}"
           helm template starsglu-cafe devops/helm/starsglu-cafe "${HELM_ARGS[@]}" > /tmp/rendered-manifests.yaml
           grep -q "runAsNonRoot: true" /tmp/rendered-manifests.yaml
           grep -q "readOnlyRootFilesystem: true" /tmp/rendered-manifests.yaml
+          grep -q "automountServiceAccountToken: false" /tmp/rendered-manifests.yaml
+          grep -q "/media/products" /tmp/rendered-manifests.yaml
+          grep -q "starsglu-cafe-backup-secret" /tmp/rendered-manifests.yaml
+          ! grep -q "configuration-snippet" /tmp/rendered-manifests.yaml
           ! grep -qE 'change-me|-dev-|_dev_|dev_password' /tmp/rendered-manifests.yaml

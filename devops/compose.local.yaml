@@ -18,7 +18,16 @@ services:
 
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--appendonly", "yes"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:-starsglu_redis_dev_password}
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--requirepass",
+        "${REDIS_PASSWORD:-starsglu_redis_dev_password}",
+      ]
     ports:
       - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     volumes:
@@ -60,9 +69,10 @@ services:
       - /bin/sh
       - -c
       - |
-        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" && \
-        mc mb --ignore-existing "local/$$MINIO_BUCKET" && \
-        mc anonymous set download "local/$$MINIO_BUCKET"
+        mc alias set myminio http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" && \
+        mc mb --ignore-existing "myminio/$$MINIO_BUCKET" && \
+        (mc anonymous set none "myminio/$$MINIO_BUCKET" || true) && \
+        mc anonymous set download "myminio/$$MINIO_BUCKET/products"
 
   mailpit:
     image: axllent/mailpit:latest

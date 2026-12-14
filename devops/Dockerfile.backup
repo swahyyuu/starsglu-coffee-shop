@@ -1,0 +1,15 @@
+# syntax=docker/dockerfile:1
+
+FROM alpine:3.21
+
+RUN apk upgrade --no-cache && \
+    apk add --no-cache postgresql16-client openssl minio-client && \
+    ln -sf /usr/bin/mcli /usr/local/bin/mc && \
+    addgroup -g 1000 -S backup && \
+    adduser -u 1000 -S -G backup backup
+
+ENV HOME=/tmp
+USER 1000:1000
+WORKDIR /tmp
+
+CMD ["sh", "-c", "pg_dump --version && openssl version && mc --version"]

@@ -20,6 +20,7 @@ spec:
         app.kubernetes.io/name: starsglu-frontend
         app.kubernetes.io/component: frontend
     spec:
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 101

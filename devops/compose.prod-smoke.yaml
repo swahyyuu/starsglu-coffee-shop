@@ -97,7 +97,7 @@ services:
       REDIS_URL: redis://:starsglu_smoke_redis_secret_2026@redis:6379
       MINIO_ENDPOINT: http://minio:9000
       MINIO_BUCKET: starsglu-media
-      MINIO_PUBLIC_URL: http://127.0.0.1:9000/starsglu-media
+      MINIO_PUBLIC_URL: http://127.0.0.1:8080/media
       MINIO_ROOT_USER: starsglu_smoke_minio
       MINIO_ROOT_PASSWORD: starsglu_smoke_minio_secret_2026
       OTP_PEPPER: starsglu-smoke-otp-pepper-0123456789abcdef0123456789abcdef

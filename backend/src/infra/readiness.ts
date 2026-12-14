@@ -16,7 +16,9 @@ export function createReadinessProbes(): ReadinessProbes {
     connectionTimeoutMillis: 2000,
   });
 
-  const redis = new Redis(resolveEnvValue('REDIS_URL', 'redis://localhost:6379'), {
+  const redis = new Redis(
+    resolveEnvValue('REDIS_URL', 'redis://:starsglu_redis_dev_password@localhost:6379'),
+    {
     lazyConnect: true,
     maxRetriesPerRequest: 1,
     connectTimeout: 2000,

@@ -8,7 +8,8 @@ export interface RedisClients {
 }
 
 export function createRedisClients(url?: string): RedisClients {
-  const redisUrl = url ?? resolveEnvValue('REDIS_URL', 'redis://localhost:6379');
+  const redisUrl =
+    url ?? resolveEnvValue('REDIS_URL', 'redis://:starsglu_redis_dev_password@localhost:6379');
 
   const client = new Redis(redisUrl, {
     lazyConnect: true,

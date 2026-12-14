@@ -209,6 +209,27 @@ export function getAllowedPublicHosts(env: NodeJS.ProcessEnv = process.env): str
   return isProductionEnv(env) ? [] : null;
 }
 
+export function validateProductionRedisUrl(rawUrl: string): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error('REDIS_URL must be a valid redis:// or rediss:// URL in production.');
+  }
+
+  if (parsed.protocol !== 'redis:' && parsed.protocol !== 'rediss:') {
+    throw new Error('REDIS_URL must use redis:// or rediss:// in production.');
+  }
+
+  if (!parsed.password || decodeURIComponent(parsed.password).trim() === '') {
+    throw new Error('REDIS_URL must include non-empty password credentials in production.');
+  }
+
+  if (isPlaceholderSecret(decodeURIComponent(parsed.password))) {
+    throw new Error('REDIS_URL cannot use a dev or placeholder password in production.');
+  }
+}
+
 export function validateRuntimeConfig(env: NodeJS.ProcessEnv = process.env): void {
   const errors: string[] = [];
 
@@ -235,9 +256,12 @@ export function validateRuntimeConfig(env: NodeJS.ProcessEnv = process.env): voi
   }
 
   capture(() => getOtpPepper(env));
+  capture(() => {
+    const redisUrl = resolveEnvValue('REDIS_URL', '', env);
+    validateProductionRedisUrl(redisUrl);
+  });
   for (const name of [
     'DATABASE_URL',
-    'REDIS_URL',
     'MINIO_ROOT_USER',
     'MINIO_ROOT_PASSWORD',
     'SMTP_HOST',
