@@ -46,6 +46,7 @@ starsglu-cafe/
 │   ├── PRD.md
 │   ├── DESIGN.md
 │   ├── Architecture.md
+│   ├── RUNBOOK.md                    # Production deployment, cutover, backup/restore drill & rollback runbook
 │   └── stories.md
 ├── frontend/                     # React 19 + Vite + TypeScript + Tailwind/CSS Tokens
 │   ├── src/
@@ -82,9 +83,9 @@ starsglu-cafe/
 │   ├── Dockerfile.backup         # Pinned Alpine backup image (pg_dump, openssl, mc, UID 1000)
 │   ├── nginx.conf                # :8080 SPA fallback, /api/, /media/products/, & SSE proxy, strict CSP/security headers
 │   ├── compose.local.yaml        # Stage 2 local stack (PG, Redis --requirepass, MinIO products-only policy, Mailpit)
-│   ├── compose.prod-smoke.yaml   # Stage 3 Task 1 isolated production container smoke stack
+│   ├── compose.prod-smoke.yaml   # Stage 3 Task 1 isolated production container smoke stack (pinned image tags)
 │   ├── compose.ci.yaml           # Stage 3 CI-capsulated /playwright-ci stack
-│   ├── helm/starsglu-cafe/       # Helm chart (Deployments, Services, HPA, PDB, snippet-free Ingress, NetworkPolicy, isolated Backup Secret, Migration Job, Backup CronJob)
+│   ├── helm/starsglu-cafe/       # Helm chart (values-prod.yaml overlay, Deployments, Services, HPA, PDB, snippet-free Ingress, NetworkPolicy, isolated Backup Secret, Migration Job, Backup CronJob, gated PrometheusRule alerts)
 │   ├── terraform/                # OpenTofu/Terraform cluster & managed DB/S3 IaC
 │   ├── argocd/                   # GitOps Application manifests
 │   └── observability/            # Prometheus, Grafana dashboards, Loki, Alertmanager rules
@@ -201,6 +202,7 @@ Executed client-side for instant feedback as the Cashier manually types `cash_re
   - `backend`: `replicas: 2`, HPA (`min: 2, max: 8`, CPU `70%`), `PodDisruptionBudget (minAvailable: 1)`, liveness `/healthz`, readiness `/readyz` (verifies PG + Redis + MinIO), `SIGTERM` `15s` graceful drain.
   - `Ingress`: Nginx Ingress Controller with **Cert-Manager** TLS (`Let's Encrypt`), snippet-free `upstream-vhost` locking, optional cluster controller `ConfigMap` (`ingressControllerConfig.create: false` by default), split edge rate limits (`25` RPS on `/api`, `100` RPS on `/` and `/media/products`), `/media/products(/|$)(.*)` rewrite to MinIO `:9000`, and SSE proxy buffering disabled (`proxy-buffering: "off"`, `proxy-read-timeout: "3600"` for `/api/v1/cashier/orders/stream`).
   - `NetworkPolicy` & Least-Privilege Workloads: Default-deny + parameterized `dataStores.{postgres,redis,minio}` selectors, scoped DNS (`dnsNamespace`) and SMTP (`smtpEgressCidr`) egress, `ingressNamespace` allowed to MinIO `:9000`, `migration-job` receiving only `NODE_ENV` + `DATABASE_URL`, and `backup-cronjob` (`HOME=/tmp`, `mc --config-dir /tmp/.mc`, `openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt` + `.sha256` checksum) isolated to `starsglu-cafe-backup-secret`.
+  - Production Overlay, Alerts & Runbook: `values-prod.yaml` wires `starsglu-cafe-secret` / `starsglu-cafe-backup-secret`, pinned production tags, narrowed `smtpEgressCidr` and `dataStores` selectors, and `ingressControllerConfig` topology docs; `templates/prometheus-rules.yaml` (`monitoring.prometheusRule.create: false` by default) defines `StarsGluBackendDown`, `StarsGluBackendReadinessDegraded`, `StarsGluHigh5xxRate`, `StarsGluOrderLookupFailureSpike`, `StarsGluHighUnpaidAutoCancelAnomaly`, and `StarsGluBackupCronJobFailed`; `docs/RUNBOOK.md` documents pre-flight secret generation, TLS/`ingress-nginx` setup, Helm cutover, post-deploy smoke checks, encrypted restore drill, and `helm rollback`.
 - **IaC & GitOps:** **OpenTofu / Terraform** (`devops/terraform/`) provisions cluster/DB/S3 resources; **Argo CD** (`devops/argocd/`) reconciles Helm releases declaratively.
 - **Observability & Backups:**
   - **OpenTelemetry** traces + **Prometheus** scrapes `/metrics` (HTTP latency histograms, `orders_created_total`, `orders_auto_cancelled_total`, `sse_active_connections`, `otp_emails_sent_total`).

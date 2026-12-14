@@ -1,0 +1,119 @@
+# Production Helm values overlay for StarsGlu Cafe.
+# Customize hostnames, immutable image tags/digests, data-store selectors,
+# SMTP relay CIDR, and ingressControllerConfig to match your target cluster.
+
+backend:
+  replicaCount: 2
+  image:
+    repository: ghcr.io/starsglu/starsglu-backend
+    # Pin to an immutable release tag or @sha256 digest before cutover.
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+
+frontend:
+  replicaCount: 2
+  image:
+    repository: ghcr.io/starsglu/starsglu-frontend
+    # Pin to an immutable release tag or @sha256 digest before cutover.
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+
+config:
+  nodeEnv: production
+  tz: Asia/Jakarta
+  corsOrigins: "https://cafe.starsglu.id"
+  publicAppUrl: "https://cafe.starsglu.id"
+  trustProxy: "1"
+  minioEndpoint: "http://starsglu-minio:9000"
+  minioBucket: "starsglu-media"
+  minioPublicUrl: "https://cafe.starsglu.id/media"
+  smtpHost: "smtp.starsglu.id"
+  smtpPort: "587"
+  smtpFrom: "noreply@starsglu.id"
+  staffIdleTimeoutSeconds: "900"
+  cashierIdleTimeoutSeconds: "3600"
+
+# Pre-created Kubernetes Secret (never store credentials in Git).
+secrets:
+  existingSecret: "starsglu-cafe-secret"
+
+ingress:
+  enabled: true
+  className: nginx
+  host: cafe.starsglu.id
+  tlsSecretName: starsglu-cafe-tls
+  clusterIssuer: letsencrypt-prod
+  rateLimitRps: "25"
+  staticRateLimitRps: "100"
+  rateLimitBurstMultiplier: "4"
+  minioServiceName: starsglu-minio
+  minioServicePort: 9000
+
+# Target-cluster ingress-nginx controller ConfigMap settings (M-01 / S3-M-01).
+# Keep create: false when the cluster operator manages ingress-nginx centrally,
+# and mirror these keys into the controller ConfigMap per topology:
+#   - Behind a trusted Cloud LB/CDN: useForwardedHeaders: "true" + strict proxyRealIpCidr
+#   - Directly internet-facing:      useForwardedHeaders: "false"
+ingressControllerConfig:
+  create: false
+  name: ingress-nginx-controller
+  namespace: ingress-nginx
+  useForwardedHeaders: "true"
+  proxyRealIpCidr: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+  allowSnippetAnnotations: "false"
+  hsts: "true"
+  hstsMaxAge: "31536000"
+  hstsIncludeSubdomains: "true"
+
+backup:
+  enabled: true
+  schedule: "0 19 * * *"
+  image:
+    repository: ghcr.io/starsglu/starsglu-pg-backup
+    # Pin to an immutable release tag or @sha256 digest before cutover.
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+  s3Endpoint: "http://starsglu-minio:9000"
+  s3Bucket: "starsglu-pg-backups"
+  # Isolated least-privilege backup Secret (not mounted by backend or migration pods).
+  existingSecret: "starsglu-cafe-backup-secret"
+
+# Narrowed data-store selectors for NetworkPolicy enforcement.
+# If PostgreSQL/Redis/S3 run in another namespace or externally, set `namespace` or `cidr` accordingly.
+dataStores:
+  postgres:
+    namespace: ""
+    cidr: ""
+    podLabels:
+      app.kubernetes.io/part-of: starsglu-cafe
+      app.kubernetes.io/component: postgres
+      app.kubernetes.io/name: starsglu-postgres
+  redis:
+    namespace: ""
+    cidr: ""
+    podLabels:
+      app.kubernetes.io/part-of: starsglu-cafe
+      app.kubernetes.io/component: redis
+      app.kubernetes.io/name: starsglu-redis
+  minio:
+    namespace: ""
+    cidr: ""
+    podLabels:
+      app.kubernetes.io/part-of: starsglu-cafe
+      app.kubernetes.io/component: minio
+      app.kubernetes.io/name: starsglu-minio
+
+networkPolicy:
+  enabled: true
+  ingressNamespace: ingress-nginx
+  monitoringNamespace: monitoring
+  dnsNamespace: kube-system
+  # Replace with your production SMTP relay IP/CIDR before cutover.
+  smtpEgressCidr: "203.0.113.25/32"
+
+monitoring:
+  prometheusRule:
+    # Enable with `--set monitoring.prometheusRule.create=true` when Prometheus Operator CRDs are installed.
+    create: false
+    labels:
+      release: kube-prometheus-stack

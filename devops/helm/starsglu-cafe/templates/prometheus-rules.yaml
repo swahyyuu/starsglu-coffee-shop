@@ -1,0 +1,86 @@
+{{- if .Values.monitoring.prometheusRule.create }}
+{{- $fullName := include "starsglu-cafe.fullname" . }}
+{{- $ns := .Release.Namespace }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ $fullName }}-alerts
+  labels:
+    {{- include "starsglu-cafe.labels" . | nindent 4 }}
+    {{- with .Values.monitoring.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: starsglu-cafe.rules
+      rules:
+        - alert: StarsGluBackendDown
+          expr: |
+            sum(kube_pod_status_ready{namespace={{ $ns | quote }},pod=~{{ printf "%s-backend-.*" $fullName | quote }},condition="true"}) < 1
+          for: 1m
+          labels:
+            severity: critical
+            service: starsglu-backend
+          annotations:
+            summary: "StarsGlu backend has zero ready pods in namespace {{ $ns }}"
+            description: "All {{ $fullName }}-backend pods failed readiness (/readyz) or availability checks for at least 1 minute."
+
+        - alert: StarsGluBackendReadinessDegraded
+          expr: |
+            sum(kube_pod_status_ready{namespace={{ $ns | quote }},pod=~{{ printf "%s-backend-.*" $fullName | quote }},condition="true"}) < {{ .Values.backend.hpa.minReplicas }}
+          for: 5m
+          labels:
+            severity: warning
+            service: starsglu-backend
+          annotations:
+            summary: "StarsGlu backend ready replicas below minimum ({{ .Values.backend.hpa.minReplicas }})"
+            description: "One or more {{ $fullName }}-backend pods are failing /readyz (PostgreSQL, Redis, or MinIO dependency check) or restarting."
+
+        - alert: StarsGluHigh5xxRate
+          expr: |
+            (
+              sum(rate(http_request_duration_seconds_count{namespace={{ $ns | quote }},status_code=~"5.."}[5m]))
+              /
+              clamp_min(sum(rate(http_request_duration_seconds_count{namespace={{ $ns | quote }}}[5m])), 0.001)
+            ) > 0.02
+          for: 5m
+          labels:
+            severity: critical
+            service: starsglu-backend
+          annotations:
+            summary: "StarsGlu backend 5xx error ratio exceeded 2% over 5m"
+            description: "Fastify HTTP 5xx ratio exceeded 2% for 5 minutes in namespace {{ $ns }}."
+
+        - alert: StarsGluOrderLookupFailureSpike
+          expr: |
+            sum(rate(http_request_duration_seconds_count{namespace={{ $ns | quote }},route=~"/api/v1/orders/lookup/.*",status_code="404"}[10m])) * 600 >= 100
+          for: 2m
+          labels:
+            severity: warning
+            service: starsglu-backend
+          annotations:
+            summary: "Order lookup 404 spike (ORDER_LOOKUP_FAILURE_SPIKE) in {{ $ns }}"
+            description: "Public /api/v1/orders/lookup/:receiptCode 404 failures reached >= 100 in 10 minutes (check Loki logs for event=ORDER_LOOKUP_FAILURE_SPIKE)."
+
+        - alert: StarsGluHighUnpaidAutoCancelAnomaly
+          expr: |
+            sum(increase(orders_auto_cancelled_total{namespace={{ $ns | quote }}}[15m])) >= 20
+          for: 2m
+          labels:
+            severity: warning
+            service: starsglu-backend
+          annotations:
+            summary: "High unpaid 30m auto-cancellation volume (>= 20 in 15m)"
+            description: "orders_auto_cancelled_total increased by >= 20 within 15 minutes in {{ $ns }}, indicating potential unpaid order flood or QRIS 001-199 unique code pool pressure."
+
+        - alert: StarsGluBackupCronJobFailed
+          expr: |
+            sum(kube_job_status_failed{namespace={{ $ns | quote }},job_name=~{{ printf "%s-pg-backup-.*|starsglu-cafe-backup.*" $fullName | quote }}}) > 0
+          for: 5m
+          labels:
+            severity: critical
+            service: starsglu-pg-backup
+          annotations:
+            summary: "StarsGlu PostgreSQL backup CronJob failed in {{ $ns }}"
+            description: "A scheduled starsglu-cafe backup Job failed; inspect logs on {{ $fullName }}-pg-backup immediately."
+{{- end }}

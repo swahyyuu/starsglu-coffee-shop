@@ -167,3 +167,8 @@ networkPolicy:
   dnsNamespace: kube-system
   # Narrow to your SMTP relay CIDR/IP in production (e.g. "203.0.113.10/32").
   smtpEgressCidr: 0.0.0.0/0
+
+monitoring:
+  prometheusRule:
+    create: false
+    labels: {}
