@@ -2,6 +2,7 @@
 
 - **Target Chart:** `devops/helm/starsglu-cafe`
 - **Production Overlay:** `devops/helm/starsglu-cafe/values-prod.yaml`
+- **Local Windows Docker Desktop Overlay:** `devops/helm/starsglu-cafe/values-windows.yaml` (`cafe.starsglu.local`)
 - **Namespace:** `starsglu-cafe` (adjust `--namespace` if deploying per environment)
 - **Timezone & Currency:** `Asia/Jakarta` (`UTC+7`) | Integer IDR (`Rp`)
 

@@ -1,0 +1,92 @@
+# Local Windows Docker Desktop Kubernetes overlay for StarsGlu Cafe.
+# Commit-safe: zero inline secrets (uses existingSecret references only).
+
+backend:
+  replicaCount: 2
+  image:
+    repository: starsglu-backend
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+
+frontend:
+  replicaCount: 2
+  image:
+    repository: starsglu-frontend
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+
+config:
+  nodeEnv: production
+  tz: Asia/Jakarta
+  corsOrigins: "https://cafe.starsglu.local"
+  publicAppUrl: "https://cafe.starsglu.local"
+  trustProxy: "1"
+  minioEndpoint: "http://starsglu-minio:9000"
+  minioBucket: "starsglu-media"
+  minioPublicUrl: "https://cafe.starsglu.local/media"
+  smtpHost: "starsglu-mailpit"
+  smtpPort: "587"
+  smtpFrom: "noreply@starsglu.local"
+  staffIdleTimeoutSeconds: "900"
+  cashierIdleTimeoutSeconds: "3600"
+
+secrets:
+  existingSecret: "starsglu-cafe-secret"
+
+ingress:
+  enabled: true
+  className: nginx
+  host: cafe.starsglu.local
+  tlsSecretName: starsglu-cafe-tls
+  clusterIssuer: selfsigned-local
+  rateLimitRps: "25"
+  staticRateLimitRps: "100"
+  rateLimitBurstMultiplier: "4"
+  minioServiceName: starsglu-minio
+  minioServicePort: 9000
+
+backup:
+  enabled: true
+  schedule: "0 19 * * *"
+  image:
+    repository: starsglu-backup
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+  s3Endpoint: "http://starsglu-minio:9000"
+  s3Bucket: "starsglu-pg-backups"
+  existingSecret: "starsglu-cafe-backup-secret"
+
+dataStores:
+  postgres:
+    namespace: ""
+    cidr: ""
+    podLabels:
+      app.kubernetes.io/part-of: starsglu-cafe
+      app.kubernetes.io/component: postgres
+      app.kubernetes.io/name: starsglu-postgres
+  redis:
+    namespace: ""
+    cidr: ""
+    podLabels:
+      app.kubernetes.io/part-of: starsglu-cafe
+      app.kubernetes.io/component: redis
+      app.kubernetes.io/name: starsglu-redis
+  minio:
+    namespace: ""
+    cidr: ""
+    podLabels:
+      app.kubernetes.io/part-of: starsglu-cafe
+      app.kubernetes.io/component: minio
+      app.kubernetes.io/name: starsglu-minio
+
+networkPolicy:
+  enabled: true
+  ingressNamespace: ingress-nginx
+  monitoringNamespace: monitoring
+  dnsNamespace: kube-system
+  # Scoped to in-cluster Pod CIDR for the local Mailpit test sink (never 0.0.0.0/0).
+  smtpEgressCidr: "10.244.0.0/16"
+
+monitoring:
+  prometheusRule:
+    create: false
