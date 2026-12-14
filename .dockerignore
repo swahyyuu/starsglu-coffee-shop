@@ -1,0 +1,15 @@
+.git
+.worktrees
+**/node_modules
+**/tests
+**/dist
+**/build
+**/coverage
+**/playwright-report
+**/test-results
+playwright-report
+test-results
+graphify-out
+docs
+.env*
+*.log

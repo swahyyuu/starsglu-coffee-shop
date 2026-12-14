@@ -58,8 +58,7 @@ starsglu-cafe/
 │   │   └── mocks/                # MSW handlers for Stage 1 @mock Playwright suite
 │   ├── tests/
 │   │   └── e2e/                  # Playwright POMs, helpers & specs (@mock, @live, @a11y)
-│   └── Dockerfile                # Multi-stage Node build -> Nginx Alpine
-├── backend/                      # Node.js 22 + Fastify 5 + TypeScript + pg
+├── backend/                      # Node.js 20/22 + Fastify 5 + TypeScript + pg
 │   ├── src/
 │   │   ├── modules/
 │   │   │   ├── auth/             # Login, Redis sessions, RBAC guards, Email-OTP & TOTP 2FA
@@ -76,15 +75,19 @@ starsglu-cafe/
 │   ├── tests/
 │   │   ├── unit/                 # Node tsx unit tests (idr, pricing, cartStore, totp)
 │   │   └── integration/          # Vitest live integration tests (app, migrate, modules/*)
-│   ├── migrations/               # Versioned SQL migrations
-│   └── Dockerfile                # Multi-stage TypeScript build -> Distroless/Node Alpine
+│   └── migrations/               # Versioned SQL migrations (001–010)
 ├── devops/
-│   ├── compose.local.yaml        # Stage 2 local stack (PG, Redis, MinIO, Mailpit, API, Web)
+│   ├── Dockerfile.backend        # Multi-stage TypeScript build -> non-root Node Alpine (node)
+│   ├── Dockerfile.frontend       # Multi-stage Vite build -> unprivileged Nginx Alpine (nginx)
+│   ├── nginx.conf                # :8080 SPA fallback, /api/ & SSE proxy, strict CSP/security headers
+│   ├── compose.local.yaml        # Stage 2 local stack (PG, Redis, MinIO, Mailpit)
+│   ├── compose.prod-smoke.yaml   # Stage 3 Task 1 isolated production container smoke stack
 │   ├── compose.ci.yaml           # Stage 3 CI-capsulated /playwright-ci stack
 │   ├── helm/starsglu-cafe/       # Helm chart (Deployments, HPA, PDB, Ingress, Secrets)
 │   ├── terraform/                # OpenTofu/Terraform cluster & managed DB/S3 IaC
 │   ├── argocd/                   # GitOps Application manifests
 │   └── observability/            # Prometheus, Grafana dashboards, Loki, Alertmanager rules
+├── .dockerignore
 └── AGENTS.md
 ```
 

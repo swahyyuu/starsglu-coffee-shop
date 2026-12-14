@@ -909,29 +909,27 @@ git commit -m "test(stage2): pass live @live Playwright suite, concurrency check
 
 ## Stage 3 & Stage 4 — Hardened Containers, CI `/playwright-ci`, Kubernetes/Helm/OpenTofu/Argo CD & SRE Cutover (`US-15`–`US-17`)
 
-### Task 15: Non-Root Dockerfiles, Nginx Config, `compose.ci.yaml` & GitHub Actions CI (`Trivy` + `/playwright-ci`) (`US-15`)
+### Task 15: Non-Root Dockerfiles, Nginx Config, Production Smoke (`Task 1`) & CI Pipeline (`Task 2`) (`US-15`)
 
 **Files:**
-- Create: `frontend/nginx.conf`, `frontend/Dockerfile`
-- Create: `backend/Dockerfile`
-- Create: `devops/compose.ci.yaml`
-- Create: `.github/workflows/ci.yml`
+- Create (Task 1): `.dockerignore`, `devops/Dockerfile.backend`, `devops/Dockerfile.frontend`, `devops/nginx.conf`, `devops/compose.prod-smoke.yaml`
+- Create (Task 2): `devops/compose.ci.yaml`, `.github/workflows/ci.yml`
 - Test: Container smoke + Trivy scan + CI compose verification commands
 
 **Interfaces:**
-- Consumes: Built `frontend/dist`, built `backend/dist` + `backend/migrations`, `devops/compose.local.yaml` parity
+- Consumes: Built `frontend/dist`, built `backend/dist` + `backend/migrations` (`001`–`010`), `devops/compose.local.yaml` parity
 - Produces:
-  - Hardened non-root UID `1001` images (`starsglu-frontend:local`, `starsglu-backend:local`) compatible with `readOnlyRootFilesystem: true`
-  - `devops/compose.ci.yaml` for isolated CI `/playwright-ci` execution
-  - `.github/workflows/ci.yml` gating PRs/main on lint, typecheck, unit/integration tests, Trivy (`0 CRITICAL`), capsulated Playwright `@live`, and `helm lint`
+  - Hardened non-root images (`starsglu-backend:prod-smoke` running as `node`, `starsglu-frontend:prod-smoke` running as `nginx` on `:8080`) compatible with `read_only: true` + `tmpfs: [/tmp]`
+  - `devops/compose.prod-smoke.yaml` for isolated production-mode container smoke verification
+  - `devops/compose.ci.yaml` & `.github/workflows/ci.yml` (Stage 3 — Task 2)
 
-- [ ] **Step 1: Create `frontend/nginx.conf`, `frontend/Dockerfile`, and `backend/Dockerfile`**
+- [x] **Stage 3 — Task 1: Multi-stage production Dockerfiles, `.dockerignore`, Nginx edge config, Trivy CVE gate & production smoke**
 
-- `frontend/nginx.conf`: Listens on `8080`, serves `/usr/share/nginx/html` with `try_files $uri $uri/ /index.html;`, proxies `/api/v1/cashier/orders/stream` with `proxy_buffering off; proxy_cache off; proxy_read_timeout 3600s;`, proxies `/api/` to `http://backend:3000`, writes PID/temp files exclusively to `/tmp`.
-- `frontend/Dockerfile`: Stage 1 `node:22-alpine` builds `shared/` (`@starsglu/contracts`) then `frontend/dist/`; Stage 2 `nginxinc/nginx-unprivileged:1.27-alpine`, `USER 1001`, copies `dist/` & `nginx.conf`, exposes `8080`.
-- `backend/Dockerfile`: Stage 1 `node:22-alpine` builds `shared/` (`@starsglu/contracts`) then `backend/dist/`; Stage 2 `node:22-alpine` creates UID/GID `1001` (`starsglu`), installs prod deps only (`npm ci --omit=dev`), copies `shared/dist/`, `backend/dist/` & `migrations/`, sets `USER 1001`, `CMD ["node", "dist/server.js"]`.
+  - Created `.dockerignore` excluding `.git`, `.worktrees`, `**/node_modules`, `**/tests`, `**/dist`, `**/build`, `**/coverage`, `playwright-report`, `test-results`, `graphify-out`, `docs`, `.env*`, and `*.log`.
+  - Created `devops/Dockerfile.backend` (`node:20-alpine` multi-stage compiling `shared/` + `backend/` via `tsconfig.build.json`, installing `--omit=dev` deps, upgrading OS packages and stripping bundled `npm`/package managers in runtime, running as `USER node` on `:3000` with `HEALTHCHECK` against `/healthz`) and `devops/Dockerfile.frontend` (`node:20-alpine` build with `VITE_USE_MOCKS=false` -> `nginxinc/nginx-unprivileged:alpine` running as `USER nginx` on `:8080` with `devops/nginx.conf` SPA routing, `/api/` + SSE reverse proxy, and strict CSP/security headers).
+  - Verified via `aquasec/trivy:latest image --severity CRITICAL,HIGH --ignore-unfixed` (`0` fixable `CRITICAL` and `HIGH` CVEs on both images), booted `devops/compose.prod-smoke.yaml` (with `read_only: true`, authenticated Redis `--requirepass`, `NODE_ENV=production`, and `TRUST_PROXY=1`), ran migrations `001`–`010` + seed, verified non-root `whoami` (`node` / `nginx`), verified `200` + security headers on `/healthz`, `/readyz`, `/api/v1/menu`, and `/`, verified untrusted `Origin` receives no `Access-Control-Allow-Origin`, tore down cleanly, and restored `compose.local.yaml` + `typecheck` + `lint --max-warnings=0`.
 
-- [ ] **Step 2: Create `devops/compose.ci.yaml` and `.github/workflows/ci.yml`**
+- [ ] **Stage 3 — Task 2 (Pending): Create `devops/compose.ci.yaml`, `.github/workflows/ci.yml`, and Kubernetes/Helm/IaC manifests (`US-15` Step 2 & `US-16`)**
 
 - `devops/compose.ci.yaml`: Boots `postgres`, `redis`, `minio`, `minio-init`, `mailpit`, `backend` (running migrate + seed + API with `read_only: true` + `tmpfs: [/tmp]`), `frontend` (Nginx `:8080` with `read_only: true` + `tmpfs: [/tmp]`), and `playwright` (`mcr.microsoft.com/playwright:v1.52.0-noble`) targeting `BASE_URL=http://frontend:8080`, `MAILPIT_URL=http://mailpit:8025`, `USE_MOCKS=false`.
 - `.github/workflows/ci.yml`:
@@ -939,21 +937,6 @@ git commit -m "test(stage2): pass live @live Playwright suite, concurrency check
   2. `container-build-and-trivy`: builds both Dockerfiles, runs `aquasecurity/trivy-action` (`severity: 'CRITICAL'`, `exit-code: '1'`, `ignore-unfixed: false`) on both images.
   3. `playwright-ci`: runs `docker compose -f devops/compose.ci.yaml up --build --abort-on-container-exit --exit-code-from playwright`, uploads `frontend/playwright-report/` & `test-results/` artifacts on `if: always()`, and tears down volumes (`docker compose -f devops/compose.ci.yaml down -v`).
   4. `helm-and-iac-lint`: runs `helm lint devops/helm/starsglu-cafe` and OpenTofu validation.
-
-- [ ] **Step 3: Build Dockerfiles locally, verify UID `1001` + read-only rootfs + Trivy `0 CRITICAL`, and run safe cleanup**
-
-Run:
-1. `docker build -f backend/Dockerfile -t starsglu-backend:local .` and `docker build -f frontend/Dockerfile -t starsglu-frontend:local .`
-2. Verify UID `1001`: `docker run --rm --entrypoint id starsglu-backend:local` (`uid=1001`) and `docker run --rm --entrypoint id starsglu-frontend:local` (`uid=1001`).
-3. Run Trivy scan (`trivy image --severity CRITICAL --exit-code 1 starsglu-backend:local` and `starsglu-frontend:local`) → Expected: `0 CRITICAL` CVEs.
-4. Run capsulated CI compose smoke (`docker compose -f devops/compose.ci.yaml up --abort-on-container-exit --exit-code-from playwright`), then `docker compose -f devops/compose.ci.yaml down -v` and `docker image prune -f` (per Safe Resource Cleanup rule).
-
-- [ ] **Step 4: Commit**
-
-```bash
-git add frontend/nginx.conf frontend/Dockerfile backend/Dockerfile devops/compose.ci.yaml .github/workflows/ci.yml
-git commit -m "ci(containers): add non-root UID 1001 Dockerfiles, Trivy gate, and capsulated /playwright-ci"
-```
 
 ---
 
