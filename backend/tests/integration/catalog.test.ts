@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type {
-  CategoryDto,
-  MenuResponse,
-  ProductAuditLogDto,
-  ProductDto,
-  TableDto,
+import {
+  buildPerTableQrUrl,
+  validateAndNormalizeQrTargetUrl,
+  type CategoryDto,
+  type MenuResponse,
+  type ProductAuditLogDto,
+  type ProductDto,
+  type TableDto,
 } from '@starsglu/contracts';
 import { buildApp } from '../../src/app.js';
 import { createPgPool } from '../../src/infra/db.js';
@@ -20,6 +22,27 @@ function extractCookieValue(res: Response, name: string): string {
   const match = setCookie.match(new RegExp(`${name}=([^;]+)`));
   assert.ok(match?.[1], `Expected cookie ${name} in Set-Cookie`);
   return match[1];
+}
+
+function resolveExpectedDefaultUniversalQrUrl(
+  fallbackProto: 'http' | 'https',
+  fallbackHost: string,
+): string {
+  const configuredBase = (
+    process.env.PUBLIC_APP_URL ??
+    process.env.APP_PUBLIC_BASE_URL ??
+    process.env.PUBLIC_BASE_URL ??
+    ''
+  ).trim();
+
+  if (configuredBase) {
+    const normalized = validateAndNormalizeQrTargetUrl(`${configuredBase.replace(/\/+$/, '')}/menu`);
+    if (normalized.ok) {
+      return normalized.url;
+    }
+  }
+
+  return `${fallbackProto}://${fallbackHost}/menu`;
 }
 
 describe('Catalog CRUD, Tables Registry, MinIO Image Upload & Product Audit (US-10)', () => {
@@ -370,15 +393,16 @@ describe('Catalog CRUD, Tables Registry, MinIO Image Upload & Product Audit (US-
       universal_qr_url: string;
       universal_qr_target: string;
     };
-    expect(listBody.universal_qr_url).toBe('https://cafe.starsglu.id/menu');
-    expect(listBody.universal_qr_target).toBe('https://cafe.starsglu.id/menu');
+    const expectedDefaultQrUrl = resolveExpectedDefaultUniversalQrUrl('https', 'cafe.starsglu.id');
+    expect(listBody.universal_qr_url).toBe(expectedDefaultQrUrl);
+    expect(listBody.universal_qr_target).toBe(expectedDefaultQrUrl);
     expect(listBody.tables.some((t) => t.table_code === 'T01')).toBe(true);
     expect(listBody.tables.some((t) => t.table_code === 'T20')).toBe(true);
     expect(
       listBody.tables.some((t) => t.table_code === 'COUNTER' || t.table_code === 'TAKE_AWAY'),
     ).toBe(false);
     const t01Entry = listBody.tables.find((t) => t.table_code === 'T01');
-    expect(t01Entry?.qr_target).toBe('https://cafe.starsglu.id/menu?table=T01');
+    expect(t01Entry?.qr_target).toBe(buildPerTableQrUrl(expectedDefaultQrUrl, 'T01'));
 
     // PUBLIC_APP_URL overrides request host headers when configured
     const prevPublicAppUrl = process.env.PUBLIC_APP_URL;
@@ -644,7 +668,9 @@ describe('Catalog CRUD, Tables Registry, MinIO Image Upload & Product Audit (US-
         qr_base_url: string | null;
       };
       expect(resetBody.qr_base_url).toBeNull();
-      expect(resetBody.universal_qr_target).toBe('http://127.0.0.1:5173/menu');
+      expect(resetBody.universal_qr_target).toBe(
+        resolveExpectedDefaultUniversalQrUrl('http', '127.0.0.1:5173'),
+      );
     }
   });
 
