@@ -1,0 +1,212 @@
+name: StarsGlu Cafe CI
+
+on:
+  push:
+    branches:
+      - main
+      - feat/starsglu-v1
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-app:
+    name: Verify App (Typecheck, Lint, Build, Unit & Integration)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: starsglu_ci
+          POSTGRES_USER: starsglu_ci
+          POSTGRES_PASSWORD: starsglu_ci_pg_secret_2026
+          TZ: Asia/Jakarta
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U starsglu_ci -d starsglu_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+      mailpit:
+        image: axllent/mailpit:latest
+        ports:
+          - 1025:1025
+          - 8025:8025
+        options: >-
+          --health-cmd "wget -q --spider http://localhost:8025/livez"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 20 with npm cache
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: |
+            shared/package-lock.json
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          npm --prefix shared ci
+          npm --prefix backend ci
+          npm --prefix frontend ci
+
+      - name: Typecheck, lint, and build shared contracts
+        run: |
+          npm --prefix shared run typecheck
+          npm --prefix shared run lint -- --max-warnings=0
+          npm --prefix shared run build
+
+      - name: Typecheck, lint, and build backend and frontend
+        run: |
+          npm --prefix backend run typecheck
+          npm --prefix backend run lint -- --max-warnings=0
+          npm --prefix backend run build
+          npm --prefix frontend run typecheck
+          npm --prefix frontend run lint -- --max-warnings=0
+          npm --prefix frontend run build
+
+      - name: Run unit tests
+        run: npm --prefix backend run test:unit
+
+      - name: Start ephemeral Redis 7 (--requirepass) and MinIO containers
+        run: |
+          docker run -d --name starsglu-ci-redis \
+            -p 127.0.0.1:6379:6379 \
+            redis:7-alpine \
+            redis-server --appendonly yes --requirepass starsglu_ci_redis_secret_2026
+
+          docker run -d --name starsglu-ci-minio \
+            -p 127.0.0.1:9000:9000 \
+            -e MINIO_ROOT_USER=starsglu_ci_minio \
+            -e MINIO_ROOT_PASSWORD=starsglu_ci_minio_secret_2026 \
+            docker.io/pgsty/silo:latest server /data
+
+          for i in $(seq 1 30); do
+            if docker exec starsglu-ci-redis redis-cli -a starsglu_ci_redis_secret_2026 ping | grep -q PONG; then
+              break
+            fi
+            sleep 1
+          done
+          docker exec starsglu-ci-redis redis-cli -a starsglu_ci_redis_secret_2026 ping | grep -q PONG
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:9000/minio/health/live
+
+          docker run --rm --network host \
+            -e MINIO_ROOT_USER=starsglu_ci_minio \
+            -e MINIO_ROOT_PASSWORD=starsglu_ci_minio_secret_2026 \
+            docker.io/pgsty/mc:latest \
+            sh -c 'mc alias set local http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" && mc mb --ignore-existing local/starsglu-media && mc anonymous set download local/starsglu-media/products'
+
+      - name: Run database migrations and backend integration tests
+        env:
+          TZ: Asia/Jakarta
+          DATABASE_URL: postgresql://starsglu_ci:starsglu_ci_pg_secret_2026@127.0.0.1:5432/starsglu_ci
+          REDIS_URL: redis://:starsglu_ci_redis_secret_2026@127.0.0.1:6379
+          MINIO_ENDPOINT: http://127.0.0.1:9000
+          MINIO_BUCKET: starsglu-media
+          MINIO_PUBLIC_URL: http://127.0.0.1:9000/starsglu-media
+          MINIO_ROOT_USER: starsglu_ci_minio
+          MINIO_ROOT_PASSWORD: starsglu_ci_minio_secret_2026
+          SMTP_HOST: 127.0.0.1
+          SMTP_PORT: "1025"
+          SMTP_FROM: noreply@starsglu.id
+          CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
+          OTP_PEPPER: starsglu_ci_otp_pepper_9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d
+          TOTP_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          TRUST_PROXY: "1"
+          PUBLIC_APP_URL: http://127.0.0.1:5173
+        run: |
+          npm --prefix backend run migrate
+          npm --prefix backend run test:integration
+
+      - name: Cleanup ephemeral Redis and MinIO containers
+        if: always()
+        run: docker rm -f starsglu-ci-redis starsglu-ci-minio || true
+
+  container-security-and-helm:
+    name: Container Build, Trivy CVE Scan & Helm Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Build backend and frontend container images
+        run: |
+          docker build -f devops/Dockerfile.backend -t starsglu-backend:ci .
+          docker build -f devops/Dockerfile.frontend --build-arg VITE_USE_MOCKS=false -t starsglu-frontend:ci .
+
+      - name: Trivy scan starsglu-backend:ci
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        with:
+          image-ref: starsglu-backend:ci
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+
+      - name: Trivy scan starsglu-frontend:ci
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        with:
+          image-ref: starsglu-frontend:ci
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+
+      - name: Setup Helm
+        uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112 # v4.3.0
+        with:
+          version: v3.15.3
+
+      - name: Validate Helm chart lint and template rendering
+        run: |
+          HELM_ARGS=(
+            --set-string "secrets.databaseUrl=postgresql://ci_pg_user:ci_pg_pass_9876@postgres.internal:5432/starsglu"
+            --set-string "secrets.redisUrl=rediss://:ci_redis_pass_9876@redis.internal:6379"
+            --set-string "secrets.otpPepper=9f8e7d6c5b4a392817263544536271809f8e7d6c5b4a3928"
+            --set-string "secrets.totpEncryptionKey=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+            --set-string "secrets.minioRootUser=ci_minio_admin"
+            --set-string "secrets.minioRootPassword=ci_minio_secret_9876"
+            --set-string "secrets.smtpUser=ci_smtp_user"
+            --set-string "secrets.smtpPass=ci_smtp_secret_9876"
+            --set-string "secrets.backupEncryptionPassphrase=ci_backup_passphrase_9876"
+          )
+
+          helm lint devops/helm/starsglu-cafe "${HELM_ARGS[@]}"
+          helm template starsglu-cafe devops/helm/starsglu-cafe "${HELM_ARGS[@]}" > /tmp/rendered-manifests.yaml
+          grep -q "runAsNonRoot: true" /tmp/rendered-manifests.yaml
+          grep -q "readOnlyRootFilesystem: true" /tmp/rendered-manifests.yaml
+          ! grep -qE 'change-me|-dev-|_dev_|dev_password' /tmp/rendered-manifests.yaml

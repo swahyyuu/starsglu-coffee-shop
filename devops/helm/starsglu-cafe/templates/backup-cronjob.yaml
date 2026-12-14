@@ -1,0 +1,93 @@
+{{- if .Values.backup.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "starsglu-cafe.fullname" . }}-pg-backup
+  labels:
+    {{- include "starsglu-cafe.labels" . | nindent 4 }}
+    app.kubernetes.io/name: starsglu-pg-backup
+    app.kubernetes.io/component: backup
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            {{- include "starsglu-cafe.labels" . | nindent 12 }}
+            app.kubernetes.io/name: starsglu-pg-backup
+            app.kubernetes.io/component: backup
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: pg-backup
+              image: "{{ .Values.backup.image.repository }}:{{ .Values.backup.image.tag }}"
+              imagePullPolicy: {{ .Values.backup.image.pullPolicy }}
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 1000
+                runAsGroup: 1000
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+              env:
+                - name: TZ
+                  value: {{ .Values.config.tz | quote }}
+                - name: BACKUP_S3_ENDPOINT
+                  value: {{ required "backup.s3Endpoint is required when backup.enabled is true" .Values.backup.s3Endpoint | quote }}
+                - name: BACKUP_S3_BUCKET
+                  value: {{ required "backup.s3Bucket is required when backup.enabled is true" .Values.backup.s3Bucket | quote }}
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "starsglu-cafe.secretName" . }}
+                      key: DATABASE_URL
+                - name: MINIO_ROOT_USER
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "starsglu-cafe.secretName" . }}
+                      key: MINIO_ROOT_USER
+                - name: MINIO_ROOT_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "starsglu-cafe.secretName" . }}
+                      key: MINIO_ROOT_PASSWORD
+                - name: BACKUP_ENCRYPTION_PASSPHRASE
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "starsglu-cafe.secretName" . }}
+                      key: BACKUP_ENCRYPTION_PASSPHRASE
+              command:
+                - /bin/sh
+                - -euo
+                - pipefail
+                - -c
+                - |
+                  STAMP=$(date -u +"%Y%m%dT%H%M%SZ")
+                  OUT_FILE="/tmp/starsglu-${STAMP}.sql.gz.enc"
+                  pg_dump "$DATABASE_URL" --no-owner --no-acl | gzip -c | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:BACKUP_ENCRYPTION_PASSPHRASE -out "$OUT_FILE"
+                  mc alias set backup "$BACKUP_S3_ENDPOINT" "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"
+                  mc cp "$OUT_FILE" "backup/${BACKUP_S3_BUCKET}/postgres/starsglu-${STAMP}.sql.gz.enc"
+                  rm -f "$OUT_FILE"
+              resources:
+                {{- toYaml .Values.backup.resources | nindent 16 }}
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir: {}
+{{- end }}

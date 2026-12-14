@@ -1,0 +1,28 @@
+{{- if contains "*" .Values.config.corsOrigins -}}
+{{- fail "config.corsOrigins must not contain wildcard '*'" -}}
+{{- end -}}
+{{- if eq (lower .Values.config.trustProxy) "true" -}}
+{{- fail "config.trustProxy must be bounded (hop count or trusted CIDR), never 'true'" -}}
+{{- end -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "starsglu-cafe.fullname" . }}-config
+  labels:
+    {{- include "starsglu-cafe.labels" . | nindent 4 }}
+data:
+  NODE_ENV: {{ .Values.config.nodeEnv | quote }}
+  TZ: {{ .Values.config.tz | quote }}
+  PORT: {{ .Values.config.port | quote }}
+  HOST: {{ .Values.config.host | quote }}
+  CORS_ORIGINS: {{ required "config.corsOrigins is required" .Values.config.corsOrigins | quote }}
+  PUBLIC_APP_URL: {{ required "config.publicAppUrl is required" .Values.config.publicAppUrl | quote }}
+  TRUST_PROXY: {{ required "config.trustProxy is required" .Values.config.trustProxy | quote }}
+  MINIO_ENDPOINT: {{ required "config.minioEndpoint is required" .Values.config.minioEndpoint | quote }}
+  MINIO_BUCKET: {{ required "config.minioBucket is required" .Values.config.minioBucket | quote }}
+  MINIO_PUBLIC_URL: {{ required "config.minioPublicUrl is required" .Values.config.minioPublicUrl | quote }}
+  SMTP_HOST: {{ required "config.smtpHost is required" .Values.config.smtpHost | quote }}
+  SMTP_PORT: {{ required "config.smtpPort is required" .Values.config.smtpPort | quote }}
+  SMTP_FROM: {{ required "config.smtpFrom is required" .Values.config.smtpFrom | quote }}
+  STAFF_IDLE_TIMEOUT_SECONDS: {{ .Values.config.staffIdleTimeoutSeconds | quote }}
+  CASHIER_IDLE_TIMEOUT_SECONDS: {{ .Values.config.cashierIdleTimeoutSeconds | quote }}

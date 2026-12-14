@@ -83,10 +83,11 @@ starsglu-cafe/
 │   ├── compose.local.yaml        # Stage 2 local stack (PG, Redis, MinIO, Mailpit)
 │   ├── compose.prod-smoke.yaml   # Stage 3 Task 1 isolated production container smoke stack
 │   ├── compose.ci.yaml           # Stage 3 CI-capsulated /playwright-ci stack
-│   ├── helm/starsglu-cafe/       # Helm chart (Deployments, HPA, PDB, Ingress, Secrets)
+│   ├── helm/starsglu-cafe/       # Helm chart (Deployments, Services, HPA, PDB, Ingress, NetworkPolicy, Secrets, Migration Job, Backup CronJob)
 │   ├── terraform/                # OpenTofu/Terraform cluster & managed DB/S3 IaC
 │   ├── argocd/                   # GitOps Application manifests
 │   └── observability/            # Prometheus, Grafana dashboards, Loki, Alertmanager rules
+├── .github/workflows/ci.yml      # GitHub Actions CI (verify-app, Trivy container scan, Helm lint/template)
 ├── .dockerignore
 └── AGENTS.md
 ```
