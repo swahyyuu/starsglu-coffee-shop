@@ -11,3 +11,15 @@ coverage/
 *.log
 graphify-out/
 docs/THREAT_MODEL.md
+*.pem
+*.key
+*.p12
+kubeconfig
+kubeconfig.*
+*.kubeconfig
+.kube/
+secrets/
+*.secret.yaml
+*.secret.yml
+*.secrets.yaml
+*.secrets.yml

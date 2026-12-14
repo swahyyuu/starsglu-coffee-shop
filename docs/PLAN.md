@@ -959,6 +959,15 @@ git commit -m "test(stage2): pass live @live Playwright suite, concurrency check
   - **Route & Instrumentation Wiring:** Registered rate-limit-exempt `GET /metrics` and `onRequest`/`onResponse` timing hooks in `backend/src/app.ts`, incremented `orders_auto_cancelled_total` on expired order auto-cancellations in `backend/src/workers/unpaidAutoCancel.ts`, and incremented `order_lookup_failures_total` on `404` receipt lookups in `backend/src/modules/orders/orders.service.ts`.
   - **Verification:** Added `backend/tests/unit/metrics.test.ts` (appended to `backend/package.json` `test:unit`) and integration test in `backend/tests/integration/app.test.ts`. Passed `40/40` backend unit tests, `59/59` backend integration tests (`8/8` files against `devops/compose.local.yaml`), `typecheck` + `lint --max-warnings=0` + `build` across `shared/`, `backend/`, and `frontend/`, rebuilt `starsglu-backend:prod-smoke` (`aquasec/trivy:0.58.1` `CRITICAL,HIGH`: `0` CVEs), verified `HTTP 200` on `/readyz` and `/metrics` in `devops/compose.prod-smoke.yaml`, tore down `-v`, and restored `devops/compose.local.yaml`. *(Stopped cleanly before Stage 4 — Task 3 live cluster cutover.)*
 
+- [x] **Stage 4 — Task 3: Kubernetes Local Cutover Overlay (`values-windows.yaml`) & Frontend Nginx ConfigMap:**
+
+  - Added `devops/helm/starsglu-cafe/values-windows.yaml` (`cafe.starsglu.local` overlay referencing `starsglu-cafe-secret` and `starsglu-cafe-backup-secret`), `devops/helm/starsglu-cafe/templates/frontend-nginx-configmap.yaml`, and mounted the K8s Nginx config in `devops/helm/starsglu-cafe/templates/frontend-deployment.yaml`, plus referenced the overlay in `docs/RUNBOOK.md`.
+
+- [x] **Stage 4 — Task 4: Public GitHub Credential Hygiene, Beginner-Friendly `README.md` & Push Readiness *(Stage 4 Complete)*:**
+
+  - **Credential & `.gitignore` Hygiene:** Updated `.gitignore` to exclude `*.pem`, `*.key`, `*.p12`, and local kubeconfig/secret files alongside `.env`, `.env.*` (`!.env.example`), and local sensitive/internal docs. Audited the working tree and full Git history (`git log -p`) confirming zero real credentials, private keys, or non-example secrets; verified `.env.example`, `devops/compose.local.yaml`, `devops/compose.prod-smoke.yaml`, and `devops/helm/starsglu-cafe/values*.yaml` contain only safe local/example values.
+  - **Root `README.md`:** Replaced `README.md` with a comprehensive from-scratch guide covering features, tech stack, prerequisites, Option A (local Docker Compose setup with `.env.example`, migrations, seed, live dev servers, URLs, and demo accounts), Option B (`compose.prod-smoke.yaml`), Option C (Kubernetes + Helm out-of-band secrets, TLS, rollout, `/healthz`/`/readyz`, encrypted backups referencing `docs/RUNBOOK.md`), and all automated test suites (`test:unit`, `test:integration`, Playwright `@mock`/`@a11y`/`@live`).
+
 ---
 
 ### Task 16: Kubernetes Helm Chart, OpenTofu IaC & Argo CD GitOps Manifests (`US-16`)
