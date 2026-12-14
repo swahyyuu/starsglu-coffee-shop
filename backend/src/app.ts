@@ -11,6 +11,11 @@ import { buildCorsOptions, isProductionEnv, parseTrustProxy } from './infra/conf
 import { createPgPool } from './infra/db.js';
 import { AppError, registerErrorHandler } from './infra/errors.js';
 import { createSmtpMailer, type Mailer } from './infra/mailer.js';
+import {
+  httpRequestDurationHistogram,
+  metricsRegistry,
+  normalizeMetricRoute,
+} from './infra/metrics.js';
 import { createMinioStorage, type ObjectStorage } from './infra/minio.js';
 import { createReadinessProbes, type ReadinessProbes } from './infra/readiness.js';
 import { createRedisClients } from './infra/redis.js';
@@ -100,6 +105,28 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   registerErrorHandler(app);
   registerInfraDecorator(app, { pool, redis, redisSubscriber, mailer, storage });
 
+  const requestStartTimes = new WeakMap<object, bigint>();
+  app.addHook('onRequest', async (request) => {
+    requestStartTimes.set(request, process.hrtime.bigint());
+  });
+
+  app.addHook('onResponse', async (request, reply) => {
+    const startTime = requestStartTimes.get(request);
+    requestStartTimes.delete(request);
+    const durationSeconds =
+      startTime !== undefined
+        ? Number(process.hrtime.bigint() - startTime) / 1e9
+        : Math.max(0, reply.elapsedTime / 1000);
+    httpRequestDurationHistogram.observe(
+      {
+        method: request.method.toUpperCase(),
+        route: normalizeMetricRoute(request.routeOptions?.url),
+        status_code: String(reply.statusCode),
+      },
+      durationSeconds,
+    );
+  });
+
   app.addHook('onClose', async () => {
     await Promise.allSettled([
       ownedProbes ? ownedProbes.close() : Promise.resolve(),
@@ -132,6 +159,11 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     };
 
     return reply.code(ready ? 200 : 503).send(payload);
+  });
+
+  app.get('/metrics', { config: { rateLimit: false } }, async (_request, reply) => {
+    const payload = await metricsRegistry.metrics();
+    return reply.type(metricsRegistry.contentType).code(200).send(payload);
   });
 
   app.register(authRoutes);

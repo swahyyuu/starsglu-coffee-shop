@@ -90,4 +90,41 @@ describe('health and readiness routes', () => {
       await app.close();
     }
   });
+
+  it('GET /metrics exposes Prometheus text format with request histogram, lookup failures, and auto-cancel counter', async () => {
+    const app = buildApp({
+      logger: false,
+      probes: {
+        checkPostgres: async () => true,
+        checkRedis: async () => true,
+        checkMinio: async () => true,
+      },
+    });
+    try {
+      const address = await app.listen({ port: 0, host: '127.0.0.1' });
+
+      const healthRes = await fetch(`${address}/healthz`);
+      expect(healthRes.status).toBe(200);
+
+      const lookupRes = await fetch(`${address}/api/v1/orders/lookup/SGC-ZZZZZZ`);
+      expect(lookupRes.status).toBe(404);
+
+      const metricsRes = await fetch(`${address}/metrics`);
+      expect(metricsRes.status).toBe(200);
+      expect(metricsRes.headers.get('content-type')).toMatch(/^text\/plain/);
+
+      const body = await metricsRes.text();
+      expect(body).toContain('http_request_duration_seconds_count');
+      expect(body).toMatch(
+        /http_request_duration_seconds_count\{method="GET",route="\/api\/v1\/orders\/lookup\/:receiptCode",status_code="404"\}\s+[1-9]\d*/,
+      );
+      expect(body).toMatch(/^orders_auto_cancelled_total\s+\d+/m);
+      expect(body).toMatch(/^order_lookup_failures_total\s+[1-9]\d*/m);
+    } finally {
+      await app.starsgluInfra.redis
+        .del('ratelimit:lookup-fail:127.0.0.1', 'ratelimit:lookup-fail:global')
+        .catch(() => {});
+      await app.close();
+    }
+  });
 });

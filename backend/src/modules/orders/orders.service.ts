@@ -25,6 +25,7 @@ import {
 } from '@starsglu/contracts';
 import { withTransaction } from '../../infra/db.js';
 import { AppError } from '../../infra/errors.js';
+import { orderLookupFailuresCounter } from '../../infra/metrics.js';
 import { lockAndConsumeCoupon } from '../coupons/coupons.service.js';
 import { getServiceChargeIdr } from '../settings/settings.service.js';
 import { generateOrderCode } from './identifiers.js';
@@ -969,6 +970,7 @@ export async function lookupOrderByCode(
   }
 
   const recordFailAndThrow = async (): Promise<never> => {
+    orderLookupFailuresCounter.inc();
     const [nextCount, globalCount] = await Promise.all([
       redis.incr(failKey),
       redis.incr(GLOBAL_LOOKUP_FAIL_KEY),

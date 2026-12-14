@@ -9,7 +9,7 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test:unit": "tsx --test tests/unit/idr.test.ts tests/unit/pricing.test.ts tests/unit/cartStore.test.ts tests/unit/totp.test.ts tests/unit/securityConfig.test.ts tests/unit/lowSeverityHardening.test.ts",
+    "test:unit": "tsx --test tests/unit/idr.test.ts tests/unit/pricing.test.ts tests/unit/cartStore.test.ts tests/unit/totp.test.ts tests/unit/securityConfig.test.ts tests/unit/lowSeverityHardening.test.ts tests/unit/metrics.test.ts",
     "test:integration": "vitest run",
     "test": "npm run test:unit && npm run test:integration",
     "migrate": "tsx src/infra/migrate.ts",

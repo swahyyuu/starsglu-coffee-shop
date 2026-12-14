@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
 import type { Redis } from 'ioredis';
 import { withTransaction } from '../infra/db.js';
+import { ordersAutoCancelledCounter } from '../infra/metrics.js';
 import { restoreCouponQuota } from '../modules/coupons/coupons.service.js';
 import { publishOrderEvent } from '../modules/orders/orderEvents.js';
 
@@ -100,6 +101,10 @@ export async function runUnpaidAutoCancelOnce(
     });
   } finally {
     await redis.eval(RELEASE_LOCK_LUA, 1, AUTO_CANCEL_LOCK_KEY, podId).catch(() => {});
+  }
+
+  if (cancelledIds.length > 0) {
+    ordersAutoCancelledCounter.inc(cancelledIds.length);
   }
 
   const nowIso = new Date().toISOString();

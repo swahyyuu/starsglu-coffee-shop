@@ -71,8 +71,8 @@ starsglu-cafe/
 │   │   │   └── tables/           # Table registry (T01-T20) & universal /menu QR metadata
 │   │   ├── workers/
 │   │   │   └── unpaidAutoCancel.ts  # 30-min unpaid expiry worker (Redis distributed lock)
-│   │   ├── infra/                # pg pool, redis client, minio/s3 client, smtp mailer, otel
-│   │   └── server.ts             # /healthz, /readyz, /metrics, SIGTERM 15s drain
+│   │   ├── infra/                # pg pool, redis client, minio/s3 client, smtp mailer, metrics (prom-client)
+│   │   └── app.ts, server.ts     # /healthz, /readyz, /metrics, SIGTERM 15s drain
 │   ├── tests/
 │   │   ├── unit/                 # Node tsx unit tests (idr, pricing, cartStore, totp)
 │   │   └── integration/          # Vitest live integration tests (app, migrate, modules/*)
@@ -205,7 +205,7 @@ Executed client-side for instant feedback as the Cashier manually types `cash_re
   - Production Overlay, Alerts & Runbook: `values-prod.yaml` wires `starsglu-cafe-secret` / `starsglu-cafe-backup-secret`, pinned production tags, narrowed `smtpEgressCidr` and `dataStores` selectors, and `ingressControllerConfig` topology docs; `templates/prometheus-rules.yaml` (`monitoring.prometheusRule.create: false` by default) defines `StarsGluBackendDown`, `StarsGluBackendReadinessDegraded`, `StarsGluHigh5xxRate`, `StarsGluOrderLookupFailureSpike`, `StarsGluHighUnpaidAutoCancelAnomaly`, and `StarsGluBackupCronJobFailed`; `docs/RUNBOOK.md` documents pre-flight secret generation, TLS/`ingress-nginx` setup, Helm cutover, post-deploy smoke checks, encrypted restore drill, and `helm rollback`.
 - **IaC & GitOps:** **OpenTofu / Terraform** (`devops/terraform/`) provisions cluster/DB/S3 resources; **Argo CD** (`devops/argocd/`) reconciles Helm releases declaratively.
 - **Observability & Backups:**
-  - **OpenTelemetry** traces + **Prometheus** scrapes `/metrics` (HTTP latency histograms, `orders_created_total`, `orders_auto_cancelled_total`, `sse_active_connections`, `otp_emails_sent_total`).
+  - **Prometheus `/metrics` (`backend/src/infra/metrics.ts`):** Exposes a dedicated `prom-client` `Registry` at `GET /metrics` (`text/plain; version=0.0.4; charset=utf-8`, rate-limit exempt and unexposed on external Ingress) with default Node.js process metrics, `http_request_duration_seconds` (`method`, `route`, `status_code` labels with unmatched paths normalized to `'unmatched'`), `orders_auto_cancelled_total` (`backend/src/workers/unpaidAutoCancel.ts`), and `order_lookup_failures_total` (`backend/src/modules/orders/orders.service.ts`), aligned with `templates/prometheus-rules.yaml` (`StarsGluHigh5xxRate`, `StarsGluOrderLookupFailureSpike`, `StarsGluHighUnpaidAutoCancelAnomaly`). *(OpenTelemetry tracing remains deferred until collector rollout.)*
   - **Grafana** dashboards + **Loki** structured JSON logs (Pino) + **Alertmanager** (5xx spike, DB/Redis down, high auto-cancel anomaly).
   - **Backups:** Kubernetes `CronJob` running daily `pg_dump` compressed and encrypted to S3/MinIO backup bucket with documented restore verification drill.
 

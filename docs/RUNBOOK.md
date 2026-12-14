@@ -171,15 +171,17 @@ kubectl -n starsglu-cafe get pods,pdb,hpa,ingress
 
 Run these read-only checks immediately after cutover (replace `https://cafe.starsglu.id` with your Ingress host):
 
-1. **Backend Liveness (`/healthz`) & Dependency Readiness (`/readyz`):**
+1. **Backend Liveness (`/healthz`), Dependency Readiness (`/readyz`) & Prometheus (`/metrics`):**
    ```bash
    curl -fsS https://cafe.starsglu.id/api/v1/menu | head -c 200
    kubectl -n starsglu-cafe exec deploy/starsglu-cafe-backend -- \
      node -e "fetch('http://127.0.0.1:3000/healthz').then(async r => { console.log(r.status, await r.text()); process.exit(r.ok ? 0 : 1); })"
    kubectl -n starsglu-cafe exec deploy/starsglu-cafe-backend -- \
      node -e "fetch('http://127.0.0.1:3000/readyz').then(async r => { console.log(r.status, await r.text()); process.exit(r.ok ? 0 : 1); })"
+   kubectl -n starsglu-cafe exec deploy/starsglu-cafe-backend -- \
+     node -e "fetch('http://127.0.0.1:3000/metrics').then(async r => { const t = await r.text(); console.log(r.status, r.headers.get('content-type')); console.log(t.split('\n').filter(l => /^(# TYPE (http_request_duration_seconds|orders_auto_cancelled_total|order_lookup_failures_total)|http_request_duration_seconds_count|orders_auto_cancelled_total|order_lookup_failures_total)/.test(l)).join('\n')); process.exit(r.ok ? 0 : 1); })"
    ```
-   Expected: `/healthz` returns `200 {"status":"ok","service":"starsglu-backend",...}` and `/readyz` returns `200 {"status":"ready","checks":{"postgres":true,"redis":true,"minio":true}}`.
+   Expected: `/healthz` returns `200 {"status":"ok","service":"starsglu-backend",...}`, `/readyz` returns `200 {"status":"ready","checks":{"postgres":true,"redis":true,"minio":true}}`, and `/metrics` (internal-only, unexposed on public Ingress and restricted via `NetworkPolicy` to the monitoring namespace) returns `200` `text/plain; version=0.0.4; charset=utf-8` with `http_request_duration_seconds_count`, `orders_auto_cancelled_total`, `order_lookup_failures_total`, and Node.js process metrics.
 
 2. **Product Media Proxy (`/media/products/`):**
    Upload or inspect a product image in Admin Products, then verify `GET` / `HEAD` through Ingress:
