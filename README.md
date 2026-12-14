@@ -313,3 +313,11 @@ With `devops/compose.local.yaml`, `npm --prefix backend run dev`, and `VITE_USE_
   $env:USE_MOCKS = 'false'
   npm --prefix frontend run test:e2e:live
   ```
+
+## Engineering & Development Workflow
+
+This project was built using **Google Antigravity** through a structured, spec-driven AI-assisted engineering workflow:
+
+- **Spec-First Architecture:** Locked product requirements, system contracts, UI design system, and agent rules (`docs/`, `AGENTS.md`) before implementation.
+- **Test-Verified Delivery:** Validated across backend unit/integration tests, mocked and live Playwright end-to-end suites, and GitHub Actions CI.
+- **Security & DevOps Hardening:** Audited across multiple static security passes, Trivy container CVE gates, RBAC + 2FA controls, Helm deployment manifests, and encrypted backup/restore drills.
