@@ -841,4 +841,48 @@ describe('Coupons, Customer Ordering, Stock Check, /check-order & 30m Auto-Cance
     ]);
     await redis.client.del('ratelimit:unpaid-ip:127.0.0.1');
   });
+
+  it('L-02: Idempotency-Key returns 200 on identical payload and 409 IDEMPOTENCY_KEY_REUSED on altered payload', async () => {
+    await redis.client.del('ratelimit:unpaid-ip:127.0.0.1');
+    const idempotencyKey = crypto.randomUUID();
+    const basePayload = {
+      table_code: 'T02',
+      customer_name: 'Idem Customer',
+      payment_method: 'CASH' as const,
+      items: [{ product_id: PROD_SIGNATURE_ID, option_ids: [], quantity: 1 }],
+    };
+
+    const createRes = await fetch(`${baseUrl}/api/v1/orders`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(basePayload),
+    });
+    expect(createRes.status).toBe(201);
+    const createdOrder = (await createRes.json()) as OrderDto;
+    createdOrderIds.push(createdOrder.id);
+
+    const replayRes = await fetch(`${baseUrl}/api/v1/orders`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(basePayload),
+    });
+    expect(replayRes.status).toBe(200);
+    const replayedOrder = (await replayRes.json()) as OrderDto;
+    expect(replayedOrder.id).toBe(createdOrder.id);
+
+    const alteredRes = await fetch(`${baseUrl}/api/v1/orders`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify({
+        ...basePayload,
+        items: [{ product_id: PROD_SIGNATURE_ID, option_ids: [], quantity: 2 }],
+      }),
+    });
+    expect(alteredRes.status).toBe(409);
+    const alteredErr = (await alteredRes.json()) as { error: { code: string } };
+    expect(alteredErr.error.code).toBe('IDEMPOTENCY_KEY_REUSED');
+
+    await pool.query(`DELETE FROM orders WHERE id = $1`, [createdOrder.id]);
+    await redis.client.del('ratelimit:unpaid-ip:127.0.0.1');
+  });
 });

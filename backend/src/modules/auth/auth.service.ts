@@ -39,6 +39,25 @@ interface TotpChallengePayload {
 const LOGIN_MAX_FAILED_ATTEMPTS = 15;
 const LOGIN_RATE_WINDOW_SECONDS = 600;
 
+let dummyPasswordHashPromise: Promise<string> | null = null;
+
+export function getDummyArgon2Hash(): Promise<string> {
+  if (!dummyPasswordHashPromise) {
+    dummyPasswordHashPromise = argon2
+      .hash(`starsglu-dummy-${crypto.randomBytes(16).toString('hex')}`, {
+        type: argon2.argon2id,
+      })
+      .catch((err) => {
+        dummyPasswordHashPromise = null;
+        throw err;
+      });
+  }
+  return dummyPasswordHashPromise;
+}
+
+// Precompute dummy Argon2id hash once at module load for constant-work login rejections (L-05).
+void getDummyArgon2Hash().catch(() => undefined);
+
 function challengeRedisKey(token: string): string {
   return `auth:totp:challenge:${token}`;
 }
@@ -171,7 +190,9 @@ export async function loginStaff(
   );
 
   const row = result.rows[0];
-  const passwordValid = row ? await argon2.verify(row.password_hash, params.password) : false;
+  const hashToVerify = row ? row.password_hash : await getDummyArgon2Hash();
+  const hashMatches = await argon2.verify(hashToVerify, params.password);
+  const passwordValid = Boolean(row) && hashMatches;
 
   if (!row || !passwordValid) {
     const [nextIpFails, nextUserFails] = await Promise.all([

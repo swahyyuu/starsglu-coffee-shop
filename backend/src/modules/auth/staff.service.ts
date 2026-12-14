@@ -554,6 +554,7 @@ export async function updateStaffStatus(
 
 export async function updateStaffRole(
   pool: Pool,
+  redis: Redis,
   actor: StaffUserDto,
   rawStaffId: string,
   rawBody: unknown,
@@ -595,6 +596,11 @@ export async function updateStaffRole(
      RETURNING ${STAFF_PUBLIC_COLUMNS}`,
     [parsed.data.role, staffId],
   );
+  const saved = updated.rows[0]!;
+
+  if (existing.role !== saved.role) {
+    await revokeAllUserSessions(redis, staffId);
+  }
 
   await recordStaffAuditLog(pool, {
     staffId,
@@ -604,7 +610,7 @@ export async function updateStaffRole(
     summary: `Changed ${existing.username} role from ${existing.role} to ${parsed.data.role}.`,
   });
 
-  return mapStaffUserRow(updated.rows[0]!);
+  return mapStaffUserRow(saved);
 }
 
 function adminTotpSetupKey(setupToken: string): string {
@@ -613,6 +619,7 @@ function adminTotpSetupKey(setupToken: string): string {
 
 export async function updateStaffUser(
   pool: Pool,
+  redis: Redis,
   actor: StaffUserDto,
   rawStaffId: string,
   rawBody: unknown,
@@ -632,7 +639,7 @@ export async function updateStaffUser(
   const normalizedEmail = email.toLowerCase();
 
   try {
-    return await withTransaction(pool, async (client) => {
+    const { user, roleChanged } = await withTransaction(pool, async (client) => {
       const existingRes = await client.query<StaffUserRow>(
         `SELECT ${STAFF_PUBLIC_COLUMNS}
          FROM staff_users
@@ -691,7 +698,8 @@ export async function updateStaffUser(
           summary: `Updated account @${saved.username}: ${changes.join(', ')}.`,
         });
       }
-      if (existing.role !== saved.role) {
+      const hasRoleChanged = existing.role !== saved.role;
+      if (hasRoleChanged) {
         await recordStaffAuditLog(client, {
           staffId: saved.id,
           targetUsername: saved.username,
@@ -701,8 +709,13 @@ export async function updateStaffUser(
         });
       }
 
-      return mapStaffUserRow(saved);
+      return { user: mapStaffUserRow(saved), roleChanged: hasRoleChanged };
     });
+
+    if (roleChanged) {
+      await revokeAllUserSessions(redis, staffId);
+    }
+    return user;
   } catch (err) {
     const pgErr = err as { code?: string; constraint?: string };
     if (pgErr.code === '23505' && pgErr.constraint?.includes('email')) {

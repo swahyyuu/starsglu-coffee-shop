@@ -7,6 +7,7 @@ import {
   type OrderStatus,
   type PaymentMethod,
 } from '@starsglu/contracts';
+import { likeContains } from '../../infra/auditFilters.js';
 import { AppError } from '../../infra/errors.js';
 import { requireStaffRole } from '../auth/auth.guard.js';
 import { cancelUnpaidOrder } from './cashierOrders.service.js';
@@ -132,9 +133,9 @@ export async function adminOrdersRoutes(app: FastifyInstance): Promise<void> {
 
     const searchTerm = (query.q ?? query.search ?? '').trim();
     if (searchTerm) {
-      const pattern = `%${searchTerm}%`;
+      const pattern = likeContains(searchTerm);
       conditions.push(
-        `(o.customer_name ILIKE $${paramIndex} OR o.slip_code ILIKE $${paramIndex} OR COALESCE(o.receipt_lookup_code, '') ILIKE $${paramIndex} OR COALESCE(i.invoice_number, '') ILIKE $${paramIndex})`,
+        `(o.customer_name ILIKE $${paramIndex} ESCAPE '\\' OR o.slip_code ILIKE $${paramIndex} ESCAPE '\\' OR COALESCE(o.receipt_lookup_code, '') ILIKE $${paramIndex} ESCAPE '\\' OR COALESCE(i.invoice_number, '') ILIKE $${paramIndex} ESCAPE '\\')`,
       );
       values.push(pattern);
       paramIndex += 1;

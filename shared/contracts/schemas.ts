@@ -63,6 +63,11 @@ export type DashboardRange = z.infer<typeof dashboardRangeSchema>;
 export const actorTypeSchema = z.enum(['GUEST', 'STAFF', 'SYSTEM']);
 export type ActorType = z.infer<typeof actorTypeSchema>;
 
+export const API_ERROR_CODES = {
+  IDEMPOTENCY_KEY_REUSED: 'IDEMPOTENCY_KEY_REUSED',
+} as const;
+export type ApiErrorCode = (typeof API_ERROR_CODES)[keyof typeof API_ERROR_CODES];
+
 // === System & Error Contracts ===
 export const apiErrorResponseSchema = z.object({
   error: z.object({

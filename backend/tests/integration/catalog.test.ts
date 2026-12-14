@@ -647,4 +647,78 @@ describe('Catalog CRUD, Tables Registry, MinIO Image Upload & Product Audit (US-
       expect(resetBody.universal_qr_target).toBe('http://127.0.0.1:5173/menu');
     }
   });
+
+  it('L-06: rejects unsafe image_url schemes (400 VALIDATION_ERROR) and deletes superseded MinIO object on re-upload', async () => {
+    const badCreateRes = await fetch(`${baseUrl}/api/v1/admin/products`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({
+        category_id: '11111111-1111-4111-8111-111111111101',
+        name: `Unsafe URL Product ${Date.now()}`,
+        description: 'Should reject javascript:',
+        price_idr: 25000,
+        image_url: 'javascript:alert(1)',
+      }),
+    });
+    expect(badCreateRes.status).toBe(400);
+    expect(((await badCreateRes.json()) as { error: { code: string } }).error.code).toBe(
+      'VALIDATION_ERROR',
+    );
+
+    const createRes = await fetch(`${baseUrl}/api/v1/admin/products`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({
+        category_id: '11111111-1111-4111-8111-111111111101',
+        name: `MinIO Replace Product ${Date.now()}`,
+        description: 'Valid relative image path',
+        price_idr: 28000,
+        image_url: '/images/signature-latte.svg',
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as ProductDto;
+    createdProductIds.push(created.id);
+
+    const badUpdateRes = await fetch(`${baseUrl}/api/v1/admin/products/${created.id}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({ image_url: 'data:text/html,<script>alert(1)</script>' }),
+    });
+    expect(badUpdateRes.status).toBe(400);
+    expect(((await badUpdateRes.json()) as { error: { code: string } }).error.code).toBe(
+      'VALIDATION_ERROR',
+    );
+
+    const pngBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    );
+    const form1 = new FormData();
+    form1.append('file', new Blob([pngBytes], { type: 'image/png' }), 'first.png');
+    const up1Res = await fetch(`${baseUrl}/api/v1/admin/products/${created.id}/image`, {
+      method: 'POST',
+      headers: { cookie: adminCookie },
+      body: form1,
+    });
+    expect(up1Res.status).toBe(200);
+    const up1 = (await up1Res.json()) as { image_key: string; image_url: string };
+
+    const form2 = new FormData();
+    form2.append('file', new Blob([pngBytes], { type: 'image/png' }), 'second.png');
+    const up2Res = await fetch(`${baseUrl}/api/v1/admin/products/${created.id}/image`, {
+      method: 'POST',
+      headers: { cookie: adminCookie },
+      body: form2,
+    });
+    expect(up2Res.status).toBe(200);
+    const up2 = (await up2Res.json()) as { image_key: string; image_url: string };
+    expect(up2.image_key).not.toBe(up1.image_key);
+
+    const oldObjRes = await fetch(up1.image_url);
+    expect(oldObjRes.status).toBe(404);
+
+    const newObjRes = await fetch(up2.image_url);
+    expect(newObjRes.status).toBe(200);
+  });
 });

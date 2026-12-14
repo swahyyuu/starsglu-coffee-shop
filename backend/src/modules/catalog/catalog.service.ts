@@ -1,3 +1,4 @@
+import type { FastifyBaseLogger } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import {
@@ -16,6 +17,34 @@ import { validateImageMagicBytes, type ObjectStorage } from '../../infra/minio.j
 import { getServiceChargeIdr } from '../settings/settings.service.js';
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+
+export function validateProductImageUrl(
+  rawUrl: string | null | undefined,
+): string | null | undefined {
+  if (rawUrl === undefined) return undefined;
+  if (rawUrl === null) return null;
+  const trimmed = rawUrl.trim();
+  if (trimmed === '') return null;
+  if (/[\r\n\0]/.test(trimmed)) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'image_url contains invalid control characters.');
+  }
+  if (trimmed.startsWith('/images/') && trimmed.length > '/images/'.length) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return trimmed;
+    }
+  } catch {
+    // Fall through to uniform 400 VALIDATION_ERROR below
+  }
+  throw new AppError(
+    400,
+    'VALIDATION_ERROR',
+    'image_url must be a relative /images/ path or an http(s) URL.',
+  );
+}
 
 interface CategoryRow {
   id: string;
@@ -564,6 +593,7 @@ export async function createProduct(
   }
 
   const data = parsed.data;
+  const validatedImageUrl = validateProductImageUrl(data.image_url);
   return withTransaction(pool, async (client) => {
     const catCheck = await client.query<{ id: string }>(
       `SELECT id FROM categories WHERE id = $1`,
@@ -584,7 +614,7 @@ export async function createProduct(
         data.description,
         data.price_idr,
         data.image_key ?? null,
-        data.image_url ?? null,
+        validatedImageUrl ?? null,
         data.is_available,
       ],
     );
@@ -625,6 +655,7 @@ export async function updateProduct(
   }
 
   const data = parsed.data;
+  const validatedImageUrl = validateProductImageUrl(data.image_url);
   return withTransaction(pool, async (client) => {
     const lockRes = await client.query<{ id: string }>(
       `SELECT id FROM products WHERE id = $1 AND archived_at IS NULL FOR UPDATE`,
@@ -667,8 +698,8 @@ export async function updateProduct(
         data.is_available ?? null,
         data.image_key !== undefined,
         data.image_key ?? null,
-        data.image_url !== undefined,
-        data.image_url ?? null,
+        validatedImageUrl !== undefined,
+        validatedImageUrl ?? null,
       ],
     );
 
@@ -751,6 +782,7 @@ export async function uploadProductImage(
   productIdRaw: string,
   buffer: Buffer,
   truncated: boolean,
+  logger?: Pick<FastifyBaseLogger, 'warn'>,
 ): Promise<{ image_key: string; image_url: string }> {
   const productId = assertValidUuid(productIdRaw, 'product ID');
 
@@ -782,7 +814,7 @@ export async function uploadProductImage(
 
   const uploaded = await storage.uploadProductImage(buffer, magic.mime, magic.ext);
 
-  return withTransaction(pool, async (client) => {
+  const { result, previousImageKey } = await withTransaction(pool, async (client) => {
     const lockRes = await client.query<{
       id: string;
       image_key: string | null;
@@ -820,8 +852,28 @@ export async function uploadProductImage(
       },
     });
 
-    return { image_key: uploaded.key, image_url: uploaded.url };
+    return {
+      result: { image_key: uploaded.key, image_url: uploaded.url },
+      previousImageKey: existing.image_key,
+    };
   });
+
+  if (
+    previousImageKey &&
+    previousImageKey.startsWith('products/') &&
+    previousImageKey !== uploaded.key
+  ) {
+    try {
+      await storage.deleteProductImage(previousImageKey);
+    } catch (err) {
+      logger?.warn(
+        { err, productId, replacedKey: previousImageKey },
+        'Failed to delete superseded MinIO product image.',
+      );
+    }
+  }
+
+  return result;
 }
 
 export async function toggleProductAvailability(

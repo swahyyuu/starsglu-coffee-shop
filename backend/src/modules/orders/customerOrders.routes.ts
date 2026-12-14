@@ -45,6 +45,7 @@ export async function customerOrdersRoutes(app: FastifyInstance): Promise<void> 
         redis,
         request.params.receiptCode,
         request.ip,
+        request.log,
       );
       return reply.code(200).send(order);
     },

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { resolveEnvValue } from './config.js';
 
 export type SupportedImageMagic =
@@ -13,6 +13,7 @@ export interface ObjectStorage {
     mime: string,
     ext: string,
   ): Promise<{ key: string; url: string }>;
+  deleteProductImage(key: string): Promise<void>;
 }
 
 /**
@@ -103,6 +104,14 @@ export function createMinioStorage(config: MinioStorageConfig = {}): ObjectStora
         key,
         url: `${publicUrl}/${key}`,
       };
+    },
+    async deleteProductImage(key: string): Promise<void> {
+      await client.send(
+        new DeleteObjectCommand({
+          Bucket: bucket,
+          Key: key,
+        }),
+      );
     },
   };
 }

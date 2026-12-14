@@ -1117,4 +1117,74 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
       );
     }
   });
+
+  it('L-01: immediately revokes active staff sessions on role change via PATCH /role and PATCH /:id', async () => {
+    const suffix = Date.now().toString().slice(-6);
+    const username = `role_rev_${suffix}`;
+    const email = `${username}@starsglu.test`;
+
+    const createRes = await fetch(`${baseUrl}/api/v1/admin/staff`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({
+        email,
+        phone_number: '081234567891',
+        username,
+        full_name: 'Role Revoke Test',
+        role: 'CASHIER',
+        password: 'StarsGluRole#2026',
+        retype_password: 'StarsGluRole#2026',
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { id: string };
+    createdUserIds.push(created.id);
+
+    const otpMail = [...sentEmails].reverse().find((m) => m.to === email);
+    assert.ok(otpMail, 'Expected OTP email for newly created staff user');
+    const verifyRes = await fetch(`${baseUrl}/api/v1/admin/staff/${created.id}/verify-otp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({ otp_code: otpMail.otp }),
+    });
+    expect(verifyRes.status).toBe(200);
+
+    // Log in as CASHIER and confirm /auth/me works
+    const login1 = await loginStaffWithTotp(baseUrl, username, 'StarsGluRole#2026');
+    const me1 = await fetch(`${baseUrl}/api/v1/auth/me`, { headers: { cookie: login1.cookie } });
+    expect(me1.status).toBe(200);
+
+    // Promote CASHIER -> ADMIN via PATCH /role -> existing session must immediately return 401
+    const rolePatchRes = await fetch(`${baseUrl}/api/v1/admin/staff/${created.id}/role`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({ role: 'ADMIN' }),
+    });
+    expect(rolePatchRes.status).toBe(200);
+    const meAfterRolePatch = await fetch(`${baseUrl}/api/v1/auth/me`, {
+      headers: { cookie: login1.cookie },
+    });
+    expect(meAfterRolePatch.status).toBe(401);
+
+    // Re-login and verify PATCH /:id changing role ADMIN -> CASHIER also revokes active session
+    const login2 = await loginStaffWithTotp(baseUrl, username, 'StarsGluRole#2026');
+    const me2 = await fetch(`${baseUrl}/api/v1/auth/me`, { headers: { cookie: login2.cookie } });
+    expect(me2.status).toBe(200);
+
+    const profilePatchRes = await fetch(`${baseUrl}/api/v1/admin/staff/${created.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify({
+        email,
+        phone_number: '081234567891',
+        full_name: 'Role Revoke Test',
+        role: 'CASHIER',
+      }),
+    });
+    expect(profilePatchRes.status).toBe(200);
+    const meAfterProfilePatch = await fetch(`${baseUrl}/api/v1/auth/me`, {
+      headers: { cookie: login2.cookie },
+    });
+    expect(meAfterProfilePatch.status).toBe(401);
+  });
 });

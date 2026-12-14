@@ -881,4 +881,54 @@ describe('Cashier POS SSE Stream, Unpaid Edit, Availability Guard, Dibuletin & I
       untrustedAbort.abort();
     }
   });
+
+  it('L-02: walk-in Idempotency-Key returns 200 on identical payload and 409 IDEMPOTENCY_KEY_REUSED on altered payload', async () => {
+    const idempotencyKey = crypto.randomUUID();
+    const walkInPayload = {
+      table_code: 'COUNTER',
+      customer_name: 'Walk-in Idem',
+      payment_method: 'CASH' as const,
+      items: [{ product_id: PROD_CAPPUCCINO_ID, option_ids: [], quantity: 1 }],
+    };
+
+    const res1 = await fetch(`${baseUrl}/api/v1/cashier/orders/walk-in`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        cookie: cashierCookie,
+        'Idempotency-Key': idempotencyKey,
+      },
+      body: JSON.stringify(walkInPayload),
+    });
+    expect(res1.status).toBe(201);
+    const createdOrder = (await res1.json()) as OrderDto;
+    createdOrderIds.push(createdOrder.id);
+
+    const res2 = await fetch(`${baseUrl}/api/v1/cashier/orders/walk-in`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        cookie: cashierCookie,
+        'Idempotency-Key': idempotencyKey,
+      },
+      body: JSON.stringify(walkInPayload),
+    });
+    expect(res2.status).toBe(200);
+    const replayedOrder = (await res2.json()) as OrderDto;
+    expect(replayedOrder.id).toBe(createdOrder.id);
+
+    const alteredRes = await fetch(`${baseUrl}/api/v1/cashier/orders/walk-in`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        cookie: cashierCookie,
+        'Idempotency-Key': idempotencyKey,
+      },
+      body: JSON.stringify({ ...walkInPayload, customer_name: 'Different Name' }),
+    });
+    expect(alteredRes.status).toBe(409);
+    expect(((await alteredRes.json()) as { error: { code: string } }).error.code).toBe(
+      'IDEMPOTENCY_KEY_REUSED',
+    );
+  });
 });

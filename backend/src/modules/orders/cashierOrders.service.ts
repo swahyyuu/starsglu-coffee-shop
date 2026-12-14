@@ -35,6 +35,8 @@ import {
   type PaymentGatewayAdapter,
 } from './paymentGateway.js';
 import {
+  computeOrderIdempotencyHash,
+  findIdempotentOrderReplay,
   insertOrderWithUniqueCode,
   loadOrdersByIds,
   resolveAndValidateOrderItems,
@@ -164,130 +166,158 @@ export async function createWalkInOrder(
       throw new AppError(400, 'VALIDATION_ERROR', 'Idempotency-Key header must be a valid UUID.');
     }
     validatedIdempotencyKey = parsedKey.data;
-
-    const existingRes = await pool.query<{ id: string }>(
-      `SELECT id FROM orders WHERE idempotency_key = $1`,
-      [validatedIdempotencyKey],
-    );
-    const existingId = existingRes.rows[0]?.id;
-    if (existingId) {
-      const [existingOrder] = await loadOrdersByIds(pool, [existingId]);
-      if (existingOrder) {
-        if (
-          existingOrder.payment_method === 'QR' &&
-          existingOrder.order_status === 'WAITING_PAYMENT'
-        ) {
-          const qrisCharge = await paymentGateway.createQrisCharge(existingOrder);
-          return {
-            order: { ...existingOrder, qris_charge: qrisCharge },
-            isIdempotentReplay: true,
-          };
-        }
-        return { order: existingOrder, isIdempotentReplay: true };
-      }
-    }
   }
 
   const payload = createOrderRequestSchema.parse(rawBody);
+  const idempotencyPayloadHash = validatedIdempotencyKey
+    ? computeOrderIdempotencyHash(`cashier:${actor.id}`, payload)
+    : null;
 
-  const createdOrder = await withTransaction(pool, async (client) => {
-    await assertActiveTableCode(client, payload.table_code);
-    const { lines, subtotalIdr } = await resolveAndValidateOrderItems(client, payload.items);
-    const serviceChargeIdr = await getServiceChargeIdr(client);
-    const cartItemsForCoupon = lines.map((line) => ({
-      product_id: line.product_id,
-      category_id: line.category_id,
-      category_name: line.category_name_snapshot,
-      quantity: line.quantity,
-    }));
-
-    let couponId: string | null = null;
-    let couponCodeSnapshot: string | null = null;
-    let discountIdr = 0;
-
-    if (payload.coupon_code) {
-      const coupon = await lockAndConsumeCoupon(
-        client,
-        payload.coupon_code,
-        subtotalIdr,
-        cartItemsForCoupon,
-      );
-      couponId = coupon.id;
-      couponCodeSnapshot = coupon.code;
-      discountIdr = calculateCouponDiscountIdr(subtotalIdr, coupon);
+  const formatReplayOrder = async (existingOrder: OrderDto): Promise<{ order: OrderDto; isIdempotentReplay: boolean }> => {
+    if (
+      existingOrder.payment_method === 'QR' &&
+      existingOrder.order_status === 'WAITING_PAYMENT'
+    ) {
+      const qrisCharge = await paymentGateway.createQrisCharge(existingOrder);
+      return {
+        order: { ...existingOrder, qris_charge: qrisCharge },
+        isIdempotentReplay: true,
+      };
     }
+    return { order: existingOrder, isIdempotentReplay: true };
+  };
 
-    const orderId = crypto.randomUUID();
-    const createdAt = new Date();
-    const expiresAt = new Date(createdAt.getTime() + UNPAID_ORDER_EXPIRY_MS);
+  if (validatedIdempotencyKey && idempotencyPayloadHash) {
+    const existingOrder = await findIdempotentOrderReplay(
+      pool,
+      validatedIdempotencyKey,
+      idempotencyPayloadHash,
+    );
+    if (existingOrder) {
+      return formatReplayOrder(existingOrder);
+    }
+  }
 
-    const { orderCode, totals } = await insertOrderWithUniqueCode(client, {
-      orderId,
-      source: 'CASHIER_WALK_IN',
-      tableCode: payload.table_code,
-      customerName: payload.customer_name,
-      paymentMethod: payload.payment_method,
-      couponId,
-      couponCodeSnapshot,
-      subtotalIdr,
-      discountIdr,
-      serviceChargeIdr,
-      idempotencyKey: validatedIdempotencyKey,
-      guestSessionId: null,
-      createdAt,
-      expiresAt,
-    });
+  let createdOrder: OrderDto;
+  try {
+    createdOrder = await withTransaction(pool, async (client) => {
+      await assertActiveTableCode(client, payload.table_code);
+      const { lines, subtotalIdr } = await resolveAndValidateOrderItems(client, payload.items);
+      const serviceChargeIdr = await getServiceChargeIdr(client);
+      const cartItemsForCoupon = lines.map((line) => ({
+        product_id: line.product_id,
+        category_id: line.category_id,
+        category_name: line.category_name_snapshot,
+        quantity: line.quantity,
+      }));
 
-    for (const line of lines) {
+      let couponId: string | null = null;
+      let couponCodeSnapshot: string | null = null;
+      let discountIdr = 0;
+
+      if (payload.coupon_code) {
+        const coupon = await lockAndConsumeCoupon(
+          client,
+          payload.coupon_code,
+          subtotalIdr,
+          cartItemsForCoupon,
+        );
+        couponId = coupon.id;
+        couponCodeSnapshot = coupon.code;
+        discountIdr = calculateCouponDiscountIdr(subtotalIdr, coupon);
+      }
+
+      const orderId = crypto.randomUUID();
+      const createdAt = new Date();
+      const expiresAt = new Date(createdAt.getTime() + UNPAID_ORDER_EXPIRY_MS);
+
+      const { orderCode, totals } = await insertOrderWithUniqueCode(client, {
+        orderId,
+        source: 'CASHIER_WALK_IN',
+        tableCode: payload.table_code,
+        customerName: payload.customer_name,
+        paymentMethod: payload.payment_method,
+        couponId,
+        couponCodeSnapshot,
+        subtotalIdr,
+        discountIdr,
+        serviceChargeIdr,
+        idempotencyKey: validatedIdempotencyKey,
+        idempotencyPayloadHash,
+        guestSessionId: null,
+        createdAt,
+        expiresAt,
+      });
+
+      for (const line of lines) {
+        await client.query(
+          `INSERT INTO order_items (
+             order_id, product_id, category_name_snapshot, product_name_snapshot,
+             unit_base_price_idr, options_snapshot_json, unit_total_idr, quantity,
+             line_subtotal_idr, optional_request
+           ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10)`,
+          [
+            orderId,
+            line.product_id,
+            line.category_name_snapshot,
+            line.product_name_snapshot,
+            line.unit_base_price_idr,
+            JSON.stringify(line.options_snapshot_json),
+            line.unit_total_idr,
+            line.quantity,
+            line.line_subtotal_idr,
+            line.optional_request,
+          ],
+        );
+      }
+
       await client.query(
-        `INSERT INTO order_items (
-           order_id, product_id, category_name_snapshot, product_name_snapshot,
-           unit_base_price_idr, options_snapshot_json, unit_total_idr, quantity,
-           line_subtotal_idr, optional_request
-         ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10)`,
+        `INSERT INTO order_audit_logs (
+           order_id, actor_type, actor_user_id, actor_full_name, actor_role, action,
+           before_snapshot_json, after_snapshot_json, metadata_json
+         ) VALUES ($1, 'STAFF', $2, $3, $4, 'ORDER_CREATED', NULL, $5::jsonb, $6::jsonb)`,
         [
           orderId,
-          line.product_id,
-          line.category_name_snapshot,
-          line.product_name_snapshot,
-          line.unit_base_price_idr,
-          JSON.stringify(line.options_snapshot_json),
-          line.unit_total_idr,
-          line.quantity,
-          line.line_subtotal_idr,
-          line.optional_request,
+          actor.id,
+          actor.full_name,
+          actor.role,
+          JSON.stringify({
+            order_code: orderCode,
+            order_status: 'WAITING_PAYMENT',
+            items_count: lines.length,
+            final_total_idr: totals.final_total_idr,
+          }),
+          JSON.stringify({
+            source: 'CASHIER_WALK_IN',
+            table_code: payload.table_code,
+            payment_method: payload.payment_method,
+            coupon_code: couponCodeSnapshot,
+          }),
         ],
       );
+
+      const [loaded] = await loadOrdersByIds(client, [orderId]);
+      return loaded!;
+    });
+  } catch (err) {
+    const pgErr = err as { code?: string; constraint?: string };
+    if (
+      validatedIdempotencyKey &&
+      idempotencyPayloadHash &&
+      pgErr.code === '23505' &&
+      pgErr.constraint?.includes('idempotency_key')
+    ) {
+      const existingOrder = await findIdempotentOrderReplay(
+        pool,
+        validatedIdempotencyKey,
+        idempotencyPayloadHash,
+      );
+      if (existingOrder) {
+        return formatReplayOrder(existingOrder);
+      }
     }
-
-    await client.query(
-      `INSERT INTO order_audit_logs (
-         order_id, actor_type, actor_user_id, actor_full_name, actor_role, action,
-         before_snapshot_json, after_snapshot_json, metadata_json
-       ) VALUES ($1, 'STAFF', $2, $3, $4, 'ORDER_CREATED', NULL, $5::jsonb, $6::jsonb)`,
-      [
-        orderId,
-        actor.id,
-        actor.full_name,
-        actor.role,
-        JSON.stringify({
-          order_code: orderCode,
-          order_status: 'WAITING_PAYMENT',
-          items_count: lines.length,
-          final_total_idr: totals.final_total_idr,
-        }),
-        JSON.stringify({
-          source: 'CASHIER_WALK_IN',
-          table_code: payload.table_code,
-          payment_method: payload.payment_method,
-          coupon_code: couponCodeSnapshot,
-        }),
-      ],
-    );
-
-    const [loaded] = await loadOrdersByIds(client, [orderId]);
-    return loaded!;
-  });
+    throw err;
+  }
 
   const qrisCharge =
     createdOrder.payment_method === 'QR' && createdOrder.order_status === 'WAITING_PAYMENT'

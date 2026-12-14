@@ -692,4 +692,20 @@ describe('Admin Dashboard, All-Orders Audit Timeline & Sales PDF Export (US-13)'
       expect(errBody.error.code).toBe('FORBIDDEN');
     }
   });
+
+  it('L-03: escapes % and _ LIKE wildcards in /api/v1/admin/orders search', async () => {
+    const percentRes = await fetch(`${baseUrl}/api/v1/admin/orders?q=%25`, {
+      headers: { cookie: adminCookie },
+    });
+    expect(percentRes.status).toBe(200);
+    const percentOrders = (await percentRes.json()) as OrderDto[];
+    expect(percentOrders).toEqual([]);
+
+    const underscoreRes = await fetch(`${baseUrl}/api/v1/admin/orders?q=_`, {
+      headers: { cookie: adminCookie },
+    });
+    expect(underscoreRes.status).toBe(200);
+    const underscoreOrders = (await underscoreRes.json()) as OrderDto[];
+    expect(underscoreOrders).toEqual([]);
+  });
 });

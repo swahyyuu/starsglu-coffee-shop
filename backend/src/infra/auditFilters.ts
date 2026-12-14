@@ -130,7 +130,7 @@ export function parseAuditHistoryQuery(rawQuery: unknown): ParsedAuditHistoryQue
 }
 
 /** Escapes `%`, `_` and `\` so user text is matched literally inside ILIKE. */
-function likeContains(text: string): string {
+export function likeContains(text: string): string {
   return `%${text.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
 }
 

@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
+import type { FastifyBaseLogger } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
 import type { Redis } from 'ioredis';
 import {
+  API_ERROR_CODES,
   calculateCouponDiscountIdr,
   calculateOrderTotals,
   createOrderRequestSchema,
@@ -11,6 +13,7 @@ import {
   SGC_CODE_REGEX,
   stockValidationRequestSchema,
   uuidSchema,
+  type CreateOrderRequest,
   type InvoiceDto,
   type OrderDto,
   type OrderItemDto,
@@ -31,6 +34,8 @@ export const UNPAID_ORDER_EXPIRY_MS = 30 * 60_000;
 const MAX_ACTIVE_UNPAID_PER_ACTOR = 2;
 const LOOKUP_FAIL_WINDOW_SECONDS = 600;
 const MAX_LOOKUP_FAILURES = 15;
+export const GLOBAL_LOOKUP_FAIL_KEY = 'ratelimit:lookup-fail:global';
+export const GLOBAL_LOOKUP_FAIL_ALERT_THRESHOLD = 100;
 
 interface OrderRow {
   id: string;
@@ -608,6 +613,53 @@ async function allocateQrisUniquePaymentCode(
   return available[crypto.randomInt(0, available.length)]!;
 }
 
+export function computeOrderIdempotencyHash(
+  actorScope: string,
+  payload: CreateOrderRequest,
+): string {
+  const canonical = {
+    actor_scope: actorScope,
+    table_code: payload.table_code,
+    customer_name: payload.customer_name,
+    payment_method: payload.payment_method,
+    coupon_code: payload.coupon_code ?? null,
+    items: payload.items.map((item) => ({
+      product_id: item.product_id,
+      option_ids: [...item.option_ids].sort(),
+      quantity: item.quantity,
+      optional_request: item.optional_request ?? null,
+    })),
+  };
+  return crypto.createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
+}
+
+export async function findIdempotentOrderReplay(
+  pool: Pool,
+  idempotencyKey: string,
+  payloadHash: string,
+): Promise<OrderDto | null> {
+  const existingRes = await pool.query<{ id: string; idempotency_payload_hash: string | null }>(
+    `SELECT id, idempotency_payload_hash FROM orders WHERE idempotency_key = $1`,
+    [idempotencyKey],
+  );
+  const existingRow = existingRes.rows[0];
+  if (!existingRow) {
+    return null;
+  }
+  if (
+    existingRow.idempotency_payload_hash !== null &&
+    existingRow.idempotency_payload_hash !== payloadHash
+  ) {
+    throw new AppError(
+      409,
+      API_ERROR_CODES.IDEMPOTENCY_KEY_REUSED,
+      'Idempotency-Key was already used with a different request payload.',
+    );
+  }
+  const [existingOrder] = await loadOrdersByIds(pool, [existingRow.id]);
+  return existingOrder ?? null;
+}
+
 export async function insertOrderWithUniqueCode(
   client: PoolClient,
   params: {
@@ -622,6 +674,7 @@ export async function insertOrderWithUniqueCode(
     discountIdr: number;
     serviceChargeIdr: number;
     idempotencyKey: string | null;
+    idempotencyPayloadHash: string | null;
     guestSessionId: string | null;
     createdAt: Date;
     expiresAt: Date;
@@ -653,13 +706,13 @@ export async function insertOrderWithUniqueCode(
            order_status, payment_status, payment_method, coupon_id, coupon_code_snapshot,
            subtotal_idr, discount_idr, service_charge_idr, taxable_idr, tax_idr, pre_rounding_total_idr,
            rounding_adjustment_idr, unique_payment_code_idr, qris_wib_date, final_total_idr,
-           idempotency_key, guest_session_id, expires_at, created_at, updated_at
+           idempotency_key, idempotency_payload_hash, guest_session_id, expires_at, created_at, updated_at
          ) VALUES (
            $1, $2, $2, $3, $4, $5,
            'WAITING_PAYMENT', 'UNPAID', $6, $7, $8,
            $9, $10, $11, $12, $13, $14,
            $15, $16, $17::date, $18,
-           $19, $20, $21, $22, $22
+           $19, $20, $21, $22, $23, $23
          )`,
         [
           params.orderId,
@@ -681,6 +734,7 @@ export async function insertOrderWithUniqueCode(
           qrisWibDate,
           totals.final_total_idr,
           params.idempotencyKey,
+          params.idempotencyPayloadHash,
           params.guestSessionId,
           params.expiresAt,
           params.createdAt,
@@ -723,18 +777,6 @@ export async function createCustomerOrder(
       throw new AppError(400, 'VALIDATION_ERROR', 'Idempotency-Key header must be a valid UUID.');
     }
     validatedIdempotencyKey = parsedKey.data;
-
-    const existingRes = await pool.query<{ id: string }>(
-      `SELECT id FROM orders WHERE idempotency_key = $1`,
-      [validatedIdempotencyKey],
-    );
-    const existingId = existingRes.rows[0]?.id;
-    if (existingId) {
-      const [existingOrder] = await loadOrdersByIds(pool, [existingId]);
-      if (existingOrder) {
-        return { order: existingOrder, isIdempotentReplay: true };
-      }
-    }
   }
 
   const payload = createOrderRequestSchema.parse(rawBody);
@@ -742,6 +784,20 @@ export async function createCustomerOrder(
     opts.guestSessionId && uuidSchema.safeParse(opts.guestSessionId).success
       ? opts.guestSessionId
       : null;
+  const idempotencyPayloadHash = validatedIdempotencyKey
+    ? computeOrderIdempotencyHash(`guest:${validGuestSessionId ?? 'anonymous'}`, payload)
+    : null;
+
+  if (validatedIdempotencyKey && idempotencyPayloadHash) {
+    const existingOrder = await findIdempotentOrderReplay(
+      pool,
+      validatedIdempotencyKey,
+      idempotencyPayloadHash,
+    );
+    if (existingOrder) {
+      return { order: existingOrder, isIdempotentReplay: true };
+    }
+  }
 
   let createdOrder: OrderDto;
   let idempotentReplayOrder: OrderDto | null = null;
@@ -804,6 +860,7 @@ export async function createCustomerOrder(
           discountIdr,
           serviceChargeIdr,
           idempotencyKey: validatedIdempotencyKey,
+          idempotencyPayloadHash,
           guestSessionId: validGuestSessionId,
           createdAt,
           expiresAt,
@@ -859,20 +916,18 @@ export async function createCustomerOrder(
       const pgErr = err as { code?: string; constraint?: string };
       if (
         validatedIdempotencyKey &&
+        idempotencyPayloadHash &&
         pgErr.code === '23505' &&
         pgErr.constraint?.includes('idempotency_key')
       ) {
-        const existingRes = await pool.query<{ id: string }>(
-          `SELECT id FROM orders WHERE idempotency_key = $1`,
-          [validatedIdempotencyKey],
+        const existingOrder = await findIdempotentOrderReplay(
+          pool,
+          validatedIdempotencyKey,
+          idempotencyPayloadHash,
         );
-        const existingId = existingRes.rows[0]?.id;
-        if (existingId) {
-          const [existingOrder] = await loadOrdersByIds(pool, [existingId]);
-          if (existingOrder) {
-            idempotentReplayOrder = existingOrder;
-            return;
-          }
+        if (existingOrder) {
+          idempotentReplayOrder = existingOrder;
+          return;
         }
       }
       throw err;
@@ -901,6 +956,7 @@ export async function lookupOrderByCode(
   redis: Redis,
   rawReceiptCode: string,
   clientIp: string,
+  logger?: Pick<FastifyBaseLogger, 'warn'>,
 ): Promise<OrderDto> {
   const failKey = `ratelimit:lookup-fail:${clientIp}`;
   const currentFails = Number((await redis.get(failKey)) ?? '0');
@@ -913,9 +969,26 @@ export async function lookupOrderByCode(
   }
 
   const recordFailAndThrow = async (): Promise<never> => {
-    const nextCount = await redis.incr(failKey);
-    if (nextCount === 1) {
-      await redis.expire(failKey, LOOKUP_FAIL_WINDOW_SECONDS);
+    const [nextCount, globalCount] = await Promise.all([
+      redis.incr(failKey),
+      redis.incr(GLOBAL_LOOKUP_FAIL_KEY),
+    ]);
+    await Promise.all([
+      nextCount === 1 ? redis.expire(failKey, LOOKUP_FAIL_WINDOW_SECONDS) : Promise.resolve(),
+      globalCount === 1
+        ? redis.expire(GLOBAL_LOOKUP_FAIL_KEY, LOOKUP_FAIL_WINDOW_SECONDS)
+        : Promise.resolve(),
+    ]);
+    if (globalCount >= GLOBAL_LOOKUP_FAIL_ALERT_THRESHOLD) {
+      logger?.warn(
+        {
+          event: 'ORDER_LOOKUP_FAILURE_SPIKE',
+          global_failures_10m: globalCount,
+          threshold: GLOBAL_LOOKUP_FAIL_ALERT_THRESHOLD,
+          client_ip: clientIp,
+        },
+        'Aggregate order lookup 404 failures exceeded 10-minute anomaly threshold.',
+      );
     }
     throw new AppError(404, 'ORDER_NOT_FOUND', 'Order ID not found');
   };

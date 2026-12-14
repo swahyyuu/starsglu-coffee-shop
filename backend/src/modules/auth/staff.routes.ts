@@ -42,9 +42,10 @@ export async function staffRoutes(app: FastifyInstance): Promise<void> {
     '/api/v1/admin/staff/:id',
     { preHandler: adminOnly },
     async (request, reply) => {
-      const { pool } = app.starsgluInfra;
+      const { pool, redis } = app.starsgluInfra;
       const updated = await updateStaffUser(
         pool,
+        redis,
         request.staffUser!,
         request.params.id,
         request.body,
@@ -146,9 +147,10 @@ export async function staffRoutes(app: FastifyInstance): Promise<void> {
     '/api/v1/admin/staff/:id/role',
     { preHandler: adminOnly },
     async (request, reply) => {
-      const { pool } = app.starsgluInfra;
+      const { pool, redis } = app.starsgluInfra;
       const updated = await updateStaffRole(
         pool,
+        redis,
         request.staffUser!,
         request.params.id,
         request.body,

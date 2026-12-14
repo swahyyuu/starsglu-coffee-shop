@@ -28,6 +28,17 @@ const CELL_BORDER = {
   borderStyle: 'thin' as const,
 };
 
+const FORMULA_PREFIX_REGEX = /^[=+\-@\t\r]/;
+
+/** Escapes leading spreadsheet formula triggers so exported text stays inert across CSV/XLSX converters. */
+export function sanitizeSpreadsheetCell(value: string): string {
+  const trimmed = value.trim();
+  if (FORMULA_PREFIX_REGEX.test(value) || FORMULA_PREFIX_REGEX.test(trimmed)) {
+    return `'${value}`;
+  }
+  return value;
+}
+
 export async function generateSalesReportXlsx(
   summary: SalesSummaryResponse,
   options: SalesExcelOptions,
@@ -62,7 +73,7 @@ export async function generateSalesReportXlsx(
     [],
     [{ value: 'Revenue Category', ...HEADER_STYLE }, { value: 'Amount (IDR)', ...HEADER_STYLE, align: 'right' }],
     ...summary.revenue_by_category.map((cat) => [
-      { value: cat.category_name, ...CELL_BORDER },
+      { value: sanitizeSpreadsheetCell(cat.category_name), ...CELL_BORDER },
       { value: cat.amount_idr, type: Number, ...CELL_BORDER },
     ]),
   ];
@@ -89,8 +100,8 @@ export async function generateSalesReportXlsx(
       { value: inv.invoice_number, ...CELL_BORDER },
       { value: inv.receipt_lookup_code, ...CELL_BORDER },
       { value: formatWibDateTime(inv.issued_at), ...CELL_BORDER },
-      { value: inv.customer_name, ...CELL_BORDER },
-      { value: inv.table_code, ...CELL_BORDER },
+      { value: sanitizeSpreadsheetCell(inv.customer_name), ...CELL_BORDER },
+      { value: sanitizeSpreadsheetCell(inv.table_code), ...CELL_BORDER },
       { value: inv.payment_method, ...CELL_BORDER },
       { value: inv.subtotal_idr, type: Number, ...CELL_BORDER },
       { value: inv.discount_idr, type: Number, ...CELL_BORDER },
@@ -100,9 +111,11 @@ export async function generateSalesReportXlsx(
       { value: inv.unique_payment_code_idr ?? 0, type: Number, ...CELL_BORDER },
       { value: inv.final_total_idr, type: Number, ...CELL_BORDER },
       {
-        value: inv.items_snapshot_json
-          .map((item) => `${item.quantity}x ${item.product_name_snapshot}`)
-          .join(', '),
+        value: sanitizeSpreadsheetCell(
+          inv.items_snapshot_json
+            .map((item) => `${item.quantity}x ${item.product_name_snapshot}`)
+            .join(', '),
+        ),
         ...CELL_BORDER,
       },
     ]),
@@ -140,8 +153,8 @@ export async function generateSalesReportXlsx(
       { value: 'Gross Sales (IDR)', ...HEADER_STYLE, align: 'right' },
     ],
     ...sortedProducts.map((p) => [
-      { value: p.name, ...CELL_BORDER },
-      { value: p.category, ...CELL_BORDER },
+      { value: sanitizeSpreadsheetCell(p.name), ...CELL_BORDER },
+      { value: sanitizeSpreadsheetCell(p.category), ...CELL_BORDER },
       { value: p.units, type: Number, ...CELL_BORDER },
       { value: p.grossIdr, type: Number, ...CELL_BORDER },
     ]),

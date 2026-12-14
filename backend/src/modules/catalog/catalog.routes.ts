@@ -164,6 +164,7 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
         request.params.id,
         buffer,
         file.file.truncated,
+        request.log,
       );
       return reply.code(200).send(uploaded);
     },
