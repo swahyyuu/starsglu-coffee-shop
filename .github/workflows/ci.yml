@@ -100,7 +100,7 @@ jobs:
             -p 127.0.0.1:9000:9000 \
             -e MINIO_ROOT_USER=starsglu_ci_minio \
             -e MINIO_ROOT_PASSWORD=starsglu_ci_minio_secret_2026 \
-            docker.io/pgsty/silo:latest server /data
+            docker.io/pgsty/silo:RELEASE.2026-12-07T07-00-00Z server /data
 
           for i in $(seq 1 30); do
             if docker exec starsglu-ci-redis redis-cli -a starsglu_ci_redis_secret_2026 ping | grep -q PONG; then
@@ -110,19 +110,26 @@ jobs:
           done
           docker exec starsglu-ci-redis redis-cli -a starsglu_ci_redis_secret_2026 ping | grep -q PONG
 
-          for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null; then
+          minio_ready=false
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null 2>&1; then
+              minio_ready=true
               break
             fi
             sleep 1
           done
-          curl -fsS http://127.0.0.1:9000/minio/health/live
+          if [ "$minio_ready" != "true" ]; then
+            echo "MinIO/Silo failed to respond on /minio/health/live within 60s" >&2
+            docker logs starsglu-ci-minio >&2 || true
+            exit 1
+          fi
 
           docker run --rm --network host \
+            --entrypoint /bin/sh \
             -e MINIO_ROOT_USER=starsglu_ci_minio \
             -e MINIO_ROOT_PASSWORD=starsglu_ci_minio_secret_2026 \
-            docker.io/pgsty/mc:latest \
-            sh -c 'mc alias set local http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" && mc mb --ignore-existing local/starsglu-media && mc anonymous set download local/starsglu-media/products'
+            docker.io/pgsty/mc:RELEASE.2026-12-07T07-00-00Z \
+            -c 'mc alias set local http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" && mc mb --ignore-existing local/starsglu-media && mc anonymous set download local/starsglu-media/products'
 
       - name: Run database migrations and backend integration tests
         env:
