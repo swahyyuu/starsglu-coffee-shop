@@ -847,4 +847,38 @@ describe('Cashier POS SSE Stream, Unpaid Edit, Availability Guard, Dibuletin & I
     const adminCancelled = (await adminCancelRes.json()) as OrderDto;
     expect(adminCancelled.order_status).toBe('CANCELLED');
   });
+
+  it('H-01: SSE /api/v1/cashier/orders/stream enforces CORS_ORIGINS allowlist and omits ACAO for untrusted origins', async () => {
+    const allowedAbort = new AbortController();
+    try {
+      const allowedSse = await fetch(`${baseUrl}/api/v1/cashier/orders/stream`, {
+        headers: {
+          cookie: cashierCookie,
+          origin: 'http://localhost:5173',
+        },
+        signal: allowedAbort.signal,
+      });
+      expect(allowedSse.status).toBe(200);
+      expect(allowedSse.headers.get('access-control-allow-origin')).toBe('http://localhost:5173');
+      expect(allowedSse.headers.get('access-control-allow-credentials')).toBe('true');
+    } finally {
+      allowedAbort.abort();
+    }
+
+    const untrustedAbort = new AbortController();
+    try {
+      const untrustedSse = await fetch(`${baseUrl}/api/v1/cashier/orders/stream`, {
+        headers: {
+          cookie: cashierCookie,
+          origin: 'https://evil.starsglu.id',
+        },
+        signal: untrustedAbort.signal,
+      });
+      expect(untrustedSse.status).toBe(200);
+      expect(untrustedSse.headers.get('access-control-allow-origin')).toBeNull();
+      expect(untrustedSse.headers.get('access-control-allow-credentials')).toBeNull();
+    } finally {
+      untrustedAbort.abort();
+    }
+  });
 });

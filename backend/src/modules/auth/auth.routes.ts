@@ -16,7 +16,10 @@ import {
 } from './auth.service.js';
 
 export async function authRoutes(app: FastifyInstance): Promise<void> {
-  app.post('/api/v1/auth/login', async (request, reply) => {
+  app.post(
+    '/api/v1/auth/login',
+    { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } },
+    async (request, reply) => {
     const parsed = loginRequestSchema.safeParse(request.body);
     if (!parsed.success) {
       throw new AppError(400, 'VALIDATION_ERROR', 'Username and password are required.');
@@ -42,7 +45,10 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     return reply.code(200).send(result.response);
   });
 
-  app.post('/api/v1/auth/totp/verify', async (request, reply) => {
+  app.post(
+    '/api/v1/auth/totp/verify',
+    { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } },
+    async (request, reply) => {
     const parsed = totpLoginVerifyRequestSchema.safeParse(request.body);
     if (!parsed.success) {
       throw new AppError(

@@ -14,6 +14,8 @@ import { createRedisClients } from '../../src/infra/redis.js';
 import { seedDatabase } from '../../src/infra/seed.js';
 import { validateImageMagicBytes } from '../../src/infra/minio.js';
 import { createSmtpMailer, type Mailer } from '../../src/infra/mailer.js';
+import { loginStaff } from '../../src/modules/auth/auth.service.js';
+import { decryptTotpSecret } from '../../src/modules/auth/totp.service.js';
 import { loginStaffWithTotp, TEST_TOTP_SECRETS } from './authTestHelper.js';
 
 interface SentOtpMail {
@@ -864,7 +866,11 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
 
     const setupRedisRaw = await redis.client.get(`auth:admin-totp:setup:${setupInitBody.setup_token}`);
     assert.ok(setupRedisRaw);
-    const { pendingSecret } = JSON.parse(setupRedisRaw) as { pendingSecret: string };
+    const { pendingSecret: encryptedPendingSecret } = JSON.parse(setupRedisRaw) as {
+      pendingSecret: string;
+    };
+    expect(encryptedPendingSecret.startsWith('v1:')).toBe(true);
+    const pendingSecret = decryptTotpSecret(encryptedPendingSecret, created.id);
 
     // Invalid 6-digit code during confirm is rejected (400 INVALID_TOTP_CODE)
     const validSetupCode = generateTotpCode(pendingSecret);
@@ -895,6 +901,17 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
     const setupBody = (await okConfirmRes.json()) as TotpSetupVerifyResponse;
     expect(setupBody.user.totp_enabled).toBe(true);
     expect(setupBody.backup_codes.length).toBe(8);
+
+    // H-03: staff_users.totp_secret is stored encrypted (v1:...) with staff_users.id AAD, never plaintext
+    const storedSecretRow = await pool.query<{ totp_secret: string | null }>(
+      `SELECT totp_secret FROM staff_users WHERE id = $1`,
+      [created.id],
+    );
+    const dbTotpSecret = storedSecretRow.rows[0]?.totp_secret;
+    assert.ok(dbTotpSecret);
+    expect(dbTotpSecret.startsWith('v1:')).toBe(true);
+    expect(dbTotpSecret).not.toBe(pendingSecret);
+    expect(decryptTotpSecret(dbTotpSecret, created.id)).toBe(pendingSecret);
 
     // Single-use setup token cannot be replayed
     const replaySetupRes = await fetch(`${baseUrl}/api/v1/admin/staff/${created.id}/totp/confirm`, {
@@ -1066,5 +1083,38 @@ describe('Auth, Two-Role RBAC & Real Email-OTP Staff Onboarding (US-09)', () => 
     expect(wildcardRes.status).toBe(200);
     const wildcardPayload = (await wildcardRes.json()) as PaginatedStaffAuditResponse;
     expect(wildcardPayload.total).toBe(0);
+  });
+
+  it('enforces per-username failed-login throttle across distinct IPs (M-03)', async () => {
+    const targetUsername = `spray_target_${Date.now()}`;
+    const ipPool = Array.from({ length: 15 }, (_, idx) => `198.51.100.${idx + 10}`);
+    const userRateKey = `auth:login:failed:user:${targetUsername.toLowerCase()}`;
+
+    try {
+      for (const ip of ipPool) {
+        await expect(
+          loginStaff(pool, redis.client, {
+            username: targetUsername,
+            password: 'WrongPassword#2026',
+            ip,
+          }),
+        ).rejects.toMatchObject({ statusCode: 401, code: 'INVALID_CREDENTIALS' });
+      }
+
+      // 16th attempt from a brand-new IP is blocked by the per-username throttle
+      await expect(
+        loginStaff(pool, redis.client, {
+          username: targetUsername.toUpperCase(),
+          password: 'WrongPassword#2026',
+          ip: '203.0.113.77',
+        }),
+      ).rejects.toMatchObject({ statusCode: 429, code: 'RATE_LIMITED' });
+    } finally {
+      await redis.client.del(
+        userRateKey,
+        ...ipPool.map((ip) => `auth:login:failed:${ip}`),
+        'auth:login:failed:203.0.113.77',
+      );
+    }
   });
 });

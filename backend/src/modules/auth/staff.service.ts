@@ -27,6 +27,7 @@ import {
   type TotpSetupVerifyResponse,
 } from '@starsglu/contracts';
 import { buildAuditWhere, parseAuditHistoryQuery } from '../../infra/auditFilters.js';
+import { getOtpPepper } from '../../infra/config.js';
 import { withTransaction } from '../../infra/db.js';
 import { AppError } from '../../infra/errors.js';
 import type { Mailer } from '../../infra/mailer.js';
@@ -39,6 +40,8 @@ import { totpFailedRedisKey } from './auth.service.js';
 import { recordStaffAuditLog } from './staffAudit.js';
 import {
   buildOtpAuthUri,
+  decryptTotpSecret,
+  encryptTotpSecret,
   generateBackupRecoveryCodes,
   generateTotpQrDataUrl,
   generateTotpSecret,
@@ -66,10 +69,6 @@ function assertActorCanManageTarget(actor: StaffUserDto, target: Pick<StaffUserR
       'ADMIN accounts cannot modify or reset DEVELOPER accounts.',
     );
   }
-}
-
-function getOtpPepper(): string {
-  return process.env.OTP_PEPPER ?? 'change-me-local-dev-otp-pepper-32chars';
 }
 
 function generateSixDigitOtp(): string {
@@ -747,13 +746,14 @@ export async function initiateStaffTotpSetup(
   const otpauthUrl = buildOtpAuthUri(target.username, pendingSecret);
   const qrCodeDataUrl = generateTotpQrDataUrl(otpauthUrl);
   const setupToken = crypto.randomBytes(32).toString('hex');
+  const encryptedPendingSecret = encryptTotpSecret(pendingSecret, target.id);
 
   await redis.set(
     adminTotpSetupKey(setupToken),
     JSON.stringify({
       targetUserId: target.id,
       actorUserId: actor.id,
-      pendingSecret,
+      pendingSecret: encryptedPendingSecret,
     }),
     'EX',
     TOTP_CHALLENGE_TTL_SECONDS,
@@ -792,20 +792,31 @@ export async function confirmStaffTotpSetup(
     );
   }
 
-  let setupData: { targetUserId?: string; pendingSecret?: string } | null = null;
+  let setupData: { targetUserId?: string; actorUserId?: string; pendingSecret?: string } | null = null;
   try {
-    setupData = JSON.parse(setupRaw) as { targetUserId?: string; pendingSecret?: string };
+    setupData = JSON.parse(setupRaw) as {
+      targetUserId?: string;
+      actorUserId?: string;
+      pendingSecret?: string;
+    };
   } catch {
     setupData = null;
   }
 
-  if (!setupData || setupData.targetUserId !== staffId || !setupData.pendingSecret) {
+  if (
+    !setupData ||
+    setupData.targetUserId !== staffId ||
+    (setupData.actorUserId && setupData.actorUserId !== actor.id) ||
+    !setupData.pendingSecret
+  ) {
     throw new AppError(
       401,
       'TOTP_CHALLENGE_EXPIRED',
       'Invalid 2FA setup token for this staff account.',
     );
   }
+
+  const plainPendingSecret = decryptTotpSecret(setupData.pendingSecret, staffId);
 
   const failKey = totpFailedRedisKey(staffId);
   const currentFails = Number((await redis.get(failKey)) ?? '0');
@@ -817,7 +828,7 @@ export async function confirmStaffTotpSetup(
     );
   }
 
-  if (!verifyTotpCode(setupData.pendingSecret, parsed.data.totp_code)) {
+  if (!verifyTotpCode(plainPendingSecret, parsed.data.totp_code)) {
     const nextFails = await redis.incr(failKey);
     if (nextFails === 1) {
       await redis.expire(failKey, TOTP_LOCKOUT_SECONDS);
@@ -867,6 +878,7 @@ export async function confirmStaffTotpSetup(
       );
     }
 
+    const encryptedSecret = encryptTotpSecret(plainPendingSecret, staffId);
     const upd = await client.query<StaffUserRow>(
       `UPDATE staff_users
        SET totp_secret = $2,
@@ -876,7 +888,7 @@ export async function confirmStaffTotpSetup(
            updated_at = NOW()
        WHERE id = $1
        RETURNING ${STAFF_PUBLIC_COLUMNS}`,
-      [staffId, setupData!.pendingSecret!, JSON.stringify(backupHashes)],
+      [staffId, encryptedSecret, JSON.stringify(backupHashes)],
     );
     const saved = upd.rows[0]!;
 

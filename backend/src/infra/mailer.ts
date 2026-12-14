@@ -1,4 +1,5 @@
 import nodemailer, { type Transporter } from 'nodemailer';
+import { isProductionEnv, resolveEnvValue } from './config.js';
 
 export interface Mailer {
   sendStaffOtpEmail(to: string, username: string, otp: string): Promise<void>;
@@ -13,11 +14,15 @@ export interface SmtpMailerConfig {
 }
 
 export function createSmtpMailer(config: SmtpMailerConfig = {}): Mailer {
-  const host = config.host ?? process.env.SMTP_HOST ?? 'localhost';
-  const port = config.port ?? Number(process.env.SMTP_PORT ?? 1025);
-  const user = config.user ?? process.env.SMTP_USER ?? '';
-  const pass = config.pass ?? process.env.SMTP_PASS ?? '';
-  const from = config.from ?? process.env.SMTP_FROM ?? 'noreply@starsglu.local';
+  const host = config.host ?? resolveEnvValue('SMTP_HOST', 'localhost');
+  const port = config.port ?? Number(resolveEnvValue('SMTP_PORT', '1025'));
+  const user =
+    config.user ??
+    (isProductionEnv() ? resolveEnvValue('SMTP_USER', '') : (process.env.SMTP_USER ?? ''));
+  const pass =
+    config.pass ??
+    (isProductionEnv() ? resolveEnvValue('SMTP_PASS', '') : (process.env.SMTP_PASS ?? ''));
+  const from = config.from ?? resolveEnvValue('SMTP_FROM', 'noreply@starsglu.local');
 
   const transporter: Transporter = nodemailer.createTransport({
     host,

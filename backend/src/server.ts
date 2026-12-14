@@ -1,7 +1,10 @@
 import crypto from 'node:crypto';
 import { buildApp } from './app.js';
+import { validateRuntimeConfig } from './infra/config.js';
 import { createReadinessProbes } from './infra/readiness.js';
 import { startUnpaidAutoCancelWorker } from './workers/unpaidAutoCancel.js';
+
+validateRuntimeConfig();
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? '0.0.0.0';

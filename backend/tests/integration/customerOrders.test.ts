@@ -791,4 +791,54 @@ describe('Coupons, Customer Ordering, Stock Check, /check-order & 30m Auto-Cance
     expect(cashOrder.qris_wib_date).toBeNull();
     expect(cashOrder.final_total_idr).toBe(cashOrder.pre_rounding_total_idr);
   });
+
+  it('M-04: serializes concurrent burst submissions per actor at MAX_ACTIVE_UNPAID_PER_ACTOR = 2', async () => {
+    await redis.client.del('ratelimit:unpaid-ip:127.0.0.1');
+
+    const burstPayload = (idx: number) =>
+      JSON.stringify({
+        table_code: 'T03',
+        customer_name: `Burst Guest ${idx}`,
+        payment_method: 'QR',
+        items: [{ product_id: PROD_SIGNATURE_ID, option_ids: [], quantity: 1 }],
+      });
+
+    const responses = await Promise.all(
+      [1, 2, 3, 4, 5].map((idx) =>
+        fetch(`${baseUrl}/api/v1/orders`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'Idempotency-Key': crypto.randomUUID(),
+          },
+          body: burstPayload(idx),
+        }),
+      ),
+    );
+
+    const created: OrderDto[] = [];
+    const rejected: Array<{ error: { code: string } }> = [];
+
+    for (const res of responses) {
+      if (res.status === 201) {
+        const order = (await res.json()) as OrderDto;
+        created.push(order);
+        createdOrderIds.push(order.id);
+      } else {
+        expect(res.status).toBe(429);
+        rejected.push((await res.json()) as { error: { code: string } });
+      }
+    }
+
+    expect(created).toHaveLength(2);
+    expect(rejected).toHaveLength(3);
+    for (const err of rejected) {
+      expect(err.error.code).toBe('TOO_MANY_ACTIVE_UNPAID_ORDERS');
+    }
+
+    await pool.query(`DELETE FROM orders WHERE id = ANY($1::uuid[])`, [
+      created.map((o) => o.id),
+    ]);
+    await redis.client.del('ratelimit:unpaid-ip:127.0.0.1');
+  });
 });

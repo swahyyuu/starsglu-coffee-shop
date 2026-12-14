@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { resolveEnvValue } from './config.js';
 
 export type SupportedImageMagic =
   | { mime: 'image/jpeg'; ext: 'jpg' }
@@ -57,14 +58,15 @@ export interface MinioStorageConfig {
 }
 
 export function createMinioStorage(config: MinioStorageConfig = {}): ObjectStorage {
-  const endpoint = (config.endpoint ?? process.env.MINIO_ENDPOINT ?? 'http://localhost:9000').replace(
-    /\/$/,
-    '',
-  );
-  const accessKeyId = config.accessKeyId ?? process.env.MINIO_ROOT_USER ?? 'starsglu_minio';
+  const endpoint = (
+    config.endpoint ?? resolveEnvValue('MINIO_ENDPOINT', 'http://localhost:9000')
+  ).replace(/\/$/, '');
+  const accessKeyId =
+    config.accessKeyId ?? resolveEnvValue('MINIO_ROOT_USER', 'starsglu_minio');
   const secretAccessKey =
-    config.secretAccessKey ?? process.env.MINIO_ROOT_PASSWORD ?? 'starsglu_minio_dev_password';
-  const bucket = config.bucket ?? process.env.MINIO_BUCKET ?? 'starsglu-media';
+    config.secretAccessKey ??
+    resolveEnvValue('MINIO_ROOT_PASSWORD', 'starsglu_minio_dev_password');
+  const bucket = config.bucket ?? resolveEnvValue('MINIO_BUCKET', 'starsglu-media');
   const publicUrl = (
     config.publicUrl ??
     process.env.MINIO_PUBLIC_URL ??

@@ -3,6 +3,7 @@ import {
   updateUniversalQrTargetRequestSchema,
   validateAndNormalizeQrTargetUrl,
 } from '@starsglu/contracts';
+import { getAllowedPublicHosts } from '../../infra/config.js';
 import { AppError } from '../../infra/errors.js';
 import { requireStaffRole } from '../auth/auth.guard.js';
 import { getQrBaseUrl, updateStoreSettings } from '../settings/settings.service.js';
@@ -13,7 +14,46 @@ import {
   updateAdminTable,
 } from './tables.service.js';
 
-function resolveDefaultUniversalMenuQrUrl(request: FastifyRequest): string {
+function parseValidatedPublicMenuUrl(
+  proto: string,
+  candidateHost: string | undefined,
+  allowedHosts: string[] | null,
+): string | null {
+  const trimmedHost = candidateHost?.trim() ?? '';
+  if (!trimmedHost || /[\s/@?#\\]/.test(trimmedHost)) {
+    return null;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(`${proto}://${trimmedHost}`);
+  } catch {
+    return null;
+  }
+
+  if (
+    parsed.username ||
+    parsed.password ||
+    parsed.pathname !== '/' ||
+    parsed.search ||
+    parsed.hash ||
+    parsed.host.toLowerCase() !== trimmedHost.toLowerCase()
+  ) {
+    return null;
+  }
+
+  if (
+    allowedHosts !== null &&
+    !allowedHosts.includes(parsed.host.toLowerCase()) &&
+    !allowedHosts.includes(parsed.hostname.toLowerCase())
+  ) {
+    return null;
+  }
+
+  return `${parsed.origin}/menu`;
+}
+
+export function resolveDefaultUniversalMenuQrUrl(request: FastifyRequest): string {
   const configuredBase = (
     process.env.PUBLIC_APP_URL ??
     process.env.APP_PUBLIC_BASE_URL ??
@@ -26,19 +66,29 @@ function resolveDefaultUniversalMenuQrUrl(request: FastifyRequest): string {
     if (normalized.ok) return normalized.url;
   }
 
-  const forwardedHost = request.headers['x-forwarded-host'];
-  const rawHost =
-    (Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost) ?? request.headers.host;
-  const host = rawHost ? rawHost.split(',')[0]!.trim() : '';
-
   const forwardedProto = request.headers['x-forwarded-proto'];
   const rawProto =
     (Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto) ??
     request.protocol ??
     'http';
-  const proto = rawProto.split(',')[0]!.trim();
+  const candidateProto = rawProto.split(',')[0]!.trim().toLowerCase();
+  const proto =
+    candidateProto === 'https' || candidateProto === 'http'
+      ? candidateProto
+      : request.protocol === 'https'
+        ? 'https'
+        : 'http';
 
-  return host ? `${proto}://${host}/menu` : '/menu';
+  const allowedHosts = getAllowedPublicHosts();
+  const forwardedHost = request.headers['x-forwarded-host'];
+  const rawForwardedHost = Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost;
+  const forwardedHostCandidate = rawForwardedHost ? rawForwardedHost.split(',')[0] : undefined;
+
+  return (
+    parseValidatedPublicMenuUrl(proto, forwardedHostCandidate, allowedHosts) ??
+    parseValidatedPublicMenuUrl(proto, request.headers.host, allowedHosts) ??
+    '/menu'
+  );
 }
 
 export async function tablesRoutes(app: FastifyInstance): Promise<void> {

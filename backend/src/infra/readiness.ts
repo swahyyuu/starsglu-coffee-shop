@@ -1,5 +1,7 @@
 import { Redis } from 'ioredis';
 import { Pool } from 'pg';
+import { resolveEnvValue } from './config.js';
+import { DEFAULT_DATABASE_URL } from './db.js';
 
 export interface ReadinessProbes {
   checkPostgres(): Promise<boolean>;
@@ -10,12 +12,11 @@ export interface ReadinessProbes {
 
 export function createReadinessProbes(): ReadinessProbes {
   const pool = new Pool({
-    connectionString:
-      process.env.DATABASE_URL ?? 'postgresql://starsglu:starsglu_dev_password@localhost:5432/starsglu',
+    connectionString: resolveEnvValue('DATABASE_URL', DEFAULT_DATABASE_URL),
     connectionTimeoutMillis: 2000,
   });
 
-  const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
+  const redis = new Redis(resolveEnvValue('REDIS_URL', 'redis://localhost:6379'), {
     lazyConnect: true,
     maxRetriesPerRequest: 1,
     connectTimeout: 2000,
@@ -23,7 +24,10 @@ export function createReadinessProbes(): ReadinessProbes {
   // Prevent unhandled error events when Redis is offline during /readyz probes.
   redis.on('error', () => {});
 
-  const minioBaseUrl = (process.env.MINIO_ENDPOINT ?? 'http://localhost:9000').replace(/\/$/, '');
+  const minioBaseUrl = resolveEnvValue('MINIO_ENDPOINT', 'http://localhost:9000').replace(
+    /\/$/,
+    '',
+  );
 
   return {
     async checkPostgres(): Promise<boolean> {

@@ -55,4 +55,39 @@ describe('health and readiness routes', () => {
       checks: { postgres: true, redis: false, minio: true },
     });
   });
+
+  it('emits Helmet security headers (M-02) and enforces strict CORS_ORIGINS allowlist on REST (H-01)', async () => {
+    const app = buildApp({
+      logger: false,
+      probes: {
+        checkPostgres: async () => true,
+        checkRedis: async () => true,
+        checkMinio: async () => true,
+      },
+    });
+    try {
+      const address = await app.listen({ port: 0, host: '127.0.0.1' });
+
+      const allowedRes = await fetch(`${address}/healthz`, {
+        headers: { origin: 'http://localhost:5173' },
+      });
+      expect(allowedRes.status).toBe(200);
+      expect(allowedRes.headers.get('access-control-allow-origin')).toBe('http://localhost:5173');
+      expect(allowedRes.headers.get('access-control-allow-credentials')).toBe('true');
+      expect(allowedRes.headers.get('x-frame-options')).toBe('DENY');
+      expect(allowedRes.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(allowedRes.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
+      expect(allowedRes.headers.get('content-security-policy')).toContain("default-src 'none'");
+      expect(allowedRes.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+
+      const untrustedRes = await fetch(`${address}/healthz`, {
+        headers: { origin: 'https://evil.starsglu.id' },
+      });
+      expect(untrustedRes.status).toBe(200);
+      expect(untrustedRes.headers.get('access-control-allow-origin')).toBeNull();
+      expect(untrustedRes.headers.get('access-control-allow-credentials')).toBeNull();
+    } finally {
+      await app.close();
+    }
+  });
 });

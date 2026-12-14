@@ -27,7 +27,10 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
   const cashierOnly = requireStaffRole(['CASHIER', 'DEVELOPER']);
 
   // === Public Customer Menu ===
-  app.get<{ Querystring: MenuQueryFilters }>('/api/v1/menu', async (request, reply) => {
+  app.get<{ Querystring: MenuQueryFilters }>(
+    '/api/v1/menu',
+    { config: { rateLimit: { max: 300, timeWindow: '1 minute' } } },
+    async (request, reply) => {
     const { pool, redis } = app.starsgluInfra;
 
     const existingSid = request.cookies?.[GUEST_SESSION_COOKIE];

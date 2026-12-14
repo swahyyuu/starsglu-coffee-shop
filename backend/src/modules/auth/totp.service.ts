@@ -14,10 +14,55 @@ import {
   TOTP_WINDOW_STEPS,
 } from '@starsglu/contracts';
 
+import { getOtpPepper, isProductionEnv, parseTotpEncryptionKey } from '../../infra/config.js';
+
 const BACKUP_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+const TOTP_CIPHER_VERSION = 'v1';
+const TOTP_IV_BYTES = 12;
+const TOTP_AUTH_TAG_BYTES = 16;
 
 function getTotpPepper(): string {
-  return process.env.OTP_PEPPER ?? 'change-me-local-dev-otp-pepper-32chars';
+  return getOtpPepper();
+}
+
+export function encryptTotpSecret(plaintextSecret: string, staffUserId: string): string {
+  if (!staffUserId) {
+    throw new Error('staffUserId is required for TOTP secret AAD binding.');
+  }
+  const key = parseTotpEncryptionKey();
+  const iv = crypto.randomBytes(TOTP_IV_BYTES);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(Buffer.from(staffUserId, 'utf8'));
+  const encrypted = Buffer.concat([cipher.update(plaintextSecret, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${TOTP_CIPHER_VERSION}:${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
+}
+
+export function decryptTotpSecret(storedSecret: string, staffUserId: string): string {
+  if (!storedSecret.startsWith(`${TOTP_CIPHER_VERSION}:`)) {
+    if (isProductionEnv()) {
+      throw new Error('Unencrypted TOTP secret is rejected in production.');
+    }
+    return storedSecret;
+  }
+
+  const parts = storedSecret.split(':');
+  if (parts.length !== 4 || parts[0] !== TOTP_CIPHER_VERSION) {
+    throw new Error('Malformed encrypted TOTP secret payload.');
+  }
+
+  const iv = Buffer.from(parts[1]!, 'hex');
+  const tag = Buffer.from(parts[2]!, 'hex');
+  const ciphertext = Buffer.from(parts[3]!, 'hex');
+  if (iv.length !== TOTP_IV_BYTES || tag.length !== TOTP_AUTH_TAG_BYTES || ciphertext.length === 0) {
+    throw new Error('Invalid encrypted TOTP secret envelope.');
+  }
+
+  const key = parseTotpEncryptionKey();
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+  decipher.setAAD(Buffer.from(staffUserId, 'utf8'));
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
 }
 
 function constantTimeUtf8Equals(a: string, b: string): boolean {

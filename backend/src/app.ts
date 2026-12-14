@@ -1,12 +1,15 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
 import multipart from '@fastify/multipart';
+import rateLimit from '@fastify/rate-limit';
 import type { Pool } from 'pg';
 import type { Redis } from 'ioredis';
 import type { HealthResponse, ReadyResponse } from '@starsglu/contracts';
+import { buildCorsOptions, isProductionEnv, parseTrustProxy } from './infra/config.js';
 import { createPgPool } from './infra/db.js';
-import { registerErrorHandler } from './infra/errors.js';
+import { AppError, registerErrorHandler } from './infra/errors.js';
 import { createSmtpMailer, type Mailer } from './infra/mailer.js';
 import { createMinioStorage, type ObjectStorage } from './infra/minio.js';
 import { createReadinessProbes, type ReadinessProbes } from './infra/readiness.js';
@@ -34,7 +37,10 @@ export interface BuildAppOptions {
 }
 
 export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
-  const app = Fastify({ logger: opts.logger ?? true });
+  const app = Fastify({
+    logger: opts.logger ?? true,
+    trustProxy: parseTrustProxy(),
+  });
 
   const ownedPool = opts.pool ? null : createPgPool();
   const ownedRedisClients = opts.redis ? null : createRedisClients();
@@ -56,9 +62,33 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   const probes = opts.probes ?? ownedProbes!;
 
   app.register(cookie);
-  app.register(cors, {
-    origin: true,
-    credentials: true,
+  app.register(helmet, {
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'none'"],
+        frameAncestors: ["'none'"],
+      },
+    },
+    frameguard: { action: 'deny' },
+    noSniff: true,
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    hsts: isProductionEnv()
+      ? { maxAge: 31_536_000, includeSubDomains: true }
+      : false,
+  });
+  app.register(cors, buildCorsOptions());
+  app.register(rateLimit, {
+    global: false,
+    redis,
+    nameSpace: 'ratelimit:route:',
+    skipOnError: true,
+    errorResponseBuilder: (_request, context) =>
+      new AppError(
+        429,
+        'RATE_LIMITED',
+        `Too many requests. Please retry in ${context.after}.`,
+      ),
   });
   app.register(multipart, {
     limits: {

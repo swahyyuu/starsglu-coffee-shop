@@ -462,6 +462,64 @@ export async function resolveAndValidateOrderItems(
   return { lines, subtotalIdr };
 }
 
+const UNPAID_ACTOR_LOCK_TTL_MS = 10_000;
+const UNPAID_ACTOR_LOCK_WAIT_MS = 5_000;
+const UNPAID_ACTOR_LOCK_RETRY_MS = 20;
+
+const RELEASE_ACTOR_LOCK_LUA = `
+if redis.call("get", KEYS[1]) == ARGV[1] then
+  return redis.call("del", KEYS[1])
+end
+return 0
+`;
+
+async function withActorOrderLocks<T>(
+  redis: Redis,
+  clientIp: string,
+  guestSessionId: string | null,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const keys = [`lock:unpaid-actor:ip:${clientIp}`];
+  if (guestSessionId) {
+    keys.push(`lock:unpaid-actor:session:${guestSessionId}`);
+  }
+  keys.sort();
+
+  const token = crypto.randomUUID();
+  const acquired: string[] = [];
+  const deadline = Date.now() + UNPAID_ACTOR_LOCK_WAIT_MS;
+
+  try {
+    for (const key of keys) {
+      let locked = false;
+      while (Date.now() < deadline) {
+        const res = await redis.set(key, token, 'PX', UNPAID_ACTOR_LOCK_TTL_MS, 'NX');
+        if (res === 'OK') {
+          acquired.push(key);
+          locked = true;
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, UNPAID_ACTOR_LOCK_RETRY_MS));
+      }
+      if (!locked) {
+        throw new AppError(
+          429,
+          'TOO_MANY_ACTIVE_UNPAID_ORDERS',
+          'Too many concurrent order requests. Please try again in a moment.',
+        );
+      }
+    }
+
+    return await fn();
+  } finally {
+    await Promise.all(
+      acquired.map((key) =>
+        redis.eval(RELEASE_ACTOR_LOCK_LUA, 1, key, token).catch(() => 0),
+      ),
+    );
+  }
+}
+
 async function enforceActiveUnpaidOrderCap(
   pool: Pool,
   redis: Redis,
@@ -685,148 +743,157 @@ export async function createCustomerOrder(
       ? opts.guestSessionId
       : null;
 
-  await enforceActiveUnpaidOrderCap(pool, redis, opts.clientIp, validGuestSessionId);
-
   let createdOrder: OrderDto;
-  try {
-    createdOrder = await withTransaction(pool, async (client) => {
-      const tableRes = await client.query<{ table_code: string }>(
-        `SELECT table_code
-         FROM cafe_tables
-         WHERE table_code = $1
-           AND is_active = TRUE
-           AND table_code NOT IN ('COUNTER', 'TAKE_AWAY')`,
-        [payload.table_code],
-      );
-      if (tableRes.rowCount === 0) {
-        throw new AppError(400, 'INVALID_TABLE_CODE', 'Selected table is invalid or inactive.');
-      }
+  let idempotentReplayOrder: OrderDto | null = null;
 
-      const { lines, subtotalIdr } = await resolveAndValidateOrderItems(client, payload.items);
-      const serviceChargeIdr = await getServiceChargeIdr(client);
-      const cartItemsForCoupon = lines.map((line) => ({
-        product_id: line.product_id,
-        category_id: line.category_id,
-        category_name: line.category_name_snapshot,
-        quantity: line.quantity,
-      }));
+  await withActorOrderLocks(redis, opts.clientIp, validGuestSessionId, async () => {
+    await enforceActiveUnpaidOrderCap(pool, redis, opts.clientIp, validGuestSessionId);
 
-      let couponId: string | null = null;
-      let couponCodeSnapshot: string | null = null;
-      let discountIdr = 0;
-
-      if (payload.coupon_code) {
-        const coupon = await lockAndConsumeCoupon(
-          client,
-          payload.coupon_code,
-          subtotalIdr,
-          cartItemsForCoupon,
+    try {
+      createdOrder = await withTransaction(pool, async (client) => {
+        const tableRes = await client.query<{ table_code: string }>(
+          `SELECT table_code
+           FROM cafe_tables
+           WHERE table_code = $1
+             AND is_active = TRUE
+             AND table_code NOT IN ('COUNTER', 'TAKE_AWAY')`,
+          [payload.table_code],
         );
-        couponId = coupon.id;
-        couponCodeSnapshot = coupon.code;
-        discountIdr = calculateCouponDiscountIdr(subtotalIdr, coupon);
-      }
+        if (tableRes.rowCount === 0) {
+          throw new AppError(400, 'INVALID_TABLE_CODE', 'Selected table is invalid or inactive.');
+        }
 
-      const orderId = crypto.randomUUID();
-      const createdAt = new Date();
-      const expiresAt = new Date(createdAt.getTime() + UNPAID_ORDER_EXPIRY_MS);
+        const { lines, subtotalIdr } = await resolveAndValidateOrderItems(client, payload.items);
+        const serviceChargeIdr = await getServiceChargeIdr(client);
+        const cartItemsForCoupon = lines.map((line) => ({
+          product_id: line.product_id,
+          category_id: line.category_id,
+          category_name: line.category_name_snapshot,
+          quantity: line.quantity,
+        }));
 
-      const { orderCode, totals } = await insertOrderWithUniqueCode(client, {
-        orderId,
-        source: 'CUSTOMER_QR',
-        tableCode: payload.table_code,
-        customerName: payload.customer_name,
-        paymentMethod: payload.payment_method,
-        couponId,
-        couponCodeSnapshot,
-        subtotalIdr,
-        discountIdr,
-        serviceChargeIdr,
-        idempotencyKey: validatedIdempotencyKey,
-        guestSessionId: validGuestSessionId,
-        createdAt,
-        expiresAt,
-      });
+        let couponId: string | null = null;
+        let couponCodeSnapshot: string | null = null;
+        let discountIdr = 0;
 
-      for (const line of lines) {
+        if (payload.coupon_code) {
+          const coupon = await lockAndConsumeCoupon(
+            client,
+            payload.coupon_code,
+            subtotalIdr,
+            cartItemsForCoupon,
+          );
+          couponId = coupon.id;
+          couponCodeSnapshot = coupon.code;
+          discountIdr = calculateCouponDiscountIdr(subtotalIdr, coupon);
+        }
+
+        const orderId = crypto.randomUUID();
+        const createdAt = new Date();
+        const expiresAt = new Date(createdAt.getTime() + UNPAID_ORDER_EXPIRY_MS);
+
+        const { orderCode, totals } = await insertOrderWithUniqueCode(client, {
+          orderId,
+          source: 'CUSTOMER_QR',
+          tableCode: payload.table_code,
+          customerName: payload.customer_name,
+          paymentMethod: payload.payment_method,
+          couponId,
+          couponCodeSnapshot,
+          subtotalIdr,
+          discountIdr,
+          serviceChargeIdr,
+          idempotencyKey: validatedIdempotencyKey,
+          guestSessionId: validGuestSessionId,
+          createdAt,
+          expiresAt,
+        });
+
+        for (const line of lines) {
+          await client.query(
+            `INSERT INTO order_items (
+               order_id, product_id, category_name_snapshot, product_name_snapshot,
+               unit_base_price_idr, options_snapshot_json, unit_total_idr, quantity,
+               line_subtotal_idr, optional_request
+             ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10)`,
+            [
+              orderId,
+              line.product_id,
+              line.category_name_snapshot,
+              line.product_name_snapshot,
+              line.unit_base_price_idr,
+              JSON.stringify(line.options_snapshot_json),
+              line.unit_total_idr,
+              line.quantity,
+              line.line_subtotal_idr,
+              line.optional_request,
+            ],
+          );
+        }
+
         await client.query(
-          `INSERT INTO order_items (
-             order_id, product_id, category_name_snapshot, product_name_snapshot,
-             unit_base_price_idr, options_snapshot_json, unit_total_idr, quantity,
-             line_subtotal_idr, optional_request
-           ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10)`,
+          `INSERT INTO order_audit_logs (
+             order_id, actor_type, actor_user_id, actor_full_name, actor_role, action,
+             before_snapshot_json, after_snapshot_json, metadata_json
+           ) VALUES ($1, 'GUEST', NULL, 'Guest Customer', NULL, 'ORDER_CREATED', NULL, $2::jsonb, $3::jsonb)`,
           [
             orderId,
-            line.product_id,
-            line.category_name_snapshot,
-            line.product_name_snapshot,
-            line.unit_base_price_idr,
-            JSON.stringify(line.options_snapshot_json),
-            line.unit_total_idr,
-            line.quantity,
-            line.line_subtotal_idr,
-            line.optional_request,
+            JSON.stringify({
+              order_code: orderCode,
+              order_status: 'WAITING_PAYMENT',
+              items_count: lines.length,
+              final_total_idr: totals.final_total_idr,
+            }),
+            JSON.stringify({
+              table_code: payload.table_code,
+              payment_method: payload.payment_method,
+              coupon_code: couponCodeSnapshot,
+            }),
           ],
         );
-      }
 
-      await client.query(
-        `INSERT INTO order_audit_logs (
-           order_id, actor_type, actor_user_id, actor_full_name, actor_role, action,
-           before_snapshot_json, after_snapshot_json, metadata_json
-         ) VALUES ($1, 'GUEST', NULL, 'Guest Customer', NULL, 'ORDER_CREATED', NULL, $2::jsonb, $3::jsonb)`,
-        [
-          orderId,
-          JSON.stringify({
-            order_code: orderCode,
-            order_status: 'WAITING_PAYMENT',
-            items_count: lines.length,
-            final_total_idr: totals.final_total_idr,
-          }),
-          JSON.stringify({
-            table_code: payload.table_code,
-            payment_method: payload.payment_method,
-            coupon_code: couponCodeSnapshot,
-          }),
-        ],
-      );
-
-      const [loaded] = await loadOrdersByIds(client, [orderId]);
-      return loaded!;
-    });
-  } catch (err) {
-    const pgErr = err as { code?: string; constraint?: string };
-    if (
-      validatedIdempotencyKey &&
-      pgErr.code === '23505' &&
-      pgErr.constraint?.includes('idempotency_key')
-    ) {
-      const existingRes = await pool.query<{ id: string }>(
-        `SELECT id FROM orders WHERE idempotency_key = $1`,
-        [validatedIdempotencyKey],
-      );
-      const existingId = existingRes.rows[0]?.id;
-      if (existingId) {
-        const [existingOrder] = await loadOrdersByIds(pool, [existingId]);
-        if (existingOrder) {
-          return { order: existingOrder, isIdempotentReplay: true };
+        const [loaded] = await loadOrdersByIds(client, [orderId]);
+        return loaded!;
+      });
+    } catch (err) {
+      const pgErr = err as { code?: string; constraint?: string };
+      if (
+        validatedIdempotencyKey &&
+        pgErr.code === '23505' &&
+        pgErr.constraint?.includes('idempotency_key')
+      ) {
+        const existingRes = await pool.query<{ id: string }>(
+          `SELECT id FROM orders WHERE idempotency_key = $1`,
+          [validatedIdempotencyKey],
+        );
+        const existingId = existingRes.rows[0]?.id;
+        if (existingId) {
+          const [existingOrder] = await loadOrdersByIds(pool, [existingId]);
+          if (existingOrder) {
+            idempotentReplayOrder = existingOrder;
+            return;
+          }
         }
       }
+      throw err;
     }
-    throw err;
-  }
 
-  const ipSetKey = `ratelimit:unpaid-ip:${opts.clientIp}`;
-  await redis.sadd(ipSetKey, createdOrder.id);
-  await redis.expire(ipSetKey, Math.ceil(UNPAID_ORDER_EXPIRY_MS / 1000));
+    const ipSetKey = `ratelimit:unpaid-ip:${opts.clientIp}`;
+    await redis.sadd(ipSetKey, createdOrder!.id);
+    await redis.expire(ipSetKey, Math.ceil(UNPAID_ORDER_EXPIRY_MS / 1000));
+  });
+
+  if (idempotentReplayOrder) {
+    return { order: idempotentReplayOrder, isIdempotentReplay: true };
+  }
 
   await publishOrderEvent(redis, {
     type: 'ORDER_CREATED',
-    order_id: createdOrder.id,
+    order_id: createdOrder!.id,
     timestamp: new Date().toISOString(),
   });
 
-  return { order: createdOrder, isIdempotentReplay: false };
+  return { order: createdOrder!, isIdempotentReplay: false };
 }
 
 export async function lookupOrderByCode(

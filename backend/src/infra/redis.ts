@@ -1,4 +1,5 @@
 import { Redis } from 'ioredis';
+import { resolveEnvValue } from './config.js';
 
 export interface RedisClients {
   client: Redis;
@@ -7,7 +8,7 @@ export interface RedisClients {
 }
 
 export function createRedisClients(url?: string): RedisClients {
-  const redisUrl = url ?? process.env.REDIS_URL ?? 'redis://localhost:6379';
+  const redisUrl = url ?? resolveEnvValue('REDIS_URL', 'redis://localhost:6379');
 
   const client = new Redis(redisUrl, {
     lazyConnect: true,

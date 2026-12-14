@@ -20,6 +20,7 @@ import {
 } from './auth.guard.js';
 import { recordStaffAuditLog } from './staffAudit.js';
 import {
+  decryptTotpSecret,
   verifyAndConsumeBackupCodeHash,
   verifyTotpCode,
 } from './totp.service.js';
@@ -141,9 +142,17 @@ export async function loginStaff(
   redis: Redis,
   params: { username: string; password: string; ip: string },
 ): Promise<{ sessionId?: string; response: LoginChallengeResponse }> {
+  const identifier = params.username.trim();
   const rateKey = `auth:login:failed:${params.ip}`;
-  const currentFails = Number((await redis.get(rateKey)) ?? '0');
-  if (currentFails >= LOGIN_MAX_FAILED_ATTEMPTS) {
+  const userRateKey = `auth:login:failed:user:${identifier.toLowerCase()}`;
+  const [ipFailsRaw, userFailsRaw] = await Promise.all([
+    redis.get(rateKey),
+    redis.get(userRateKey),
+  ]);
+  if (
+    Number(ipFailsRaw ?? '0') >= LOGIN_MAX_FAILED_ATTEMPTS ||
+    Number(userFailsRaw ?? '0') >= LOGIN_MAX_FAILED_ATTEMPTS
+  ) {
     throw new AppError(
       429,
       'RATE_LIMITED',
@@ -151,7 +160,6 @@ export async function loginStaff(
     );
   }
 
-  const identifier = params.username.trim();
   const result = await pool.query<StaffAuthRow>(
     `SELECT id, username, email, phone_number, full_name, role, status,
             email_verified_at, created_at, totp_enabled, totp_enrolled_at,
@@ -166,10 +174,14 @@ export async function loginStaff(
   const passwordValid = row ? await argon2.verify(row.password_hash, params.password) : false;
 
   if (!row || !passwordValid) {
-    const nextFails = await redis.incr(rateKey);
-    if (nextFails === 1) {
-      await redis.expire(rateKey, LOGIN_RATE_WINDOW_SECONDS);
-    }
+    const [nextIpFails, nextUserFails] = await Promise.all([
+      redis.incr(rateKey),
+      redis.incr(userRateKey),
+    ]);
+    await Promise.all([
+      nextIpFails === 1 ? redis.expire(rateKey, LOGIN_RATE_WINDOW_SECONDS) : Promise.resolve(),
+      nextUserFails === 1 ? redis.expire(userRateKey, LOGIN_RATE_WINDOW_SECONDS) : Promise.resolve(),
+    ]);
     throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid username or password.');
   }
 
@@ -185,7 +197,7 @@ export async function loginStaff(
     throw new AppError(403, 'ACCOUNT_DEACTIVATED', 'This staff account has been deactivated.');
   }
 
-  await redis.del(rateKey);
+  await redis.del(rateKey, userRateKey);
 
   // Batch 2.5I Item #16: Manual opt-in 2FA — accounts without totp_enabled sign in directly
   if (!row.totp_enabled || !row.totp_secret) {
@@ -271,7 +283,8 @@ export async function verifyTotpLogin(
       );
     }
 
-    if (!verifyTotpCode(row.totp_secret, trimmed)) {
+    const plainTotpSecret = decryptTotpSecret(row.totp_secret, row.id);
+    if (!verifyTotpCode(plainTotpSecret, trimmed)) {
       await recordTotpFailure(redis, row.id, params.challengeToken);
     }
 

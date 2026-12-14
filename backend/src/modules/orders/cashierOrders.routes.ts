@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { isAllowedOrigin } from '../../infra/config.js';
 import { requireStaffRole } from '../auth/auth.guard.js';
 import {
   createWalkInOrder,
@@ -78,7 +79,7 @@ export async function cashierOrdersRoutes(app: FastifyInstance): Promise<void> {
         Connection: 'keep-alive',
         'X-Accel-Buffering': 'no',
       };
-      if (origin) {
+      if (origin && isAllowedOrigin(origin)) {
         headers['Access-Control-Allow-Origin'] = origin;
         headers['Access-Control-Allow-Credentials'] = 'true';
         headers['Vary'] = 'Origin';

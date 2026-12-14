@@ -1,11 +1,12 @@
 import { Pool, type PoolClient } from 'pg';
+import { resolveEnvValue } from './config.js';
 
 export const DEFAULT_DATABASE_URL =
   'postgresql://starsglu:starsglu_dev_password@localhost:5432/starsglu';
 
 export function createPgPool(connectionString?: string): Pool {
   return new Pool({
-    connectionString: connectionString ?? process.env.DATABASE_URL ?? DEFAULT_DATABASE_URL,
+    connectionString: connectionString ?? resolveEnvValue('DATABASE_URL', DEFAULT_DATABASE_URL),
   });
 }
 
