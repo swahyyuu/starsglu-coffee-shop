@@ -4,16 +4,16 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: starsglu_smoke
-      POSTGRES_USER: starsglu_smoke
-      POSTGRES_PASSWORD: starsglu_smoke_pg_secret_2026
+      POSTGRES_DB: ${POSTGRES_DB:-starsglu_smoke}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       TZ: Asia/Jakarta
     volumes:
       - smoke_pg_data:/var/lib/postgresql/data
     networks:
       - smoke_net
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U starsglu_smoke -d starsglu_smoke"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -21,8 +21,15 @@ services:
   redis:
     image: redis:7-alpine
     environment:
-      REDISCLI_AUTH: starsglu_smoke_redis_secret_2026
-    command: ["redis-server", "--appendonly", "yes", "--requirepass", "starsglu_smoke_redis_secret_2026"]
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--requirepass",
+        "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}",
+      ]
     volumes:
       - smoke_redis_data:/data
     networks:
@@ -37,8 +44,8 @@ services:
     image: docker.io/pgsty/silo:RELEASE.2026-12-07T07-00-00Z
     command: ["server", "/data", "--console-address", ":9001"]
     environment:
-      MINIO_ROOT_USER: starsglu_smoke_minio
-      MINIO_ROOT_PASSWORD: starsglu_smoke_minio_secret_2026
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
     volumes:
       - smoke_minio_data:/data
     networks:
@@ -56,9 +63,9 @@ services:
         condition: service_healthy
     restart: "no"
     environment:
-      MINIO_ROOT_USER: starsglu_smoke_minio
-      MINIO_ROOT_PASSWORD: starsglu_smoke_minio_secret_2026
-      MINIO_BUCKET: starsglu-media
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
+      MINIO_BUCKET: ${MINIO_BUCKET:-starsglu-media}
     networks:
       - smoke_net
     entrypoint:
@@ -91,26 +98,26 @@ services:
     environment:
       TZ: Asia/Jakarta
       NODE_ENV: production
-      PORT: "3000"
-      HOST: 0.0.0.0
-      DATABASE_URL: postgresql://starsglu_smoke:starsglu_smoke_pg_secret_2026@postgres:5432/starsglu_smoke
-      REDIS_URL: redis://:starsglu_smoke_redis_secret_2026@redis:6379
+      PORT: ${PORT:-3000}
+      HOST: ${HOST:-0.0.0.0}
+      DATABASE_URL: postgresql://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-starsglu_smoke}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}@redis:6379
       MINIO_ENDPOINT: http://minio:9000
-      MINIO_BUCKET: starsglu-media
-      MINIO_PUBLIC_URL: http://127.0.0.1:8080/media
-      MINIO_ROOT_USER: starsglu_smoke_minio
-      MINIO_ROOT_PASSWORD: starsglu_smoke_minio_secret_2026
-      OTP_PEPPER: starsglu-smoke-otp-pepper-0123456789abcdef0123456789abcdef
-      TOTP_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-      CORS_ORIGINS: http://127.0.0.1:8080,http://localhost:8080
-      TRUST_PROXY: "1"
-      PUBLIC_APP_URL: http://127.0.0.1:8080
-      SMTP_HOST: smtp.starsglu.internal
-      SMTP_PORT: "587"
-      SMTP_USER: smoke-mailer
-      SMTP_PASS: starsglu_smoke_smtp_secret_2026
-      SMTP_FROM: noreply@starsglu.cafe
-      STAFF_IDLE_TIMEOUT_SECONDS: "900"
+      MINIO_BUCKET: ${MINIO_BUCKET:-starsglu-media}
+      MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-http://127.0.0.1:8080/media}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
+      OTP_PEPPER: ${OTP_PEPPER:?Set OTP_PEPPER in .env}
+      TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY:?Set TOTP_ENCRYPTION_KEY in .env}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://127.0.0.1:8080,http://localhost:8080}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-http://127.0.0.1:8080}
+      SMTP_HOST: ${SMTP_HOST:?Set SMTP_HOST in .env}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:?Set SMTP_USER in .env}
+      SMTP_PASS: ${SMTP_PASS:?Set SMTP_PASS in .env}
+      SMTP_FROM: ${SMTP_FROM:-noreply@starsglu.cafe}
+      STAFF_IDLE_TIMEOUT_SECONDS: ${STAFF_IDLE_TIMEOUT_SECONDS:-900}
     ports:
       - "127.0.0.1:3000:3000"
     networks:
